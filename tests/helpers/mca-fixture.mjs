@@ -1,0 +1,171 @@
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  cpSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { run } from "../../src/cli.mjs";
+import { InstallerError } from "../../src/installer/confine.mjs";
+import { makeSandbox } from "./installer-fixture.mjs";
+
+export const repoRoot = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+);
+
+export function makeWorld({
+  repos = ["alpha", "beta"],
+  workspace = "ws",
+} = {}) {
+  const box = makeSandbox("mca-world-");
+  const home = box.mkdir("home");
+  const engine = box.mkdir("engine");
+  chmodSync(engine, 0o700);
+  box.mkdir(workspace);
+  for (const name of repos) box.repo(workspace, name);
+  const ws = box.path(workspace);
+  const world = {
+    box,
+    home,
+    engine,
+    ws,
+    ws2: null,
+    async mca(argv, extra = {}) {
+      const out = [];
+      const err = [];
+      const code = await run(argv, {
+        env: { MCA_ENGINE_HOME: engine },
+        cwd: ws,
+        homedir: home,
+        stdout: (line) => out.push(line),
+        stderr: (line) => err.push(line),
+        confirm: async () => true,
+        pathOptions: { pathEnv: "" },
+        ...extra,
+      });
+      return { code, out: out.join("\n"), err: err.join("\n") };
+    },
+    addWorkspace(name, repoNames = ["gamma", "delta"]) {
+      box.mkdir(name);
+      for (const repo of repoNames) box.repo(name, repo);
+      return box.path(name);
+    },
+    read: (rel) => readFileSync(join(ws, rel), "utf8"),
+    json: (rel) => JSON.parse(readFileSync(join(ws, rel), "utf8")),
+    exists: (rel) =>
+      lstatSync(join(ws, rel), { throwIfNoEntry: false }) !== undefined,
+    lock: () =>
+      JSON.parse(readFileSync(join(ws, ".agents", "kit.lock.json"), "utf8")),
+    entry: (path) => world.lock().entries.find((item) => item.path === path),
+    cleanup: () => box.cleanup(),
+  };
+  return world;
+}
+
+export function snapshotTree(root, { skip = () => false } = {}) {
+  const found = new Map();
+  const visit = (dir, rel) => {
+    for (const entry of readdirSync(dir).sort()) {
+      const childRel = rel === "" ? entry : `${rel}/${entry}`;
+      if (skip(childRel)) continue;
+      const abs = join(dir, entry);
+      const stat = lstatSync(abs);
+      if (stat.isSymbolicLink())
+        found.set(childRel, `link:${readlinkSync(abs)}`);
+      else if (stat.isDirectory()) {
+        found.set(childRel, "dir");
+        visit(abs, childRel);
+      } else {
+        found.set(
+          childRel,
+          `file:${createHash("sha256").update(readFileSync(abs)).digest("hex")}`,
+        );
+      }
+    }
+  };
+  visit(root, "");
+  return found;
+}
+
+export const KEPT = [
+  ".agents/kit.json",
+  ".agents/overlay",
+  ".agents/memory",
+  ".agents/state",
+];
+
+export function keptSkip(rel) {
+  return KEPT.some((kept) => rel === kept || rel.startsWith(`${kept}/`));
+}
+
+export function clonePackage(box, { version = "9.9.9", roleNote } = {}) {
+  const dest = box.path(`pkg-${version}`);
+  for (const name of ["bin", "src", "payload", "docs"]) {
+    cpSync(join(repoRoot, name), join(dest, name), { recursive: true });
+  }
+  const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+  writeFileSync(
+    join(dest, "package.json"),
+    `${JSON.stringify({ ...pkg, version }, null, 2)}\n`,
+  );
+  if (roleNote) {
+    const role = join(dest, "payload", "core", "roles", "explorer.md");
+    writeFileSync(
+      role,
+      `${readFileSync(role, "utf8").trimEnd()}\n\n${roleNote}\n`,
+    );
+  }
+  return dest;
+}
+
+export const SKILL_BODY =
+  "---\nname: demo\ndescription: demo skill\n---\nbody\n";
+
+export function fakeFetcher({ heads = {}, files = {}, offline = false } = {}) {
+  const calls = { fetch: [], head: [] };
+  const offlineError = () =>
+    new InstallerError("FETCH_FAILED", "network unreachable");
+  return {
+    calls,
+    heads,
+    files,
+    async fetch({ repo, path, commit }) {
+      calls.fetch.push({ repo, path, commit });
+      if (offline) throw offlineError();
+      const key = `${repo}@${commit}/${path}`;
+      const list = files[key] ?? files[`${repo}/${path}`];
+      if (!list)
+        throw new InstallerError("FETCH_FAILED", `no fixture for ${key}`);
+      return list.map(([name, content]) => ({
+        path: name,
+        content: Buffer.from(content),
+        executable: false,
+      }));
+    },
+    async head({ repo }) {
+      calls.head.push(repo);
+      if (offline) throw offlineError();
+      if (!heads[repo]) throw offlineError();
+      return heads[repo];
+    },
+  };
+}
+
+export const SHA_A = "a".repeat(40);
+export const SHA_B = "b".repeat(40);
+
+export function writeExpoApp(box, repo = "alpha") {
+  box.write(
+    `ws/${repo}/package.json`,
+    JSON.stringify({
+      dependencies: { expo: "^52.0.0", "react-native": "0.76.0" },
+    }),
+  );
+}

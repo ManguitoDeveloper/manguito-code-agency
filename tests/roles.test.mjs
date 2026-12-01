@@ -7,7 +7,7 @@ import { root } from "./helpers/genericity-patterns.mjs";
 
 const core = join(root, "payload", "core");
 const kit = JSON.parse(
-  readFileSync(join(root, "payload", "workspace", "kit.json"), "utf8"),
+  readFileSync(join(root, "payload", "core", "defaults", "kit.json"), "utf8"),
 );
 
 const expectedRoles = [

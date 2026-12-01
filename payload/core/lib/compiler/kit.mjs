@@ -4,15 +4,8 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-export const defaultKitPath = join(
-  here,
-  "..",
-  "..",
-  "..",
-  "workspace",
-  "kit.json",
-);
 export const defaultCoreDir = join(here, "..", "..");
+export const defaultKitPath = join(defaultCoreDir, "defaults", "kit.json");
 export const supportedSchema = 1;
 
 function isPlainObject(value) {

@@ -1,0 +1,616 @@
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, posix } from "node:path";
+import { InstallerError } from "./confine.mjs";
+import { listTree } from "./links.mjs";
+import {
+  KIT_REL,
+  byName,
+  effectiveKit,
+  readKitConfig,
+  sha256,
+} from "./manifest.mjs";
+
+export const STACKS = ["expo", "react-native", "web-ui", "ui"];
+
+const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const REPO_PART_RE = /^[A-Za-z0-9_.-]+$/;
+const PATH_PART_RE = /^[A-Za-z0-9_.-]+$/;
+const COMMIT_RE = /^[0-9a-f]{40}$/;
+const LICENSE_RE = /^[A-Za-z0-9.+() -]{1,64}$/;
+const WEB_DEPS = ["react-dom", "vue", "svelte", "next", "vite"];
+const SKIPPED_DIRS = new Set(["node_modules", ".git"]);
+
+function invalid(message) {
+  return new InstallerError("SKILL_INVALID", message);
+}
+
+export function validateRepo(repo) {
+  const parts = typeof repo === "string" ? repo.split("/") : [];
+  const ok =
+    parts.length === 2 &&
+    parts.every(
+      (part) => REPO_PART_RE.test(part) && part !== "." && part !== "..",
+    );
+  if (!ok) throw invalid(`Invalid repo (expected owner/repo): ${String(repo)}`);
+  return repo;
+}
+
+export function validatePath(path, { allowEmpty = false } = {}) {
+  if (typeof path !== "string") throw invalid("Invalid skill path");
+  if (path === "") {
+    if (allowEmpty) return path;
+    throw invalid("Skill path must not be empty");
+  }
+  const parts = path.split("/");
+  const ok = parts.every(
+    (part) => PATH_PART_RE.test(part) && part !== "." && part !== "..",
+  );
+  if (!ok) throw invalid(`Invalid skill path: ${path}`);
+  return path;
+}
+
+export function validateCommit(commit) {
+  if (typeof commit !== "string" || !COMMIT_RE.test(commit)) {
+    throw invalid(`Invalid commit (expected 40 hex): ${String(commit)}`);
+  }
+  return commit;
+}
+
+export function validateEntry(entry, options) {
+  if (entry === null || typeof entry !== "object") {
+    throw invalid("Skill entry must be an object");
+  }
+  if (!NAME_RE.test(entry.name ?? "")) {
+    throw invalid(`Invalid skill name: ${String(entry.name)}`);
+  }
+  validateRepo(entry.repo);
+  validatePath(entry.path, options);
+  validateCommit(entry.commit);
+  if (!LICENSE_RE.test(entry.license ?? "")) {
+    throw invalid(`Invalid license for ${entry.name}`);
+  }
+  const stacks = entry.stacks ?? [];
+  if (!Array.isArray(stacks) || !stacks.every((s) => NAME_RE.test(s))) {
+    throw invalid(`Invalid stacks for ${entry.name}`);
+  }
+  return {
+    name: entry.name,
+    repo: entry.repo,
+    path: entry.path,
+    license: entry.license,
+    stacks,
+    commit: entry.commit,
+    autoInstall: entry.autoInstall === true,
+  };
+}
+
+export function loadCatalog(payloadRoot, kit) {
+  const file = join(payloadRoot, "core", "skills-catalog.json");
+  let base = [];
+  if (existsSync(file)) {
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    if (!Number.isInteger(parsed.schema) || parsed.schema > 1) {
+      throw new InstallerError(
+        "CATALOG_SCHEMA_NEWER",
+        "skills-catalog.json uses a newer schema",
+      );
+    }
+    base = parsed.skills ?? [];
+  }
+  const extra = kit.skills?.thirdParty?.entries ?? [];
+  const merged = new Map();
+  for (const raw of base) {
+    const entry = validateEntry(raw);
+    merged.set(entry.name, entry);
+  }
+  for (const raw of extra) {
+    const entry = validateEntry(raw, { allowEmpty: true });
+    merged.set(entry.name, entry);
+  }
+  return [...merged.values()].sort((a, b) => byName(a.name, b.name));
+}
+
+function readJsonSafe(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function depNames(pkg) {
+  return new Set(
+    ["dependencies", "devDependencies", "peerDependencies"].flatMap((key) =>
+      pkg && typeof pkg[key] === "object" && pkg[key] !== null
+        ? Object.keys(pkg[key])
+        : [],
+    ),
+  );
+}
+
+function manifestDirs(repoDir) {
+  const dirs = [repoDir];
+  for (const entry of readdirSync(repoDir, { withFileTypes: true })) {
+    if (
+      entry.isDirectory() &&
+      !entry.name.startsWith(".") &&
+      !SKIPPED_DIRS.has(entry.name)
+    ) {
+      dirs.push(join(repoDir, entry.name));
+    }
+  }
+  return dirs;
+}
+
+export function detectRepoStacks(repoDir) {
+  const stacks = new Set();
+  for (const dir of manifestDirs(repoDir)) {
+    const deps = depNames(readJsonSafe(join(dir, "package.json")));
+    const appJson = readJsonSafe(join(dir, "app.json"));
+    const expo = deps.has("expo") || (appJson !== null && "expo" in appJson);
+    const native = deps.has("react-native");
+    const web =
+      WEB_DEPS.some((name) => deps.has(name)) ||
+      (deps.has("react") && !expo && !native);
+    if (expo) stacks.add("expo");
+    if (native) stacks.add("react-native");
+    if (web) stacks.add("web-ui");
+  }
+  if (stacks.size > 0) stacks.add("ui");
+  return stacks;
+}
+
+export function detectStacks(workspace, repos) {
+  const stacks = new Set();
+  for (const repo of repos) {
+    for (const stack of detectRepoStacks(join(workspace, repo)))
+      stacks.add(stack);
+  }
+  return [...stacks].sort(byName);
+}
+
+export function selectAutoInstall({ catalog, stacks, kit, manifest }) {
+  if (kit.skills?.thirdParty?.autoInstall === false) return [];
+  return catalog.filter((entry) => {
+    if (!entry.autoInstall) return false;
+    if (!entry.stacks.some((stack) => stacks.includes(stack))) return false;
+    const installed = manifest.thirdPartyGet(entry.name);
+    return !(installed && installed.commit === entry.commit);
+  });
+}
+
+function fetchFailed(repo, commit, detail) {
+  return new InstallerError(
+    "FETCH_FAILED",
+    `Could not fetch ${repo}${commit ? `@${commit.slice(0, 8)}` : ""}: ${detail}`,
+  );
+}
+
+function runGit(git, args, { cwd, env, timeoutMs }) {
+  try {
+    return execFileSync(git, args, {
+      cwd,
+      env,
+      encoding: "utf8",
+      timeout: timeoutMs,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      throw new InstallerError("GIT_MISSING", "git is not installed");
+    }
+    const detail = String(error.stderr ?? error.message)
+      .trim()
+      .split("\n")[0];
+    throw new InstallerError("GIT_FAILED", detail);
+  }
+}
+
+function collectFetched(root, path, limits) {
+  const base = path === "" ? root : join(root, ...path.split("/"));
+  if (!existsSync(base) || !lstatSync(base).isDirectory()) {
+    throw new InstallerError(
+      "SKILL_PATH_MISSING",
+      `Path ${path || "(root)"} is not a folder in the fetched commit`,
+    );
+  }
+  const files = [];
+  let total = 0;
+  const visit = (relativeDir) => {
+    for (const entry of readdirSync(join(base, relativeDir), {
+      withFileTypes: true,
+    })) {
+      if (entry.name === ".git" && relativeDir === "") continue;
+      const rel = posix.join(relativeDir, entry.name);
+      const abs = join(base, rel);
+      const stat = lstatSync(abs);
+      if (stat.isSymbolicLink()) continue;
+      if (stat.isDirectory()) visit(rel);
+      else if (stat.isFile()) {
+        total += stat.size;
+        if (files.length >= limits.maxFiles || total > limits.maxBytes) {
+          throw new InstallerError(
+            "SKILL_TOO_LARGE",
+            "Skill exceeds the file count or size limit",
+          );
+        }
+        files.push({
+          path: rel,
+          content: readFileSync(abs),
+          executable: (stat.mode & 0o111) !== 0,
+        });
+      }
+    }
+  };
+  visit("");
+  return files.sort((a, b) => byName(a.path, b.path));
+}
+
+export function createGitFetcher({
+  git = "git",
+  remoteBase = "https://github.com/",
+  protocols = "https",
+  tmpRoot = tmpdir(),
+  timeoutMs = 120_000,
+  limits = { maxFiles: 500, maxBytes: 8 * 1024 * 1024 },
+} = {}) {
+  const env = {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_ALLOW_PROTOCOL: protocols,
+  };
+  const remote = (repo) => `${remoteBase}${repo}.git`;
+  return {
+    async fetch({ repo, path, commit }) {
+      validateRepo(repo);
+      validatePath(path, { allowEmpty: true });
+      validateCommit(commit);
+      const dir = mkdtempSync(join(tmpRoot, "mca-fetch-"));
+      const run = (args) => runGit(git, args, { cwd: dir, env, timeoutMs });
+      try {
+        run(["init", "-q", "--template="]);
+        run(["remote", "add", "origin", remote(repo)]);
+        if (path !== "")
+          run(["sparse-checkout", "set", "--no-cone", `/${path}`]);
+        run([
+          "fetch",
+          "-q",
+          "--depth",
+          "1",
+          "--filter=blob:none",
+          "origin",
+          commit,
+        ]);
+        run([
+          "-c",
+          "core.symlinks=false",
+          "checkout",
+          "-q",
+          "--detach",
+          "FETCH_HEAD",
+        ]);
+        return collectFetched(dir, path, limits);
+      } catch (error) {
+        if (error.code === "GIT_FAILED") {
+          throw fetchFailed(repo, commit, error.message);
+        }
+        throw error;
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    async head({ repo }) {
+      validateRepo(repo);
+      try {
+        const out = runGit(git, ["ls-remote", remote(repo), "HEAD"], {
+          cwd: tmpRoot,
+          env,
+          timeoutMs,
+        });
+        const sha = out.split(/\s/)[0];
+        return validateCommit(sha);
+      } catch (error) {
+        if (error.code === "GIT_FAILED") {
+          throw fetchFailed(repo, null, error.message);
+        }
+        throw error;
+      }
+    },
+  };
+}
+
+function skillRoot(name) {
+  return `.agents/skills/${name}`;
+}
+
+function claudeLink(name) {
+  return `.claude/skills/${name}`;
+}
+
+function assertFileShape(files) {
+  for (const file of files) {
+    const parts = file.path.split("/");
+    if (parts.some((part) => part === "" || part === "." || part === "..")) {
+      throw invalid(`Unsafe file path in skill: ${file.path}`);
+    }
+  }
+  if (!files.some((file) => file.path === "SKILL.md")) {
+    throw new InstallerError(
+      "SKILL_MISSING",
+      "The fetched folder has no SKILL.md at its root",
+    );
+  }
+}
+
+function isLink(abs) {
+  try {
+    return lstatSync(abs).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+export function installFetched(session, entry, files) {
+  const { ws, confinement, manifest, report } = session;
+  assertFileShape(files);
+  const dest = skillRoot(entry.name);
+  const owned = manifest.thirdPartyGet(entry.name);
+  if (existsSync(join(ws, dest)) && !owned) {
+    report.skip(dest, "a skill with this name already exists; left alone");
+    return false;
+  }
+  if (owned) removeInstalled(session, owned);
+  for (const file of files) {
+    confinement.writeFile(`${dest}/${file.path}`, file.content, {
+      mode: file.executable ? 0o755 : 0o644,
+    });
+  }
+  const recorded = files.map((file) => `${dest}/${file.path}`);
+  const kit = effectiveKit(ws, session.payloadRoot);
+  const claudeOn = kit.harnesses?.claude?.enabled === true;
+  if (claudeOn) {
+    const link = claudeLink(entry.name);
+    if (existsSync(join(ws, link)) || isLink(join(ws, link))) {
+      report.skip(link, "exists and is not a kit link; left alone");
+    } else {
+      confinement.symlink(`../../${dest}`, link);
+      recorded.push(link);
+    }
+  }
+  manifest.thirdPartyUpsert({
+    name: entry.name,
+    repo: entry.repo,
+    commit: entry.commit,
+    license: entry.license,
+    files: recorded,
+  });
+  report.change(
+    owned ? "update" : "install",
+    dest,
+    `${entry.repo}@${entry.commit.slice(0, 8)} (${entry.license})`,
+  );
+  return true;
+}
+
+export function removeInstalled(session, owned) {
+  const { ws, confinement, manifest, report } = session;
+  const dest = skillRoot(owned.name);
+  const link = claudeLink(owned.name);
+  if (owned.files.includes(link) && isLink(join(ws, link))) {
+    confinement.remove(link);
+  }
+  if (existsSync(join(ws, dest))) confinement.remove(dest);
+  manifest.thirdPartyRemove(owned.name);
+  report.change("remove", dest);
+}
+
+function upsertKitEntry(session, entry) {
+  const config = readKitConfig(session.ws);
+  if (config === null) return;
+  config.skills = config.skills ?? {};
+  config.skills.thirdParty = config.skills.thirdParty ?? {};
+  const entries = (config.skills.thirdParty.entries ?? []).filter(
+    (item) => item.name !== entry.name,
+  );
+  config.skills.thirdParty.entries = [...entries, entry].sort((a, b) =>
+    byName(a.name, b.name),
+  );
+  session.confinement.writeFile(
+    KIT_REL,
+    `${JSON.stringify(config, null, 2)}\n`,
+  );
+  session.report.change("update", KIT_REL, `skills entry ${entry.name}`);
+}
+
+const NETWORK_CODES = new Set(["FETCH_FAILED", "GIT_MISSING"]);
+
+export async function installAuto(session, entries, fetcher) {
+  for (const entry of entries) {
+    try {
+      const files = await fetcher.fetch({
+        repo: entry.repo,
+        path: entry.path,
+        commit: entry.commit,
+      });
+      installFetched(session, entry, files);
+    } catch (error) {
+      if (!(error instanceof InstallerError)) throw error;
+      if (NETWORK_CODES.has(error.code)) {
+        session.report.notice(
+          `Third-party skills skipped (${error.message}). Run mca skills add <name> later.`,
+        );
+        return;
+      }
+      session.report.notice(`Skill ${entry.name} skipped: ${error.message}`);
+    }
+  }
+}
+
+export async function listSkills(session, { catalog, fetcher }) {
+  const heads = new Map();
+  let offline = false;
+  const rows = [];
+  for (const owned of session.manifest.thirdPartyList()) {
+    let latest = null;
+    if (fetcher && !offline) {
+      if (!heads.has(owned.repo)) {
+        try {
+          heads.set(owned.repo, await fetcher.head({ repo: owned.repo }));
+        } catch {
+          offline = true;
+        }
+      }
+      latest = heads.get(owned.repo) ?? null;
+    }
+    rows.push({
+      name: owned.name,
+      repo: owned.repo,
+      commit: owned.commit,
+      license: owned.license,
+      latest,
+      newer: latest !== null && latest !== owned.commit,
+    });
+  }
+  const available = catalog.filter(
+    (entry) => !session.manifest.thirdPartyGet(entry.name),
+  );
+  return { rows, available, offline };
+}
+
+export function parseSkillSpec(spec) {
+  const parts = spec.split("/");
+  if (parts.length < 2) return null;
+  const repo = validateRepo(parts.slice(0, 2).join("/"));
+  const path = validatePath(parts.slice(2).join("/"), { allowEmpty: true });
+  const name = (path === "" ? parts[1] : parts.at(-1)).toLowerCase();
+  if (!NAME_RE.test(name))
+    throw invalid(`Cannot derive a skill name from ${spec}`);
+  return { repo, path, name };
+}
+
+export async function addSkill(session, { spec, catalog, fetcher, confirm }) {
+  const known = catalog.find((entry) => entry.name === spec);
+  let entry = known;
+  if (!known) {
+    const parsed = parseSkillSpec(spec);
+    if (parsed === null) {
+      throw new InstallerError(
+        "SKILL_UNKNOWN",
+        `Unknown skill ${spec}; use a catalog name or owner/repo[/path]`,
+      );
+    }
+    const commit = await fetcher.head({ repo: parsed.repo });
+    entry = validateEntry(
+      {
+        ...parsed,
+        license: "unknown",
+        stacks: [],
+        commit,
+        autoInstall: false,
+      },
+      { allowEmpty: true },
+    );
+    const ok = await confirm(
+      `Install ${entry.name} from ${entry.repo}@${commit.slice(0, 8)} (license unknown, check the source)?`,
+    );
+    if (!ok) {
+      session.report.notice(`Skipped ${entry.name}`);
+      return false;
+    }
+  }
+  const files = await fetcher.fetch({
+    repo: entry.repo,
+    path: entry.path,
+    commit: entry.commit,
+  });
+  const done = installFetched(session, entry, files);
+  if (done && !known) upsertKitEntry(session, entry);
+  return done;
+}
+
+function summarize(installed, files) {
+  const before = new Map(
+    listTree(installed).map((file) => [
+      file.rel,
+      sha256(readFileSync(file.abs)),
+    ]),
+  );
+  const after = new Map(files.map((file) => [file.path, sha256(file.content)]));
+  const added = [...after.keys()].filter((path) => !before.has(path));
+  const removed = [...before.keys()].filter((path) => !after.has(path));
+  const changed = [...after.keys()].filter(
+    (path) => before.has(path) && before.get(path) !== after.get(path),
+  );
+  return { added, removed, changed };
+}
+
+export async function updateSkills(
+  session,
+  { name, catalog, fetcher, confirm, print },
+) {
+  const owned = session.manifest
+    .thirdPartyList()
+    .filter((item) => name === undefined || item.name === name);
+  if (name !== undefined && owned.length === 0) {
+    throw new InstallerError(
+      "SKILL_NOT_INSTALLED",
+      `${name} is not a kit-installed skill`,
+    );
+  }
+  let updated = 0;
+  for (const item of owned) {
+    const head = await fetcher.head({ repo: item.repo });
+    if (head === item.commit) {
+      print(`${item.name}: up to date (${item.commit.slice(0, 8)})`);
+      continue;
+    }
+    const base = catalog.find((entry) => entry.name === item.name);
+    if (!base) {
+      throw new InstallerError(
+        "SKILL_UNKNOWN",
+        `${item.name} has no source entry in the catalog or kit.json`,
+      );
+    }
+    const next = { ...base, commit: head, license: item.license };
+    const files = await fetcher.fetch({
+      repo: next.repo,
+      path: next.path,
+      commit: head,
+    });
+    const diff = summarize(join(session.ws, skillRoot(item.name)), files);
+    print(
+      `${item.name}: ${item.commit.slice(0, 8)} -> ${head.slice(0, 8)} (${diff.added.length} added, ${diff.changed.length} changed, ${diff.removed.length} removed)`,
+    );
+    for (const path of diff.added) print(`  + ${path}`);
+    for (const path of diff.changed) print(`  ~ ${path}`);
+    for (const path of diff.removed) print(`  - ${path}`);
+    if (!(await confirm(`Update ${item.name}?`))) continue;
+    if (installFetched(session, next, files)) {
+      upsertKitEntry(session, next);
+      updated += 1;
+    }
+  }
+  return updated;
+}
+
+export function removeSkill(session, { name, catalog }) {
+  const owned = session.manifest.thirdPartyGet(name);
+  if (!owned) {
+    throw new InstallerError(
+      "SKILL_NOT_INSTALLED",
+      `${name} is not a kit-installed skill`,
+    );
+  }
+  removeInstalled(session, owned);
+  const base = catalog.find((entry) => entry.name === name);
+  if (base) upsertKitEntry(session, { ...base, autoInstall: false });
+}

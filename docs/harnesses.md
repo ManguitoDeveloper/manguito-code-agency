@@ -1,0 +1,60 @@
+# Harness support
+
+v1 supports Claude Code and Antigravity. The other harnesses are researched and kept behind an adapter seam; none of them is built.
+
+Facts verified 2026-12-01. Harnesses change fast; check their docs before relying on a detail.
+
+## v1
+
+| Harness                  | Always-on file                                                                         | Skills                                                      | Agents                                                                                 | Hooks                           |
+| ------------------------ | -------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------- |
+| Claude Code              | `CLAUDE.md`, with `@path` imports. `AGENTS.md` is read only when no `CLAUDE.md` exists | `.claude/skills/<name>/` only; `.agents/skills` is not read | `.claude/agents/<name>.md` (`model`, `effort`, `tools`)                                | `.claude/settings.json` `hooks` |
+| Antigravity (app, `agy`) | `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md`; 24 KB cap per file                     | `.agents/skills/<name>/SKILL.md`                            | `.agents/agents/<name>/agent.md` (`model`, `effort`, `mainAgent`, `subagent`, `tools`) | `.agents/hooks.json`            |
+
+### What the kit writes
+
+| Part      | Claude Code                                                       | Antigravity                             |
+| --------- | ----------------------------------------------------------------- | --------------------------------------- |
+| Always-on | `CLAUDE.md` block: `@AGENTS.md`, then `@.agents/memory/MEMORY.md` | `AGENTS.md` block                       |
+| Agents    | `.claude/agents/<name>.md`                                        | `.agents/agents/<name>/agent.md`        |
+| Skills    | `.claude/skills/<name>` links to `.agents/skills/<name>`          | `.agents/skills/agency-<name>` (native) |
+| Settings  | `.claude/settings.json` (merged), `.mcp.json`                     | `.agents/hooks.json` (kit-owned)        |
+| Models    | `opus`, `sonnet`, `haiku` per tier                                | `pro`, `flash`, `flash_lite` per tier   |
+| Effort    | `low`, `medium`, `high`, `xhigh`                                  | same, with `xhigh` mapped to `high`     |
+
+An empty tier in `kit.json` omits `model`, so the agent inherits the session's model.
+
+### Hook events
+
+| Normalized      | Claude Code      | Antigravity                                    |
+| --------------- | ---------------- | ---------------------------------------------- |
+| `pre-tool`      | PreToolUse       | PreToolUse                                     |
+| `post-tool`     | PostToolUse      | PostToolUse (queue) and PostInvocation (drain) |
+| `prompt`        | UserPromptSubmit | PreInvocation                                  |
+| `stop`          | Stop             | Stop                                           |
+| `session-start` | SessionStart     | SessionStart                                   |
+
+How a gate result reaches each harness:
+
+| Result  | Claude Code                                                                | Antigravity                                                      |
+| ------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `block` | `permissionDecision: "deny"` with a reason; on prompts `decision: "block"` | `{ "decision": "deny", "reason": ... }`                          |
+| `warn`  | `additionalContext`                                                        | queued, then injected as `injectSteps` after the next invocation |
+| `pass`  | no output                                                                  | no output                                                        |
+
+Antigravity's PostToolUse can only return `{}`, which is why warnings go through a queue. The hook core itself arrives in v0.1.0; the adapter contract is in [contracts.md](contracts.md) section 11.
+
+## Later
+
+Not built. Each needs one compiler target and one hook adapter (the seam in [contracts.md](contracts.md) section 12); the gates and the core do not change.
+
+| Harness    | Always-on                                       | Skills                       | Agents                      | Hooks                                                                       |
+| ---------- | ----------------------------------------------- | ---------------------------- | --------------------------- | --------------------------------------------------------------------------- |
+| Codex CLI  | `AGENTS.md`                                     | `.agents/skills`             | `.codex/agents/<name>.toml` | `.codex/hooks.json`, Claude-shaped; hooks need trust and re-trust on change |
+| Gemini CLI | `GEMINI.md`; `AGENTS.md` via `context.fileName` | `.agents/skills`             | `.gemini/agents/<name>.md`  | `.gemini/settings.json`; events renamed (BeforeTool, AfterTool, ...)        |
+| Cursor     | `AGENTS.md`, `.cursor/rules/*.mdc`              | to verify                    | `.cursor/agents/*.md`       | `.cursor/hooks.json`, camelCase events, `permission` field                  |
+| OpenCode   | `AGENTS.md`                                     | `.agents/skills` (to verify) | `.opencode/agents/*.md`     | JS plugins, not JSON hooks                                                  |
+
+## The seam
+
+Compiler target `payload/core/lib/compiler/targets/<id>.mjs` exports `id`, `renderRole`, `renderHooks` and `entrypoints`. Hook adapter `payload/core/lib/hooks/adapters/<id>.mjs` exports `id`, `events`, `normalize` and `emit`. Add the harness id to `kit.json` `harnesses`.

@@ -1,0 +1,130 @@
+import { test, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { repoRoot } from "./helpers/mca-fixture.mjs";
+import { makeSandbox } from "./helpers/installer-fixture.mjs";
+
+const script = join(repoRoot, "install.sh");
+
+let box;
+let ws;
+let engine;
+
+beforeEach(() => {
+  box = makeSandbox("mca-install-sh-");
+  box.mkdir("home");
+  engine = box.mkdir("engine");
+  chmodSync(engine, 0o700);
+  box.mkdir("ws");
+  box.repo("ws", "alpha");
+  box.repo("ws", "beta");
+  ws = box.path("ws");
+});
+
+afterEach(() => box.cleanup());
+
+function install(args, { cwd = ws, path = process.env.PATH, env = {} } = {}) {
+  return spawnSync("/bin/sh", [script, ...args], {
+    cwd,
+    encoding: "utf8",
+    env: {
+      PATH: path,
+      HOME: box.path("home"),
+      npm_config_cache: box.path("npm-cache"),
+      npm_config_offline: "true",
+      MCA_ENGINE_HOME: engine,
+      MCA_INSTALL_SPEC: repoRoot,
+      ...env,
+    },
+  });
+}
+
+function fakeNode(version) {
+  const bin = box.mkdir("fake-bin");
+  const file = box.write(
+    "fake-bin/node",
+    `#!/bin/sh\nif [ "$1" = "-v" ]; then echo v${version}.0.0; else echo ${version}; fi\n`,
+  );
+  chmodSync(file, 0o755);
+  return bin;
+}
+
+test("shellcheck is clean when available", (t) => {
+  const probe = spawnSync("shellcheck", ["--version"], { encoding: "utf8" });
+  if (probe.error) {
+    t.skip("shellcheck is not on PATH");
+    return;
+  }
+  const run = spawnSync("shellcheck", ["--shell=sh", script], {
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+});
+
+test("install.sh is POSIX sh with set -eu, a pinned tag and no sudo", () => {
+  const text = readFileSync(script, "utf8");
+  assert.match(text, /^#!\/bin\/sh\n/);
+  assert.match(text, /^set -eu$/m);
+  assert.match(text, /^TAG="v\d+\.\d+\.\d+"$/m);
+  assert.doesNotMatch(text, /\bsudo\b/);
+  assert.doesNotMatch(text, /^\s*#(?!!)/m);
+  assert.match(text, /npx -y "\$SPEC" init "\$@"/);
+});
+
+test("installs into the workspace and the engine from a local package", () => {
+  const run = install(["--yes", "--no-third-party"]);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /installed version/);
+  assert.ok(existsSync(join(ws, ".agents", "kit.json")));
+  assert.ok(existsSync(join(ws, "AGENTS.md")));
+  assert.ok(lstatSync(join(ws, ".agents", "core")).isSymbolicLink());
+  assert.ok(existsSync(join(engine, "current", "payload", "core")));
+});
+
+test("flags are passed through to init", () => {
+  const run = install(["--dry-run", "--no-third-party"]);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Dry run: nothing was written/);
+  assert.equal(existsSync(join(ws, ".agents")), false);
+  assert.equal(existsSync(join(engine, "current")), false);
+});
+
+test("a second run changes nothing", () => {
+  const args = ["--yes", "--no-third-party"];
+  assert.equal(install(args).status, 0);
+  const again = install(args);
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /No file changes\./);
+});
+
+test("refuses inside a git work tree with the CLI message", (t) => {
+  const git = spawnSync("git", ["init", "-q", box.path("tree")], {
+    encoding: "utf8",
+  });
+  if (git.error || git.status !== 0) {
+    t.skip("git is not available");
+    return;
+  }
+  box.mkdir("tree", "sub");
+  const run = install(["--yes"], { cwd: box.path("tree", "sub") });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /Refusing to install inside the git work tree /);
+  assert.equal(existsSync(join(engine, "current")), false);
+});
+
+test("a Node older than 22 is refused with a clear message", () => {
+  const bin = fakeNode(20);
+  const run = install(["--yes"], { path: `${bin}:/usr/bin:/bin` });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /Node\.js 22 or newer is required \(found v20/);
+  assert.equal(existsSync(join(ws, ".agents")), false);
+});
+
+test("a missing Node is refused with a clear message", () => {
+  const empty = box.mkdir("empty-bin");
+  const run = install(["--yes"], { path: empty });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /Node\.js 22 or newer is required; install it/);
+});

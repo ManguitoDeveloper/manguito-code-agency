@@ -2,12 +2,14 @@
 
 ## Layout
 
-| Path       | Purpose                                                                                      |
-| ---------- | -------------------------------------------------------------------------------------------- |
-| `bin/`     | CLI entry (`mca.mjs`)                                                                        |
-| `scripts/` | Maintenance scripts (`genericity-history.mjs`)                                               |
-| `payload/` | Engine content: `core/` (roles, rules, `lib/compiler`, `bin/agency.mjs`), `workspace/` seeds |
-| `tests/`   | `node:test` suites, `helpers/`, fixtures                                                     |
+| Path         | Purpose                                                                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `install.sh` | POSIX installer; runs `npx` at the pinned tag (`MCA_INSTALL_SPEC` overrides the package spec)                                                                |
+| `bin/`       | CLI shim (`mca.mjs`); commands live in `src/cli.mjs`                                                                                                         |
+| `src/`       | `cli.mjs` and `installer/` modules (engine, detect, confine, plan, apply, manifest, backup, md-block, json-merge, links, uninstall, upgrade, doctor, skills) |
+| `scripts/`   | Maintenance scripts (`genericity-history.mjs`)                                                                                                               |
+| `payload/`   | Engine content: `core/` (roles, rules, `lib/compiler`, `bin/agency.mjs`), `workspace/` seeds                                                                 |
+| `tests/`     | `node:test` suites, `helpers/`, fixtures                                                                                                                     |
 
 ## Rules
 

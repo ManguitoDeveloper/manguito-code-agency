@@ -1,0 +1,600 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir as osHomedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { parseArgs } from "node:util";
+import { fileURLToPath } from "node:url";
+import {
+  applyInit,
+  openSession,
+  setConnector,
+  writeLock,
+} from "./installer/apply.mjs";
+import { InstallerError } from "./installer/confine.mjs";
+import {
+  detectWorkspace,
+  evaluateWorkspace,
+  parseHarnessOverride,
+} from "./installer/detect.mjs";
+import { runDoctor, runStatus } from "./installer/doctor.mjs";
+import {
+  assertSafeEngineDir,
+  isLocalCheckout,
+  resolveEngineHome,
+  snapshotPackage,
+  versionId,
+} from "./installer/engine.mjs";
+import {
+  createManifest,
+  effectiveKit,
+  readKitConfig,
+  readLock,
+  workspaceEngineHome,
+} from "./installer/manifest.mjs";
+import {
+  buildPlan,
+  formatPlan,
+  readConnectors,
+  summarizeItems,
+} from "./installer/plan.mjs";
+import {
+  addSkill,
+  createGitFetcher,
+  detectStacks,
+  installAuto,
+  listSkills,
+  loadCatalog,
+  removeSkill,
+  selectAutoInstall,
+  updateSkills,
+} from "./installer/skills.mjs";
+import {
+  removeEngine,
+  uninstallWorkspace,
+  unregister,
+} from "./installer/uninstall.mjs";
+import { runUpgrade } from "./installer/upgrade.mjs";
+import { resolveWorkspace } from "../payload/core/lib/compiler/workspace.mjs";
+
+const defaultPackageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+const flag = { type: "boolean" };
+const text = { type: "string" };
+const COMMANDS = {
+  init: {
+    workspace: text,
+    engine: text,
+    yes: { ...flag, short: "y" },
+    "dry-run": flag,
+    copy: flag,
+    harness: text,
+    "allow-few-repos": flag,
+    "no-third-party": flag,
+  },
+  upgrade: { engine: text, workspace: text, rollback: flag },
+  uninstall: {
+    workspace: text,
+    engine: flag,
+    "engine-dir": text,
+    yes: { ...flag, short: "y" },
+    force: flag,
+    purge: flag,
+  },
+  status: { workspace: text, engine: text },
+  doctor: { workspace: text, engine: text },
+  connectors: { workspace: text, engine: text },
+  skills: { workspace: text, engine: text, yes: { ...flag, short: "y" } },
+};
+
+const USAGE = [
+  "Usage: mca <command> [options]",
+  "",
+  "  init [--workspace <dir>] [--engine <dir>] [--yes] [--dry-run] [--copy]",
+  "       [--harness claude,antigravity] [--allow-few-repos] [--no-third-party]",
+  "  upgrade [--rollback] [--engine <dir>]",
+  "  uninstall [--yes] [--force] [--purge] [--engine] [--engine-dir <dir>]",
+  "  status | doctor [--workspace <dir>]",
+  "  connectors [list | on <name> | off <name>]",
+  "  skills list | add <name|owner/repo[/path]> | update [name] | remove <name>",
+  "  <anything else> is forwarded to .agents/core/bin/agency.mjs",
+].join("\n");
+
+function usageError(message) {
+  return Object.assign(new Error(message), { usage: true });
+}
+
+function createIo(ctx) {
+  const out = ctx.stdout ?? ((line) => process.stdout.write(`${line}\n`));
+  const err = ctx.stderr ?? ((line) => process.stderr.write(`${line}\n`));
+  const interactive = ctx.confirm !== undefined || process.stdin.isTTY === true;
+  const confirm =
+    ctx.confirm ??
+    (async (question) => {
+      if (!interactive) return false;
+      const rl = createInterface({
+        input: process.stdin,
+        output: process.stdout,
+      });
+      try {
+        return /^y(es)?$/i.test(
+          (await rl.question(`${question} [y/N] `)).trim(),
+        );
+      } finally {
+        rl.close();
+      }
+    });
+  return { out, err, confirm, interactive };
+}
+
+function engineFor({ opts, env, homedir, cwd, ws }) {
+  const explicit = Boolean(opts.engine) || Boolean(env.MCA_ENGINE_HOME);
+  if (explicit) {
+    return {
+      ...resolveEngineHome({ engine: opts.engine, env, homedir, cwd }),
+      explicit,
+    };
+  }
+  const recorded = ws ? workspaceEngineHome(ws, readKitConfig(ws)) : null;
+  if (recorded) return { path: recorded, source: "kit.json", explicit };
+  return { ...resolveEngineHome({ env, homedir, cwd }), explicit };
+}
+
+function findWorkspace(opts, cwd) {
+  try {
+    return realpathSync(resolveWorkspace({ workspace: opts.workspace, cwd }));
+  } catch (error) {
+    throw new InstallerError("NOT_A_WORKSPACE", error.message);
+  }
+}
+
+function printReport(io, report, heading = "Changed") {
+  if (report.changes.length === 0) {
+    io.out("No file changes.");
+  } else {
+    io.out(`${heading}:`);
+    for (const line of summarizeItems(report.changes)) io.out(line);
+  }
+  for (const item of report.skipped)
+    io.out(`Skipped ${item.path}: ${item.reason}`);
+  for (const item of report.conflicts) {
+    io.out(
+      `Conflict ${item.path}: edited locally; new version at ${item.newPath}`,
+    );
+  }
+  for (const note of report.notices) io.out(`Note: ${note}`);
+  for (const item of report.snippets) {
+    io.out(`Add this to ${item.path} by hand:`);
+    io.out(item.text.trimEnd());
+  }
+}
+
+async function commandInit(opts, ctx, io) {
+  const { env, homedir, cwd } = ctx;
+  const packageRoot = ctx.packageRoot ?? defaultPackageRoot;
+  let target = resolve(cwd, opts.workspace ?? ".");
+  if (!existsSync(target) || !statSync(target).isDirectory()) {
+    throw new InstallerError("WORKSPACE_MISSING", `Not a directory: ${target}`);
+  }
+  const pathOptions = ctx.pathOptions ?? {};
+  let detection = detectWorkspace(target, pathOptions);
+  if (detection.status === "in-repo") {
+    for (const warning of detection.warnings) io.err(warning);
+    const offer = detection.offerParent;
+    const accepted =
+      !opts.yes &&
+      offer !== null &&
+      (await io.confirm(`Install in ${offer} instead?`));
+    if (!accepted) {
+      throw new InstallerError(
+        "WORKSPACE_IN_REPO",
+        `Refusing to install inside the git work tree ${detection.gitRoot}${offer ? `; run again with --workspace ${offer}` : ""}`,
+      );
+    }
+    target = offer;
+    detection = detectWorkspace(target, pathOptions);
+  }
+  const decision = evaluateWorkspace(detection, {
+    yes: Boolean(opts.yes),
+    allowFewRepos: Boolean(opts["allow-few-repos"]),
+  });
+  if (!decision.proceed) {
+    for (const warning of detection.warnings) io.err(warning);
+    const confirmed =
+      !opts.yes &&
+      (await io.confirm(
+        "Continue anyway and treat this folder as a workspace?",
+      ));
+    if (!confirmed) {
+      throw new InstallerError(
+        "WORKSPACE_FEW_REPOS",
+        "This does not look like a workspace; pass --yes --allow-few-repos to install anyway",
+      );
+    }
+  }
+  const ws = detection.dir;
+  const harnessOverride = opts.harness
+    ? parseHarnessOverride(opts.harness)
+    : undefined;
+  const engine = engineFor({ opts, env, homedir, cwd, ws });
+  assertSafeEngineDir(engine.path, { homedir, workspace: ws });
+  const snapshot = snapshotPackage(packageRoot);
+  const id = versionId(snapshot, { local: isLocalCheckout(packageRoot) });
+  const payloadRoot = join(packageRoot, "payload");
+  let entries = [];
+  if (!opts["no-third-party"]) {
+    const kit = effectiveKit(ws, payloadRoot);
+    entries = selectAutoInstall({
+      catalog: loadCatalog(payloadRoot, kit),
+      stacks: detectStacks(ws, detection.repos),
+      kit,
+      manifest: createManifest(readLock(ws)),
+    });
+  }
+  const plan = buildPlan({
+    workspace: ws,
+    detection,
+    engine,
+    versionId: id,
+    packageRoot,
+    options: { copy: opts.copy },
+    thirdParty: entries,
+  });
+  for (const line of formatPlan(plan)) io.out(line);
+  if (opts["dry-run"]) {
+    io.out("Dry run: nothing was written.");
+    return 0;
+  }
+  if (!opts.yes && !(await io.confirm("Apply this plan?"))) {
+    throw new InstallerError("ABORTED", "Nothing was changed");
+  }
+  const fetcher = ctx.fetcher ?? createGitFetcher();
+  const { session, installed } = await applyInit({
+    workspace: ws,
+    engine,
+    packageRoot,
+    homedir,
+    now: ctx.now,
+    options: { copy: opts.copy },
+    harnessOverride,
+    engineExplicit: engine.explicit,
+    installSkills:
+      entries.length > 0 ? (s) => installAuto(s, entries, fetcher) : undefined,
+  });
+  const engineNote = installed.reused
+    ? installed.previous === installed.id
+      ? `reused version ${installed.id}`
+      : `switched to version ${installed.id}`
+    : `installed version ${installed.id}`;
+  io.out(`Engine ${installed.engine}: ${engineNote}`);
+  printReport(io, session.report);
+  return session.report.attention ? 1 : 0;
+}
+
+async function commandUpgrade(opts, ctx, io) {
+  const { env, homedir, cwd } = ctx;
+  const packageRoot = ctx.packageRoot ?? defaultPackageRoot;
+  let ws = null;
+  try {
+    ws = findWorkspace(opts, cwd);
+  } catch (error) {
+    if (opts.workspace) throw error;
+  }
+  const engine = engineFor({ opts, env, homedir, cwd, ws });
+  const result = runUpgrade({
+    engineHome: engine.path,
+    packageRoot,
+    homedir,
+    now: ctx.now,
+    rollback: Boolean(opts.rollback),
+  });
+  if (opts.rollback) io.out(`Rolled back ${result.from} -> ${result.to}`);
+  else if (result.upToDate) io.out(`Engine is already on ${result.to}.`);
+  else io.out(`Engine ${result.from ?? "none"} -> ${result.to}`);
+  if (result.upToDate && result.fromEngineCopy) {
+    io.out(
+      "Nothing newer in this copy. To pull a newer release run: npx -y github:<owner>/<repo>#<tag> upgrade",
+    );
+  }
+  for (const item of result.workspaces) {
+    if (item.status !== "synced") {
+      io.out(`Workspace ${item.path}: ${item.status} (${item.reason})`);
+      continue;
+    }
+    io.out(`Workspace ${item.path}: synced`);
+    printReport(io, item.report);
+  }
+  return result.workspaces.some((w) => w.status === "error") ? 1 : 0;
+}
+
+async function commandUninstall(opts, ctx, io) {
+  const { env, homedir, cwd } = ctx;
+  let ws = null;
+  try {
+    ws = findWorkspace(opts, cwd);
+  } catch (error) {
+    if (!opts.engine || opts.workspace) throw error;
+  }
+  const engineOpts = { engine: opts["engine-dir"] };
+  const engine = engineFor({ opts: engineOpts, env, homedir, cwd, ws });
+  if (
+    !opts.yes &&
+    !(await io.confirm(`Uninstall from ${ws ?? engine.path}?`))
+  ) {
+    throw new InstallerError("ABORTED", "Nothing was changed");
+  }
+  let code = 0;
+  if (ws !== null) {
+    const session = openSession({
+      workspace: ws,
+      engineHome: engine.path,
+      homedir,
+      now: ctx.now,
+    });
+    const { clean } = uninstallWorkspace(session, {
+      force: Boolean(opts.force),
+      purge: Boolean(opts.purge),
+    });
+    unregister(session);
+    printReport(io, session.report, "Removed");
+    if (!clean) {
+      io.out("Some files were kept; review them or rerun with --force.");
+      code = 0;
+    }
+  }
+  if (opts.engine) {
+    const removed = removeEngine({ engineHome: engine.path, homedir });
+    io.out(`Removed engine ${removed.engine}`);
+  }
+  return code;
+}
+
+function commandStatus(opts, ctx, io) {
+  const ws = findWorkspace(opts, ctx.cwd);
+  const engine = engineFor({
+    opts,
+    env: ctx.env,
+    homedir: ctx.homedir,
+    cwd: ctx.cwd,
+    ws,
+  });
+  const status = runStatus({
+    workspace: ws,
+    engineHome: engine.path,
+    homedir: ctx.homedir,
+  });
+  io.out(`Workspace: ${status.workspace}`);
+  io.out(
+    `Engine: ${status.engine ?? engine.path}${status.version ? ` (current ${status.version})` : ""}`,
+  );
+  io.out(
+    `Workspace installed version: ${status.installed ?? "none"}${status.upToDate ? " (up to date)" : ""}`,
+  );
+  if (status.problem) io.out(`Problem: ${status.problem}`);
+  if (status.harnesses)
+    io.out(`Harnesses enabled: ${status.harnesses.join(", ") || "none"}`);
+  if (status.connectors)
+    io.out(`Connectors: ${status.connectors.join(", ") || "none"}`);
+  io.out(`Links and copies: ${status.links}`);
+  io.out(`Third-party skills: ${status.skills.join(", ") || "none"}`);
+  if (status.registered !== undefined)
+    io.out(`Registered: ${status.registered ? "yes" : "no"}`);
+  return status.problem ? 1 : 0;
+}
+
+function commandDoctor(opts, ctx, io) {
+  const ws = findWorkspace(opts, ctx.cwd);
+  const engine = engineFor({
+    opts,
+    env: ctx.env,
+    homedir: ctx.homedir,
+    cwd: ctx.cwd,
+    ws,
+  });
+  const result = runDoctor({
+    workspace: ws,
+    engineHome: engine.path,
+    homedir: ctx.homedir,
+    pathOptions: ctx.pathOptions,
+  });
+  for (const check of result.checks) {
+    io.out(
+      `${check.status.toUpperCase().padEnd(4)} ${check.id}: ${check.message}`,
+    );
+  }
+  io.out(result.ok ? "Doctor: no failures." : "Doctor: failures found.");
+  return result.ok ? 0 : 1;
+}
+
+function sessionFor(opts, ctx) {
+  const ws = findWorkspace(opts, ctx.cwd);
+  const engine = engineFor({
+    opts,
+    env: ctx.env,
+    homedir: ctx.homedir,
+    cwd: ctx.cwd,
+    ws,
+  });
+  return openSession({
+    workspace: ws,
+    engineHome: engine.path,
+    homedir: ctx.homedir,
+    now: ctx.now,
+  });
+}
+
+function commandConnectors(opts, positionals, ctx, io) {
+  const [action, name] = positionals;
+  const session = sessionFor(opts, ctx);
+  if (action === undefined || action === "list") {
+    for (const item of readConnectors(
+      effectiveKit(session.ws, session.payloadRoot),
+    )) {
+      io.out(`${item.name}: ${item.enabled ? "on" : "off"}`);
+    }
+    return 0;
+  }
+  if ((action !== "on" && action !== "off") || !name) {
+    throw usageError("Usage: mca connectors on|off <name>");
+  }
+  setConnector(session, name, action === "on");
+  printReport(io, session.report);
+  return 0;
+}
+
+async function commandSkills(opts, positionals, ctx, io) {
+  const [action, target] = positionals;
+  const session = sessionFor(opts, ctx);
+  const kit = effectiveKit(session.ws, session.payloadRoot);
+  const catalog = loadCatalog(session.payloadRoot, kit);
+  const fetcher = ctx.fetcher ?? createGitFetcher();
+  const confirm = opts.yes ? async () => true : io.confirm;
+  if (action === "list") {
+    const { rows, available, offline } = await listSkills(session, {
+      catalog,
+      fetcher,
+    });
+    for (const row of rows) {
+      const latest =
+        row.latest === null
+          ? ""
+          : row.newer
+            ? `  newer upstream ${row.latest.slice(0, 8)}`
+            : "  up to date";
+      io.out(
+        `${row.name}  ${row.repo}@${row.commit.slice(0, 8)}  ${row.license}${latest}`,
+      );
+    }
+    if (rows.length === 0) io.out("No third-party skills installed.");
+    if (offline)
+      io.out("Note: upstream check skipped (offline or git unavailable).");
+    for (const entry of available)
+      io.out(`available: ${entry.name}  ${entry.repo}  ${entry.license}`);
+    return 0;
+  }
+  let code = 0;
+  try {
+    if (action === "add" && target) {
+      await addSkill(session, { spec: target, catalog, fetcher, confirm });
+    } else if (action === "update") {
+      const count = await updateSkills(session, {
+        name: target,
+        catalog,
+        fetcher,
+        confirm,
+        print: io.out,
+      });
+      io.out(`Updated ${count} skill(s).`);
+    } else if (action === "remove" && target) {
+      removeSkill(session, { name: target, catalog });
+    } else {
+      throw usageError(
+        "Usage: mca skills list | add <name|owner/repo[/path]> | update [name] | remove <name>",
+      );
+    }
+  } catch (error) {
+    if (
+      !(error instanceof InstallerError) ||
+      !["FETCH_FAILED", "GIT_MISSING"].includes(error.code)
+    )
+      throw error;
+    io.err(`mca: ${error.message} [${error.code}] (offline? nothing changed)`);
+    code = 1;
+  }
+  writeLock(session);
+  printReport(io, session.report);
+  return code;
+}
+
+function forward(argv, ctx, io) {
+  const { values } = parseArgs({
+    args: argv,
+    strict: false,
+    allowPositionals: true,
+    options: { workspace: text },
+  });
+  const ws = findWorkspace({ workspace: values.workspace }, ctx.cwd);
+  const script = join(ws, ".agents", "core", "bin", "agency.mjs");
+  if (!existsSync(script)) {
+    throw new InstallerError(
+      "CORE_MISSING",
+      `${script} not found; run mca init`,
+    );
+  }
+  const run = spawnSync(process.execPath, [script, ...argv], {
+    cwd: ctx.cwd,
+    encoding: "utf8",
+    stdio: ["inherit", "pipe", "pipe"],
+  });
+  if (run.stdout) io.out(run.stdout.replace(/\n$/, ""));
+  if (run.stderr) io.err(run.stderr.replace(/\n$/, ""));
+  return run.status ?? 1;
+}
+
+export async function run(argv, context = {}) {
+  const ctx = {
+    env: process.env,
+    cwd: process.cwd(),
+    homedir: osHomedir(),
+    ...context,
+  };
+  const io = createIo(ctx);
+  const [command, ...rest] = argv;
+  try {
+    if (
+      command === undefined ||
+      command === "help" ||
+      command === "--help" ||
+      command === "-h"
+    ) {
+      io.out(USAGE);
+      return command === undefined ? 2 : 0;
+    }
+    if (command === "--version" || command === "-v") {
+      const pkg = JSON.parse(
+        readFileSync(
+          join(ctx.packageRoot ?? defaultPackageRoot, "package.json"),
+          "utf8",
+        ),
+      );
+      io.out(pkg.version);
+      return 0;
+    }
+    if (!(command in COMMANDS)) return forward(argv, ctx, io);
+    let parsed;
+    try {
+      parsed = parseArgs({
+        args: rest,
+        allowPositionals: true,
+        options: COMMANDS[command],
+      });
+    } catch (error) {
+      throw usageError(error.message);
+    }
+    const { values, positionals } = parsed;
+    switch (command) {
+      case "init":
+        return await commandInit(values, ctx, io);
+      case "upgrade":
+        return await commandUpgrade(values, ctx, io);
+      case "uninstall":
+        return await commandUninstall(values, ctx, io);
+      case "status":
+        return commandStatus(values, ctx, io);
+      case "doctor":
+        return commandDoctor(values, ctx, io);
+      case "connectors":
+        return commandConnectors(values, positionals, ctx, io);
+      default:
+        return await commandSkills(values, positionals, ctx, io);
+    }
+  } catch (error) {
+    if (error.usage) {
+      io.err(`mca: ${error.message}`);
+      io.err(USAGE);
+      return 2;
+    }
+    io.err(`mca: ${error.message}${error.code ? ` [${error.code}]` : ""}`);
+    return 1;
+  }
+}

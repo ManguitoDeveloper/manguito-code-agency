@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { root } from "./helpers/genericity-patterns.mjs";
 
 const workspaceSeed = join(root, "payload", "workspace");
-const kit = JSON.parse(readFileSync(join(workspaceSeed, "kit.json"), "utf8"));
+const defaultsPath = join(root, "payload", "core", "defaults", "kit.json");
+const kit = JSON.parse(readFileSync(defaultsPath, "utf8"));
 
 const valueCases = [
   ["schema", kit.schema, 1],
@@ -85,4 +86,13 @@ test("overlay seed folders exist", () => {
   for (const folder of ["overlay/rules", "overlay/roles"]) {
     assert.ok(existsSync(join(workspaceSeed, folder)), folder);
   }
+});
+
+test("a workspace seed kit.json, if present, is identical to the core defaults", () => {
+  const seeded = join(workspaceSeed, "kit.json");
+  if (!existsSync(seeded)) return;
+  assert.equal(
+    readFileSync(seeded, "utf8"),
+    readFileSync(defaultsPath, "utf8"),
+  );
 });

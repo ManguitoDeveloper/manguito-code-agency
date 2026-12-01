@@ -54,3 +54,30 @@ for (const [label, sample] of samples) {
 test("allowlisted emails pass", () => {
   assert.deepEqual(findMatches("dev@example.com"), []);
 });
+
+const nonEmails = [
+  ["claude import", "@AGENTS.md"],
+  ["diff line import", "+@AGENTS.md"],
+  ["memory import", "@.agents/memory/MEMORY.md"],
+  ["plus local part", "+@x.md"],
+  ["scoped package", "@scope/pkg"],
+  ["scoped package with dot", "@scope/pkg.name"],
+];
+
+for (const [label, sample] of nonEmails) {
+  test(`email pattern ignores ${label}`, () => {
+    assert.deepEqual(findMatches(sample), []);
+  });
+}
+
+const realEmails = [
+  ["plain", "someone@corp.io"],
+  ["plus tag", "first.last+tag@sub.corp.io"],
+  ["in a diff line", "+contact: someone@corp.io"],
+];
+
+for (const [label, sample] of realEmails) {
+  test(`email pattern catches ${label}`, () => {
+    assert.ok(findMatches(sample).some((hit) => hit.startsWith("email:")));
+  });
+}

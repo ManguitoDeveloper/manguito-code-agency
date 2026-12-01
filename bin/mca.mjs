@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-process.stdout.write(
-  ["Usage: mca <command> [options]", "", "Not implemented yet."].join("\n") +
-    "\n",
-);
+import { run } from "../src/cli.mjs";
+
+process.exitCode = await run(process.argv.slice(2));

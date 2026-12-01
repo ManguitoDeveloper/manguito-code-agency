@@ -13,6 +13,12 @@
     "mca": "bin/mca.mjs",
     "manguito-code-agency": "bin/mca.mjs"
   },
+  "files": [
+    "bin",
+    "src",
+    "payload",
+    "docs"
+  ],
   "engines": {
     "node": ">=22"
   },

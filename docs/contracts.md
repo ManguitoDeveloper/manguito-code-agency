@@ -2,7 +2,7 @@
 
 The stable surface between the kit and the workspaces that consume it. Anything not listed here is internal and may change between versions. Every schema carries a `schema` integer; a reader refuses a higher number than it knows.
 
-Seed files: `payload/workspace/kit.json` (defaults), `payload/workspace/overlay/`, `payload/workspace/state/`. Frontmatter parser: `payload/core/lib/frontmatter.mjs`.
+Defaults: `payload/core/defaults/kit.json`, inside the core so `.agents/core` is self-sufficient in link and copy modes. Seed files: `payload/workspace/overlay/`, `payload/workspace/state/`. Frontmatter parser: `payload/core/lib/frontmatter.mjs`.
 
 ## 1. Engine
 
@@ -64,7 +64,7 @@ A folder outside any git work tree that holds child git repositories. Sessions a
 | `.claude/agents/`, `.agents/agents/`      | kit generated | One file per role per enabled harness; carries `generated-by: manguito-code-agency`.                                                           |
 | `.claude/skills/<name>`                   | kit link      | Relative symlink to `../../.agents/skills/<name>`; a non-kit entry of the same name is left alone and reported.                                |
 | `.claude/settings.json`, `.mcp.json`      | merged        | Kit entries only (section 6); other keys and key order kept.                                                                                   |
-| `.agents/kit.json`                        | user          | Seeded once from `payload/workspace/kit.json`; never overwritten.                                                                              |
+| `.agents/kit.json`                        | user          | Seeded once from `payload/core/defaults/kit.json`; never overwritten.                                                                          |
 | `.agents/kit.lock.json`                   | kit generated | Section 5.                                                                                                                                     |
 | `.agents/core`, `.agents/skills/agency-*` | kit link      | Relative links into `<engine>/current`; `links.mode: "copy"` (or `--copy`) copies instead and records `copied`.                                |
 | `.agents/overlay/`                        | user          | `rules/*.md` compiled after the core rules; `roles/<name>.md` replaces the core role of the same name.                                         |
@@ -82,7 +82,7 @@ A folder outside any git work tree that holds child git repositories. Sessions a
 
 ## 3. `kit.json`
 
-User configuration, seeded once. Unknown keys are preserved. Defaults live in `payload/workspace/kit.json`.
+User configuration, seeded once. Unknown keys are preserved. Defaults live in `payload/core/defaults/kit.json`.
 
 | Key                              | Type                                              | Default                                                                    | Meaning                                                                                                                                                                |
 | -------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -137,7 +137,7 @@ Canonical role file `core/roles/<name>.md` (or `overlay/roles/<name>.md`), front
 | `standard` | `sonnet` | `flash`      |
 | `fast`     | `haiku`  | `flash_lite` |
 
-Effort maps one-to-one on Claude; Antigravity has no `xhigh`, so it maps to `high`. Tool tables are in the `tools` key of `payload/workspace/kit.json`; an abstract tool mapped to an empty list is dropped for that harness, and duplicates are removed in order. Antigravity roles are written with `mainAgent: true` and `subagent: true`. Generated role files carry `generated-by: manguito-code-agency`.
+Effort maps one-to-one on Claude; Antigravity has no `xhigh`, so it maps to `high`. Tool tables are in the `tools` key of `payload/core/defaults/kit.json`; an abstract tool mapped to an empty list is dropped for that harness, and duplicates are removed in order. Antigravity roles are written with `mainAgent: true` and `subagent: true`. Generated role files carry `generated-by: manguito-code-agency`.
 
 | Abstract tool | Claude                  | Antigravity                                      |
 | ------------- | ----------------------- | ------------------------------------------------ |
@@ -162,7 +162,7 @@ Each body is a one-paragraph per-harness preamble (how to spawn a subagent, tool
 
 ## 4a. `agency.mjs sync`
 
-`node .agents/core/bin/agency.mjs sync [--workspace <dir>]`. The workspace is `--workspace`, else the nearest folder at or above the cwd holding `.agents/kit.json`; never the engine's own location. `.agents/kit.json` is merged over `payload/workspace/kit.json`, so a missing key takes the default.
+`node .agents/core/bin/agency.mjs sync [--workspace <dir>]`. The workspace is `--workspace`, else the nearest folder at or above the cwd holding `.agents/kit.json`; never the engine's own location. `.agents/kit.json` is merged over `payload/core/defaults/kit.json` (found relative to the script, so it works from a copied `.agents/core` too), so a missing key takes the default.
 
 1. Loads core roles, then `overlay/roles/<name>.md` (same name replaces; a new name is added).
 2. Compiles the `AGENTS.md` block: `core/AGENTS.base.md`, the core rules in the fixed order `workflow`, `coding-standards`, `git`, `reply-shape`, `memory` (any other core rule after them, alphabetically), then `overlay/rules/*.md` in filename order. Section 13 conditionals apply to all of them. `memory.md` is skipped when `rules.memory.enabled` is `false`, `reply-shape.md` when `replyShape.enabled` is `false`.

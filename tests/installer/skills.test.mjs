@@ -1,0 +1,624 @@
+import { test, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, readlinkSync } from "node:fs";
+import { join } from "node:path";
+import {
+  createGitFetcher,
+  detectRepoStacks,
+  detectStacks,
+  parseSkillSpec,
+  validateCommit,
+  validateEntry,
+  validatePath,
+  validateRepo,
+} from "../../src/installer/skills.mjs";
+import {
+  SHA_A,
+  SHA_B,
+  fakeFetcher,
+  makeWorld,
+  repoRoot,
+  snapshotTree,
+  writeExpoApp,
+} from "../helpers/mca-fixture.mjs";
+
+const catalog = JSON.parse(
+  readFileSync(
+    join(repoRoot, "payload", "core", "skills-catalog.json"),
+    "utf8",
+  ),
+).skills;
+
+function catalogFiles(note = "v1") {
+  return Object.fromEntries(
+    catalog.map((entry) => [
+      `${entry.repo}/${entry.path}`,
+      [
+        [
+          "SKILL.md",
+          `---\nname: ${entry.name}\ndescription: d\n---\n${note}\n`,
+        ],
+        ["notes/extra.md", `extra ${note}\n`],
+      ],
+    ]),
+  );
+}
+
+let world;
+
+beforeEach(() => {
+  world = makeWorld();
+});
+
+afterEach(() => world.cleanup());
+
+const quiet = ["init", "--yes"];
+const names = (list) => list.map((entry) => entry.name).sort();
+
+const stackCases = [
+  [
+    "expo dependency",
+    { "package.json": { dependencies: { expo: "52" } } },
+    ["expo", "ui"],
+  ],
+  [
+    "app.json with an expo key",
+    { "app.json": { expo: { name: "x" } } },
+    ["expo", "ui"],
+  ],
+  [
+    "react-native dependency",
+    { "package.json": { dependencies: { "react-native": "0.76" } } },
+    ["react-native", "ui"],
+  ],
+  [
+    "expo app with react is not web",
+    {
+      "package.json": {
+        dependencies: { expo: "52", "react-native": "0.76", react: "18" },
+      },
+    },
+    ["expo", "react-native", "ui"],
+  ],
+  [
+    "plain react",
+    { "package.json": { dependencies: { react: "19" } } },
+    ["ui", "web-ui"],
+  ],
+  [
+    "react-dom in devDependencies",
+    { "package.json": { devDependencies: { "react-dom": "19" } } },
+    ["ui", "web-ui"],
+  ],
+  ["vue", { "package.json": { dependencies: { vue: "3" } } }, ["ui", "web-ui"]],
+  [
+    "svelte",
+    { "package.json": { devDependencies: { svelte: "5" } } },
+    ["ui", "web-ui"],
+  ],
+  [
+    "next",
+    { "package.json": { dependencies: { next: "15" } } },
+    ["ui", "web-ui"],
+  ],
+  [
+    "vite",
+    { "package.json": { devDependencies: { vite: "6" } } },
+    ["ui", "web-ui"],
+  ],
+  ["backend only", { "package.json": { dependencies: { express: "5" } } }, []],
+  [
+    "nested app folder",
+    { "mobile/package.json": { dependencies: { expo: "52" } } },
+    ["expo", "ui"],
+  ],
+  ["unreadable package.json", { "package.json": "{not json" }, []],
+  ["no manifest at all", {}, []],
+];
+
+for (const [label, files, expected] of stackCases) {
+  test(`stack detection: ${label}`, () => {
+    for (const [rel, content] of Object.entries(files)) {
+      world.box.write(
+        `ws/alpha/${rel}`,
+        typeof content === "string" ? content : JSON.stringify(content),
+      );
+    }
+    assert.deepEqual(
+      [...detectRepoStacks(join(world.ws, "alpha"))].sort(),
+      expected,
+    );
+  });
+}
+
+test("stacks are the union over every child repo", () => {
+  world.box.write(
+    "ws/alpha/package.json",
+    JSON.stringify({ dependencies: { expo: "52" } }),
+  );
+  world.box.write(
+    "ws/beta/package.json",
+    JSON.stringify({ dependencies: { next: "15" } }),
+  );
+  assert.deepEqual(detectStacks(world.ws, ["alpha", "beta"]), [
+    "expo",
+    "ui",
+    "web-ui",
+  ]);
+});
+
+test("init prints name, repo and license, then installs matching skills without prompting", async () => {
+  writeExpoApp(world.box);
+  const fetcher = fakeFetcher({ files: catalogFiles() });
+  let prompts = 0;
+  const result = await world.mca(quiet, {
+    fetcher,
+    confirm: async () => {
+      prompts += 1;
+      return true;
+    },
+  });
+  assert.equal(result.code, 0, result.err);
+  assert.equal(prompts, 0);
+  assert.match(result.out, /Third-party skills to install:/);
+  assert.match(
+    result.out,
+    /animate-expo {2}emilkowalski\/skills@cdc447ac {2}MIT/,
+  );
+  assert.match(
+    result.out,
+    /impeccable {2}pbakaus\/impeccable@e6337ac1 {2}Apache-2\.0/,
+  );
+  const installed = world
+    .lock()
+    .thirdParty.map((s) => s.name)
+    .sort();
+  assert.deepEqual(installed, names(catalog));
+  assert.equal(
+    world.read(".agents/skills/animate-expo/SKILL.md").includes("animate-expo"),
+    true,
+  );
+  assert.equal(
+    world.read(".agents/skills/animate-expo/notes/extra.md"),
+    "extra v1\n",
+  );
+  assert.equal(
+    readlinkSync(join(world.ws, ".claude", "skills", "gestures")),
+    "../../.agents/skills/gestures",
+  );
+  const record = world.lock().thirdParty.find((s) => s.name === "gestures");
+  assert.equal(record.repo, "emilkowalski/skills");
+  assert.equal(record.commit, "cdc447ac47ade70daa931b5134a56f9ba0b26e95");
+  assert.equal(record.license, "MIT");
+  assert.deepEqual(record.files, [
+    ".agents/skills/gestures/SKILL.md",
+    ".agents/skills/gestures/notes/extra.md",
+    ".claude/skills/gestures",
+  ]);
+});
+
+test("only skills whose stack matches are installed (a web repo gets the ui and web-ui skills, not the mobile ones)", async () => {
+  world.box.write(
+    "ws/alpha/package.json",
+    JSON.stringify({ dependencies: { next: "15" } }),
+  );
+  const fetcher = fakeFetcher({ files: catalogFiles() });
+  await world.mca(quiet, { fetcher });
+  assert.deepEqual(
+    world.lock().thirdParty.map((s) => s.name),
+    ["animate", "animation-performance", "impeccable", "review-animations"],
+  );
+});
+
+test("no matching stack means nothing is fetched", async () => {
+  const fetcher = fakeFetcher({ files: catalogFiles() });
+  const result = await world.mca(quiet, { fetcher });
+  assert.equal(fetcher.calls.fetch.length, 0);
+  assert.doesNotMatch(result.out, /Third-party skills to install/);
+});
+
+test("--no-third-party skips the step even when a stack matches", async () => {
+  writeExpoApp(world.box);
+  const fetcher = fakeFetcher({ files: catalogFiles() });
+  await world.mca([...quiet, "--no-third-party"], { fetcher });
+  assert.equal(fetcher.calls.fetch.length, 0);
+  assert.deepEqual(world.lock().thirdParty, []);
+});
+
+test("no network: the step is skipped with a notice and init still succeeds", async () => {
+  writeExpoApp(world.box);
+  const fetcher = fakeFetcher({ offline: true });
+  const result = await world.mca(quiet, { fetcher });
+  assert.equal(result.code, 0, result.err);
+  assert.match(
+    result.out,
+    /Note: Third-party skills skipped \(network unreachable\)/,
+  );
+  assert.equal(fetcher.calls.fetch.length, 1);
+  assert.deepEqual(world.lock().thirdParty, []);
+  assert.equal(world.exists(".agents/kit.json"), true);
+});
+
+test("a second init does not fetch again and changes nothing", async () => {
+  writeExpoApp(world.box);
+  const fetcher = fakeFetcher({ files: catalogFiles() });
+  await world.mca(quiet, { fetcher });
+  const before = snapshotTree(world.ws);
+  const calls = fetcher.calls.fetch.length;
+  const again = await world.mca(quiet, { fetcher });
+  assert.equal(fetcher.calls.fetch.length, calls);
+  assert.match(again.out, /No file changes\./);
+  assert.deepEqual(snapshotTree(world.ws), before);
+});
+
+test("an existing skill of the same name that the kit did not install is skipped and reported", async () => {
+  writeExpoApp(world.box);
+  world.box.write("ws/.agents/skills/animate/SKILL.md", "mine");
+  const fetcher = fakeFetcher({ files: catalogFiles() });
+  const result = await world.mca(quiet, { fetcher });
+  assert.match(
+    result.out,
+    /Skipped \.agents\/skills\/animate: a skill with this name already exists/,
+  );
+  assert.equal(world.read(".agents/skills/animate/SKILL.md"), "mine");
+  assert.equal(
+    world.lock().thirdParty.some((s) => s.name === "animate"),
+    false,
+  );
+  assert.equal(
+    world.lock().thirdParty.some((s) => s.name === "gestures"),
+    true,
+  );
+});
+
+test("a fetched folder without SKILL.md is rejected and the rest continue", async () => {
+  writeExpoApp(world.box);
+  const files = catalogFiles();
+  files["emilkowalski/skills/skills/animate"] = [["README.md", "nope"]];
+  const result = await world.mca(quiet, { fetcher: fakeFetcher({ files }) });
+  assert.match(
+    result.out,
+    /Note: Skill animate skipped: The fetched folder has no SKILL\.md/,
+  );
+  assert.equal(world.exists(".agents/skills/animate"), false);
+  assert.equal(world.exists(".agents/skills/gestures/SKILL.md"), true);
+});
+
+test("skills list shows pinned sha and flags a newer upstream", async () => {
+  writeExpoApp(world.box);
+  const fetcher = fakeFetcher({
+    files: catalogFiles(),
+    heads: {
+      "emilkowalski/skills": SHA_B,
+      "pbakaus/impeccable": "e6337ac1b950fffdc5df80c4fe818a2a7b28ae29",
+    },
+  });
+  await world.mca(quiet, { fetcher });
+  const result = await world.mca(["skills", "list"], { fetcher });
+  assert.match(
+    result.out,
+    /gestures {2}emilkowalski\/skills@cdc447ac {2}MIT {2}newer upstream bbbbbbbb/,
+  );
+  assert.match(
+    result.out,
+    /impeccable {2}pbakaus\/impeccable@e6337ac1 {2}Apache-2\.0 {2}up to date/,
+  );
+});
+
+test("skills list offline still lists installed skills and says the check was skipped", async () => {
+  writeExpoApp(world.box);
+  await world.mca(quiet, { fetcher: fakeFetcher({ files: catalogFiles() }) });
+  const result = await world.mca(["skills", "list"], {
+    fetcher: fakeFetcher({ offline: true }),
+  });
+  assert.equal(result.code, 0);
+  assert.match(result.out, /gestures {2}emilkowalski\/skills@cdc447ac/);
+  assert.match(result.out, /upstream check skipped/);
+});
+
+test("skills list shows catalog entries that are available but not installed", async () => {
+  await world.mca(quiet, { fetcher: fakeFetcher() });
+  const result = await world.mca(["skills", "list"], {
+    fetcher: fakeFetcher(),
+  });
+  assert.match(result.out, /No third-party skills installed\./);
+  assert.match(
+    result.out,
+    /available: gestures {2}emilkowalski\/skills {2}MIT/,
+  );
+});
+
+test("skills add <catalog name> installs without a prompt", async () => {
+  await world.mca(quiet, { fetcher: fakeFetcher() });
+  let prompts = 0;
+  const result = await world.mca(["skills", "add", "gestures"], {
+    fetcher: fakeFetcher({ files: catalogFiles() }),
+    confirm: async () => {
+      prompts += 1;
+      return true;
+    },
+  });
+  assert.equal(result.code, 0, result.err);
+  assert.equal(prompts, 0);
+  assert.equal(world.exists(".agents/skills/gestures/SKILL.md"), true);
+  assert.equal(
+    world.json(".agents/kit.json").skills.thirdParty.entries.length,
+    0,
+  );
+});
+
+test("skills add owner/repo/path resolves the head, asks, records a kit.json entry", async () => {
+  await world.mca(quiet, { fetcher: fakeFetcher() });
+  const fetcher = fakeFetcher({
+    heads: { "acme/skill-pack": SHA_A },
+    files: {
+      "acme/skill-pack/skills/tidy": [["SKILL.md", "---\nname: tidy\n---\n"]],
+    },
+  });
+  const asked = [];
+  const declined = await world.mca(
+    ["skills", "add", "acme/skill-pack/skills/tidy"],
+    {
+      fetcher,
+      confirm: async (question) => {
+        asked.push(question);
+        return false;
+      },
+    },
+  );
+  assert.match(
+    asked[0],
+    /tidy from acme\/skill-pack@aaaaaaaa \(license unknown/,
+  );
+  assert.equal(world.exists(".agents/skills/tidy"), false);
+  assert.match(declined.out, /Skipped tidy/);
+  const result = await world.mca(
+    ["skills", "add", "acme/skill-pack/skills/tidy"],
+    { fetcher },
+  );
+  assert.equal(result.code, 0, result.err);
+  assert.equal(world.exists(".agents/skills/tidy/SKILL.md"), true);
+  assert.deepEqual(world.json(".agents/kit.json").skills.thirdParty.entries, [
+    {
+      name: "tidy",
+      repo: "acme/skill-pack",
+      path: "skills/tidy",
+      license: "unknown",
+      stacks: [],
+      commit: SHA_A,
+      autoInstall: false,
+    },
+  ]);
+  assert.equal(world.lock().thirdParty[0].commit, SHA_A);
+  const listed = await world.mca(["skills", "list"], { fetcher });
+  assert.match(listed.out, /tidy {2}acme\/skill-pack@aaaaaaaa/);
+});
+
+test("skills add rejects an unknown name and malformed specs", async () => {
+  await world.mca(quiet, { fetcher: fakeFetcher() });
+  const unknown = await world.mca(["skills", "add", "nope"], {
+    fetcher: fakeFetcher(),
+  });
+  assert.equal(unknown.code, 1);
+  assert.match(unknown.err, /SKILL_UNKNOWN/);
+  const bad = await world.mca(["skills", "add", "a/b/../c"], {
+    fetcher: fakeFetcher(),
+  });
+  assert.equal(bad.code, 1);
+  assert.match(bad.err, /SKILL_INVALID/);
+});
+
+test("skills update shows the upstream change summary, asks, then updates", async () => {
+  writeExpoApp(world.box);
+  await world.mca(quiet, {
+    fetcher: fakeFetcher({ files: catalogFiles("v1") }),
+  });
+  const newer = catalogFiles("v2");
+  newer["emilkowalski/skills/skills/gestures"].push(["added.md", "new"]);
+  newer["emilkowalski/skills/skills/gestures"].splice(1, 1);
+  const fetcher = fakeFetcher({
+    files: newer,
+    heads: { "emilkowalski/skills": SHA_B },
+  });
+  const declined = await world.mca(["skills", "update", "gestures"], {
+    fetcher,
+    confirm: async () => false,
+  });
+  assert.match(
+    declined.out,
+    /gestures: cdc447ac -> bbbbbbbb \(1 added, 1 changed, 1 removed\)/,
+  );
+  assert.match(declined.out, /\+ added\.md/);
+  assert.match(declined.out, /~ SKILL\.md/);
+  assert.match(declined.out, /- notes\/extra\.md/);
+  assert.equal(
+    world.lock().thirdParty.find((s) => s.name === "gestures").commit,
+    "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+  );
+  const result = await world.mca(["skills", "update", "gestures", "--yes"], {
+    fetcher,
+  });
+  assert.equal(result.code, 0, result.err);
+  assert.equal(
+    world.lock().thirdParty.find((s) => s.name === "gestures").commit,
+    SHA_B,
+  );
+  assert.match(world.read(".agents/skills/gestures/SKILL.md"), /v2/);
+  assert.equal(world.exists(".agents/skills/gestures/notes"), false);
+  assert.equal(world.exists(".agents/skills/gestures/added.md"), true);
+  const entry = world
+    .json(".agents/kit.json")
+    .skills.thirdParty.entries.find((e) => e.name === "gestures");
+  assert.equal(entry.commit, SHA_B);
+  const other = world.lock().thirdParty.find((s) => s.name === "animate-expo");
+  assert.equal(other.commit, "cdc447ac47ade70daa931b5134a56f9ba0b26e95");
+});
+
+test("skills update says up to date when the head matches and fails cleanly offline", async () => {
+  writeExpoApp(world.box);
+  await world.mca(quiet, { fetcher: fakeFetcher({ files: catalogFiles() }) });
+  const same = await world.mca(["skills", "update", "gestures", "--yes"], {
+    fetcher: fakeFetcher({
+      heads: {
+        "emilkowalski/skills": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      },
+    }),
+  });
+  assert.match(same.out, /gestures: up to date/);
+  const before = snapshotTree(world.ws);
+  const offline = await world.mca(["skills", "update", "--yes"], {
+    fetcher: fakeFetcher({ offline: true }),
+  });
+  assert.equal(offline.code, 1);
+  assert.match(offline.err, /FETCH_FAILED/);
+  assert.deepEqual(snapshotTree(world.ws), before);
+});
+
+test("skills remove deletes only kit-installed skills and keeps them from coming back", async () => {
+  writeExpoApp(world.box);
+  const fetcher = fakeFetcher({ files: catalogFiles() });
+  await world.mca(quiet, { fetcher });
+  world.box.write("ws/.agents/skills/own/SKILL.md", "mine");
+  const refused = await world.mca(["skills", "remove", "own"], { fetcher });
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /SKILL_NOT_INSTALLED/);
+  assert.equal(world.read(".agents/skills/own/SKILL.md"), "mine");
+  const result = await world.mca(["skills", "remove", "gestures"], { fetcher });
+  assert.equal(result.code, 0, result.err);
+  assert.equal(world.exists(".agents/skills/gestures"), false);
+  assert.equal(world.exists(".claude/skills/gestures"), false);
+  assert.equal(
+    world.lock().thirdParty.some((s) => s.name === "gestures"),
+    false,
+  );
+  const calls = fetcher.calls.fetch.length;
+  await world.mca(quiet, { fetcher });
+  assert.equal(fetcher.calls.fetch.length, calls);
+  assert.equal(world.exists(".agents/skills/gestures"), false);
+});
+
+test("uninstall removes the kit-installed third-party skills and nothing else", async () => {
+  writeExpoApp(world.box);
+  await world.mca(quiet, { fetcher: fakeFetcher({ files: catalogFiles() }) });
+  world.box.write("ws/.agents/skills/own/SKILL.md", "mine");
+  await world.mca(["uninstall", "--yes"]);
+  assert.equal(world.exists(".agents/skills/gestures"), false);
+  assert.equal(world.exists(".claude"), false);
+  assert.equal(world.read(".agents/skills/own/SKILL.md"), "mine");
+});
+
+const invalidCases = [
+  ["repo with a dot-dot owner", () => validateRepo("../x")],
+  ["repo with a shell character", () => validateRepo("a/b;rm")],
+  ["repo with three parts", () => validateRepo("a/b/c")],
+  ["path with ..", () => validatePath("skills/../x")],
+  ["absolute path", () => validatePath("/etc")],
+  ["path with a space", () => validatePath("a b")],
+  ["path with a glob", () => validatePath("skills/*")],
+  ["empty path", () => validatePath("")],
+  ["short commit", () => validateCommit("abc123")],
+  ["uppercase commit", () => validateCommit("A".repeat(40))],
+  [
+    "bad name",
+    () =>
+      validateEntry({
+        name: "Bad Name",
+        repo: "a/b",
+        path: "p",
+        license: "MIT",
+        commit: SHA_A,
+      }),
+  ],
+  [
+    "bad license",
+    () =>
+      validateEntry({
+        name: "ok",
+        repo: "a/b",
+        path: "p",
+        license: "MIT; rm",
+        commit: SHA_A,
+      }),
+  ],
+  ["spec with a dot-dot path", () => parseSkillSpec("a/b/../c")],
+];
+
+for (const [label, call] of invalidCases) {
+  test(`validation rejects ${label}`, () => {
+    assert.throws(call, (error) => error.code === "SKILL_INVALID");
+  });
+}
+
+test("validation accepts the shipped catalog shapes", () => {
+  for (const entry of catalog)
+    assert.equal(validateEntry(entry).name, entry.name);
+  assert.deepEqual(parseSkillSpec("owner/repo"), {
+    repo: "owner/repo",
+    path: "",
+    name: "repo",
+  });
+  assert.deepEqual(parseSkillSpec("owner/repo/a/b"), {
+    repo: "owner/repo",
+    path: "a/b",
+    name: "b",
+  });
+});
+
+const hasGit = (() => {
+  try {
+    execFileSync("git", ["--version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+test(
+  "git fetcher pulls one pinned folder from a local repository",
+  { skip: !hasGit },
+  async () => {
+    const source = world.box.mkdir("remote", "acme");
+    const repoDir = join(source, "pack.git");
+    const git = (args, cwd = repoDir) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+        { cwd, stdio: "pipe" },
+      );
+    world.box.write(
+      "remote/acme/pack.git/skills/tidy/SKILL.md",
+      "---\nname: tidy\n---\n",
+    );
+    world.box.write("remote/acme/pack.git/skills/tidy/sub/more.md", "more");
+    world.box.write("remote/acme/pack.git/skills/other/SKILL.md", "other");
+    git(["init", "-q"]);
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", "init"]);
+    const commit = git(["rev-parse", "HEAD"]).toString().trim();
+    const fetcher = createGitFetcher({
+      remoteBase: `file://${world.box.path("remote")}/`,
+      protocols: "file",
+      tmpRoot: world.box.mkdir("tmp"),
+    });
+    const files = await fetcher.fetch({
+      repo: "acme/pack",
+      path: "skills/tidy",
+      commit,
+    });
+    assert.deepEqual(
+      files.map((f) => f.path),
+      ["SKILL.md", "sub/more.md"],
+    );
+    assert.equal(await fetcher.head({ repo: "acme/pack" }), commit);
+    await assert.rejects(
+      fetcher.fetch({ repo: "acme/pack", path: "skills/missing", commit }),
+      /SKILL_PATH_MISSING|missing|not a folder/,
+    );
+    await assert.rejects(
+      fetcher.fetch({ repo: "acme/pack", path: "../x", commit }),
+      (e) => e.code === "SKILL_INVALID",
+    );
+    assert.equal(existsSync(join(world.box.path("tmp"), "mca-fetch-x")), false);
+  },
+);

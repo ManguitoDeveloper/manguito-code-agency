@@ -20,7 +20,8 @@ export function makeWorkspace({ kit = {}, files = {} } = {}) {
   const seed = join(root, "payload", "workspace");
   cpSync(seed, join(workspace, ".agents"), { recursive: true });
   const kitPath = join(workspace, ".agents", "kit.json");
-  const merged = mergeKit(JSON.parse(readFileSync(kitPath, "utf8")), kit);
+  const defaults = join(realCore, "defaults", "kit.json");
+  const merged = mergeKit(JSON.parse(readFileSync(defaults, "utf8")), kit);
   writeFileSync(kitPath, `${JSON.stringify(merged, null, 2)}\n`);
   for (const [path, text] of Object.entries(files)) put(workspace, path, text);
   return workspace;

@@ -1,0 +1,142 @@
+import { test, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { currentVersion, listVersions } from "../../src/installer/engine.mjs";
+import { clonePackage, makeWorld } from "../helpers/mca-fixture.mjs";
+
+let world;
+
+beforeEach(() => {
+  world = makeWorld();
+});
+
+afterEach(() => world.cleanup());
+
+const quiet = ["init", "--yes", "--no-third-party"];
+const plannerPath = ".claude/agents/planner.md";
+const explorerPath = ".claude/agents/explorer.md";
+
+test("upgrade installs the new version and re-syncs; locally edited files get a .new", async () => {
+  await world.mca(quiet);
+  const pristine = world.read(explorerPath);
+  world.box.write(
+    `ws/${plannerPath}`,
+    `${world.read(plannerPath)}\nmy tweak\n`,
+  );
+  const edited = world.read(plannerPath);
+  const pkg = clonePackage(world.box, {
+    version: "9.9.9",
+    roleNote: "Upgrade marker line.",
+  });
+  const result = await world.mca(["upgrade"], { packageRoot: pkg });
+  assert.equal(result.code, 0, result.err);
+  assert.equal(currentVersion(world.engine), "9.9.9");
+  assert.equal(world.lock().engineVersion, "9.9.9");
+  assert.match(world.read(explorerPath), /Upgrade marker line\./);
+  assert.notEqual(world.read(explorerPath), pristine);
+  assert.match(
+    world.read(".agents/agents/explorer/agent.md"),
+    /Upgrade marker line\./,
+  );
+  assert.equal(world.read(plannerPath), edited);
+  assert.equal(world.exists(`.agents/.upgrade/${plannerPath}.new`), false);
+});
+
+test("a locally edited file whose role changed upstream is kept and the new text goes to .upgrade", async () => {
+  await world.mca(quiet);
+  world.box.write(
+    `ws/${explorerPath}`,
+    `${world.read(explorerPath)}\nmy tweak\n`,
+  );
+  const edited = world.read(explorerPath);
+  const pkg = clonePackage(world.box, {
+    version: "9.9.9",
+    roleNote: "Upgrade marker line.",
+  });
+  const result = await world.mca(["upgrade"], { packageRoot: pkg });
+  assert.equal(result.code, 0, result.err);
+  assert.equal(world.read(explorerPath), edited);
+  assert.match(result.out, /Conflict \.claude\/agents\/explorer\.md/);
+  const proposed = world.read(`.agents/.upgrade/${explorerPath}.new`);
+  assert.match(proposed, /Upgrade marker line\./);
+  assert.doesNotMatch(proposed, /my tweak/);
+  assert.match(
+    world.read(".agents/agents/explorer/agent.md"),
+    /Upgrade marker line\./,
+  );
+});
+
+test("upgrade is a no-op when the running package is already installed", async () => {
+  await world.mca(quiet);
+  const result = await world.mca(["upgrade"]);
+  assert.equal(result.code, 0, result.err);
+  assert.match(result.out, /already on/);
+  assert.match(result.out, /No file changes\./);
+});
+
+test("two workspaces sharing one engine are upgraded together; stale registry entries are reported", async () => {
+  const other = world.addWorkspace("other");
+  const third = world.addWorkspace("gone");
+  await world.mca(quiet);
+  await world.mca(quiet, { cwd: other });
+  await world.mca(quiet, { cwd: third });
+  rmSync(`${third}/.agents/kit.json`);
+  const pkg = clonePackage(world.box, {
+    version: "9.9.9",
+    roleNote: "Upgrade marker line.",
+  });
+  const result = await world.mca(["upgrade"], { packageRoot: pkg });
+  assert.equal(result.code, 0, result.err);
+  assert.match(result.out, new RegExp(`Workspace ${other}: synced`));
+  assert.match(result.out, new RegExp(`Workspace ${third}: invalid`));
+  for (const dir of [world.ws, other]) {
+    const text = readFileSync(`${dir}/.claude/agents/explorer.md`, "utf8");
+    assert.match(text, /Upgrade marker line\./);
+  }
+  assert.equal(
+    JSON.parse(readFileSync(`${other}/.agents/kit.lock.json`, "utf8"))
+      .engineVersion,
+    "9.9.9",
+  );
+  const links = listVersions(world.engine).map((v) => v.id);
+  assert.equal(links.length, 2);
+});
+
+test("upgrade --rollback flips current back and re-syncs every workspace", async () => {
+  await world.mca(quiet);
+  const original = world.lock().engineVersion;
+  const pkg = clonePackage(world.box, {
+    version: "9.9.9",
+    roleNote: "Upgrade marker line.",
+  });
+  await world.mca(["upgrade"], { packageRoot: pkg });
+  const result = await world.mca(["upgrade", "--rollback"]);
+  assert.equal(result.code, 0, result.err);
+  assert.match(
+    result.out,
+    new RegExp(`Rolled back 9\\.9\\.9 -> ${original.replace("+", "\\+")}`),
+  );
+  assert.equal(currentVersion(world.engine), original);
+  assert.doesNotMatch(world.read(explorerPath), /Upgrade marker line\./);
+  assert.equal(world.lock().engineVersion, original);
+  const again = await world.mca(["upgrade", "--rollback"]);
+  assert.equal(again.code, 1);
+  assert.match(again.err, /NO_PREVIOUS_VERSION/);
+});
+
+test("copy-mode links are refreshed on upgrade", async () => {
+  await world.mca([...quiet, "--copy"]);
+  const pkg = clonePackage(world.box, {
+    version: "9.9.9",
+    roleNote: "Upgrade marker line.",
+  });
+  const note = `${pkg}/payload/core/rules/extra-note.md`;
+  writeFileSync(note, "# Extra\n");
+  const result = await world.mca(["upgrade"], { packageRoot: pkg });
+  assert.equal(result.code, 0, result.err);
+  assert.equal(
+    readFileSync(`${world.ws}/.agents/core/rules/extra-note.md`, "utf8"),
+    "# Extra\n",
+  );
+  assert.equal(world.entry(".agents/core").mode, "copied");
+});
