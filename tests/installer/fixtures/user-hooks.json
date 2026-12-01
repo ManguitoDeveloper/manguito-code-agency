@@ -1,0 +1,5 @@
+{
+  "mine-stop": {
+    "Stop": [{ "type": "command", "command": "node ./my-stop.mjs" }]
+  }
+}

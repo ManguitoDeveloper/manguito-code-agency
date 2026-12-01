@@ -2,6 +2,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { fixtureText } from "../helpers/config-fixture.mjs";
 import { listWorkspaces } from "../../src/installer/engine.mjs";
 import {
   KEPT,
@@ -21,6 +22,13 @@ afterEach(() => world.cleanup());
 const quiet = ["init", "--yes", "--no-third-party"];
 
 const preExisting = [
+  [
+    "user hooks, prior kit-key values and a user hooks.json",
+    {
+      ".claude/settings.json": fixtureText("user-settings.json"),
+      ".agents/hooks.json": fixtureText("user-hooks.json"),
+    },
+  ],
   ["no pre-existing files", {}],
   [
     "AGENTS.md without trailing newline, CLAUDE.md and 4-space settings.json",

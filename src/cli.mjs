@@ -32,12 +32,9 @@ import {
   readLock,
   workspaceEngineHome,
 } from "./installer/manifest.mjs";
-import {
-  buildPlan,
-  formatPlan,
-  readConnectors,
-  summarizeItems,
-} from "./installer/plan.mjs";
+import { buildPlan, formatPlan, summarizeItems } from "./installer/plan.mjs";
+import { formatChecks } from "../payload/core/lib/doctor/index.mjs";
+import { readConnectors } from "../payload/core/lib/compiler/settings/connectors.mjs";
 import {
   addSkill,
   createGitFetcher,
@@ -397,12 +394,7 @@ function commandDoctor(opts, ctx, io) {
     homedir: ctx.homedir,
     pathOptions: ctx.pathOptions,
   });
-  for (const check of result.checks) {
-    io.out(
-      `${check.status.toUpperCase().padEnd(4)} ${check.id}: ${check.message}`,
-    );
-  }
-  io.out(result.ok ? "Doctor: no failures." : "Doctor: failures found.");
+  for (const line of formatChecks(result.checks)) io.out(line);
   return result.ok ? 0 : 1;
 }
 

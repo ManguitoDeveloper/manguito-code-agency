@@ -3,6 +3,10 @@ import * as claude from "./claude.mjs";
 
 const targets = new Map([claude, antigravity].map((t) => [t.id, t]));
 
+export function targetFor(id) {
+  return targets.get(id);
+}
+
 export function enabledTargets(kit) {
   return Object.entries(kit.harnesses ?? {})
     .filter(([, harness]) => harness?.enabled === true)

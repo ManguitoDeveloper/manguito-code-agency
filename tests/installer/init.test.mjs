@@ -38,7 +38,8 @@ test("init lays out the workspace and registers it", async () => {
   assert.equal(world.exists(".agents/agents/planner/agent.md"), true);
   assert.equal(world.exists(".agents/state/plans/reference"), true);
   assert.equal(world.exists(".agents/memory"), true);
-  assert.equal(world.exists(".mcp.json"), false);
+  assert.equal(world.exists(".mcp.json"), true);
+  assert.equal(world.exists(".agents/hooks.json"), true);
   assert.deepEqual(
     listWorkspaces({ engineHome: world.engine, homedir: world.home }),
     [world.ws],
@@ -59,6 +60,8 @@ test("second init changes nothing in the workspace or the engine", async () => {
   const second = await world.mca(quiet);
   assert.equal(second.code, 0);
   assert.match(second.out, /No file changes\./);
+  assert.doesNotMatch(second.out, /^\s+(update|merge|create)\s/m);
+  assert.match(second.out, /^\s+unchanged\s+\.claude\/settings\.json/m);
   assert.match(second.out, /reused version/);
   assert.deepEqual(snapshotTree(world.ws), before[0]);
   assert.deepEqual(snapshotTree(world.engine), before[1]);

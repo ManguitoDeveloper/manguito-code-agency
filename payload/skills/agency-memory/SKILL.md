@@ -12,9 +12,9 @@ At the start of a task that may depend on an earlier decision, preference or mea
 ## Steps
 
 1. Read the index at `.agents/memory/MEMORY.md` (derived, one line per active entry). Open an entry file under `.agents/memory/entries/` only when its line is relevant.
-2. To add: `node .agents/core/bin/agency.mjs memory add` with a name, a one-line description, a type (`rule`, `fact`, `decision`, `gotcha`, `preference`) and a short body.
-3. To change an entry: read it, then `memory update <slug> --rev <n>`. If the revision moved, re-read and retry.
-4. To replace a rule that no longer holds: `memory supersede <slug>` with the new entry, never a second entry that contradicts the first.
+2. To add: `node .agents/core/bin/agency.mjs memory add --name <title> --description <one line> --type <rule|fact|decision|gotcha|preference> --body <short text>` (or `--body-file <path>`, `-` for stdin). It prints the slug.
+3. To change an entry: read it, then `memory update <slug> --rev <n> --description <text>` (also `--type`, `--body`). If the revision moved, re-read and retry.
+4. To replace a rule that no longer holds: `memory supersede <slug> --name ... --description ... --type ... --body ...` with the new entry, never a second entry that contradicts the first.
 5. `memory list` prints the index; `memory rebuild` repairs a lost or stale index.
 6. After a finished effort, record measured step times (step, role, minutes) as a `fact` entry so `agency-plan` can use them.
 

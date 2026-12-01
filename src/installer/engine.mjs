@@ -1,12 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
-  closeSync,
   existsSync,
-  linkSync,
   lstatSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -15,12 +12,10 @@ import {
   rmSync,
   statSync,
   symlinkSync,
-  unlinkSync,
   utimesSync,
   writeFileSync,
-  writeSync,
 } from "node:fs";
-import { homedir as osHomedir, hostname } from "node:os";
+import { homedir as osHomedir } from "node:os";
 import {
   dirname,
   isAbsolute,
@@ -37,6 +32,11 @@ import {
   realpathDeep,
 } from "./confine.mjs";
 import { findGitRoot } from "./detect.mjs";
+import {
+  acquireLock as acquireSharedLock,
+  LockError,
+  sleep,
+} from "../../payload/core/lib/lock.mjs";
 
 export const ENGINE_KIT = "manguito-code-agency";
 export const ENGINE_SCHEMA = 1;
@@ -253,121 +253,14 @@ export function requireEngine({
   return dir;
 }
 
-function sleep(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-function pidAlive(pid) {
+export function acquireLock(dir, options) {
   try {
-    process.kill(pid, 0);
-    return true;
+    return acquireSharedLock(dir, options);
   } catch (error) {
-    return error.code === "EPERM";
-  }
-}
-
-function parseLock(content) {
-  try {
-    const value = JSON.parse(content);
-    return value !== null && typeof value === "object" ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function lockIsStale(file, content, { staleMs, now, isAlive }) {
-  const info = parseLock(content);
-  let createdAt = info?.createdAt;
-  if (!Number.isFinite(createdAt)) {
-    try {
-      createdAt = statSync(file).mtimeMs;
-    } catch {
-      return false;
+    if (error instanceof LockError) {
+      throw new InstallerError(error.code, error.message);
     }
-  }
-  if (now() - createdAt > staleMs) return true;
-  return (
-    info !== null &&
-    info.host === hostname() &&
-    Number.isInteger(info.pid) &&
-    !isAlive(info.pid)
-  );
-}
-
-function breakStaleLock(file, options) {
-  let content;
-  try {
-    content = readFileSync(file, "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return true;
     throw error;
-  }
-  if (!lockIsStale(file, content, options)) return false;
-  const moved = `${file}.stale-${randomSuffix()}`;
-  try {
-    renameSync(file, moved);
-  } catch (error) {
-    if (error.code === "ENOENT") return true;
-    throw error;
-  }
-  if (readFileSync(moved, "utf8") !== content) {
-    try {
-      linkSync(moved, file);
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-    }
-  }
-  unlinkSync(moved);
-  return true;
-}
-
-export function acquireLock(
-  dir,
-  {
-    staleMs = 60_000,
-    timeoutMs = 10_000,
-    retryMs = 20,
-    now = Date.now,
-    isAlive = pidAlive,
-  } = {},
-) {
-  const file = join(dir, ".lock");
-  const token = randomBytes(8).toString("hex");
-  const deadline = now() + timeoutMs;
-  for (;;) {
-    try {
-      const fd = openSync(file, "wx", 0o600);
-      writeSync(
-        fd,
-        JSON.stringify({
-          pid: process.pid,
-          host: hostname(),
-          token,
-          createdAt: now(),
-        }),
-      );
-      closeSync(fd);
-      return () => {
-        let content;
-        try {
-          content = readFileSync(file, "utf8");
-        } catch (error) {
-          if (error.code === "ENOENT") return;
-          throw error;
-        }
-        if (parseLock(content)?.token === token) unlinkSync(file);
-      };
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-    }
-    if (breakStaleLock(file, { staleMs, now, isAlive })) continue;
-    if (now() > deadline) {
-      throw new InstallerError(
-        "LOCK_TIMEOUT",
-        `Timed out waiting for the engine lock ${file}`,
-      );
-    }
-    sleep(retryMs);
   }
 }
 

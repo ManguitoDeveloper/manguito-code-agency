@@ -1,0 +1,16 @@
+{
+  "conversationId": "conv-a1",
+  "hookEventName": "PreToolUse",
+  "cwd": "__WS__",
+  "workspacePaths": ["__WS__"],
+  "transcriptPath": "__TRANSCRIPT__",
+  "stepIdx": 4,
+  "toolCall": {
+    "id": "call-2",
+    "name": "write_file",
+    "args": {
+      "TargetFile": "alpha/src/feature.mjs",
+      "CodeContent": "export const feature = 1;\n"
+    }
+  }
+}

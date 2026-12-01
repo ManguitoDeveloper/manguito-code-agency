@@ -1,0 +1,64 @@
+{
+  "agency-pre-tool": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content|ask_question",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./core/bin/agency.mjs hook --harness antigravity --event pre-tool",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "agency-post-tool": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./core/bin/agency.mjs hook --harness antigravity --event post-tool",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node ./core/bin/agency.mjs hook --harness antigravity --event post-tool",
+        "timeout": 5
+      }
+    ]
+  },
+  "agency-prompt": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./core/bin/agency.mjs hook --harness antigravity --event prompt",
+        "timeout": 5
+      }
+    ]
+  },
+  "agency-stop": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./core/bin/agency.mjs hook --harness antigravity --event stop",
+        "timeout": 5
+      }
+    ]
+  },
+  "agency-session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./core/bin/agency.mjs hook --harness antigravity --event session-start",
+        "timeout": 5
+      }
+    ]
+  }
+}

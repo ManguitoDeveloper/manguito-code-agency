@@ -1,0 +1,17 @@
+export const HOOK_TIMEOUT_SECONDS = 5;
+
+export const toolEvents = new Set(["PreToolUse", "PostToolUse"]);
+
+export const matcherKinds = {
+  "pre-tool": ["write", "edit", "shell", "ask"],
+  "post-tool": ["write", "edit"],
+};
+
+export function matcherFor(adapter, harnessEvent, event) {
+  if (!toolEvents.has(harnessEvent)) return null;
+  return adapter.toolsFor(matcherKinds[event]).join("|");
+}
+
+export function commandEntry(command) {
+  return { type: "command", command, timeout: HOOK_TIMEOUT_SECONDS };
+}

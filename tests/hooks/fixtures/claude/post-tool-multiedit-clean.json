@@ -1,0 +1,14 @@
+{
+  "session_id": "sess-c1",
+  "transcript_path": "__TRANSCRIPT__",
+  "cwd": "__WS__/alpha",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "MultiEdit",
+  "tool_input": {
+    "file_path": "__WS__/alpha/src/feature.mjs",
+    "edits": [
+      { "old_string": "a", "new_string": "export const b = 2;" },
+      { "old_string": "c", "new_string": "export const d = 4;" }
+    ]
+  }
+}

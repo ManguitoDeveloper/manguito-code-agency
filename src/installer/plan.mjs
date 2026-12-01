@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { InstallerError } from "./confine.mjs";
+import { configDocuments, isEmptyDocument, mergeDocument } from "./config.mjs";
 import { currentVersion } from "./engine.mjs";
 import { inspectSpecs, linkSpecs, listSkillNames } from "./links.mjs";
 import {
@@ -11,97 +11,48 @@ import {
 } from "./manifest.mjs";
 import { locateBlock } from "./md-block.mjs";
 import { parseJsonObject } from "./json-merge.mjs";
-import { parseFrontmatter } from "../../payload/core/lib/frontmatter.mjs";
-import { loadRoles } from "../../payload/core/lib/compiler/roles.mjs";
-import { enabledTargets } from "../../payload/core/lib/compiler/targets/index.mjs";
-import { generatedBy } from "../../payload/core/lib/compiler/targets/shared.mjs";
+import {
+  enabledNames,
+  readConnectors,
+} from "../../payload/core/lib/compiler/settings/connectors.mjs";
+import { planSync } from "../../payload/core/lib/compiler/sync.mjs";
 
-export function readConnectors(kit) {
-  const list = kit.connectors ?? [];
-  const valid =
-    Array.isArray(list) &&
-    list.every(
-      (item) =>
-        item !== null &&
-        typeof item === "object" &&
-        /^[a-z0-9][a-z0-9-]*$/.test(item.name ?? "") &&
-        typeof item.command === "string" &&
-        item.command !== "" &&
-        Array.isArray(item.args ?? []) &&
-        (item.args ?? []).every((arg) => typeof arg === "string"),
-    );
-  if (!valid) {
-    throw new InstallerError(
-      "CONNECTOR_INVALID",
-      "kit.json connectors is malformed",
-    );
+function describeFile(entry) {
+  if (entry.skip) {
+    return { action: "skip", path: entry.path, detail: entry.skip };
   }
-  return list.map((item) => ({
-    name: item.name,
-    enabled: item.enabled === true,
-    command: item.command,
-    args: item.args ?? [],
-  }));
+  if (entry.existing === null) return { action: "create", path: entry.path };
+  if (entry.existing === entry.content) {
+    return { action: "unchanged", path: entry.path };
+  }
+  const appended =
+    entry.kind === "block" && locateBlock(entry.existing) === null;
+  return appended
+    ? { action: "merge", path: entry.path, detail: "append block, back up" }
+    : { action: "update", path: entry.path };
 }
 
-export function plannedFiles(coreDir, workspace, kit) {
-  const roles = loadRoles(coreDir, workspace);
-  const files = [{ path: "AGENTS.md", kind: "block" }];
-  for (const target of enabledTargets(kit)) {
-    for (const role of roles) {
-      files.push({ path: target.renderRole(role, kit).path, kind: "agent" });
-    }
-    for (const file of target.entrypoints(kit).files) {
-      files.push({ path: file.path, kind: "block" });
-    }
-  }
-  return files;
-}
-
-function isGeneratedText(text) {
-  try {
-    return parseFrontmatter(text).data["generated-by"] === generatedBy;
-  } catch {
-    return false;
-  }
-}
-
-function describeFile(workspace, file) {
-  const abs = join(workspace, file.path);
-  if (!existsSync(abs)) return { action: "create", path: file.path };
-  const text = readFileSync(abs, "utf8");
-  if (file.kind === "agent") {
-    return isGeneratedText(text)
-      ? { action: "update", path: file.path }
-      : {
-          action: "skip",
-          path: file.path,
-          detail: "exists without generated-by; left alone",
-        };
-  }
-  try {
-    return locateBlock(text) === null
-      ? { action: "merge", path: file.path, detail: "append block, back up" }
-      : { action: "update", path: file.path };
-  } catch (error) {
-    return { action: "skip", path: file.path, detail: error.message };
-  }
-}
-
-function describeJson(workspace, rel, willOwn) {
+function describeJson(workspace, document, entry) {
+  const { rel } = document;
   const abs = join(workspace, rel);
+  const idle = isEmptyDocument(document);
   if (!existsSync(abs)) {
-    return willOwn ? { action: "create", path: rel } : null;
+    return idle ? null : { action: "create", path: rel };
   }
-  if (!willOwn) return null;
-  const parsed = parseJsonObject(readFileSync(abs, "utf8"));
-  return parsed.ok
-    ? { action: "merge", path: rel, detail: "kit keys only, back up" }
-    : {
-        action: "skip",
-        path: rel,
-        detail: "not plain JSON; left untouched, snippet printed",
-      };
+  if (idle && !entry) return null;
+  const text = readFileSync(abs, "utf8");
+  const parsed = parseJsonObject(text);
+  if (!parsed.ok) {
+    return {
+      action: "skip",
+      path: rel,
+      detail: "not plain JSON; left untouched, snippet printed",
+    };
+  }
+  const merged = mergeDocument(parsed.value, document, entry ?? {});
+  return JSON.stringify(merged.value) === JSON.stringify(parsed.value)
+    ? { action: "unchanged", path: rel }
+    : { action: "merge", path: rel, detail: "kit keys only, back up" };
 }
 
 export function describeEngine({ path, versionId }) {
@@ -161,18 +112,17 @@ export function buildPlan({
       ? { action: "keep", path: spec.rel, detail: verb }
       : { action: verb, path: spec.rel };
   });
-  const generated = plannedFiles(join(payloadRoot, "core"), workspace, kit).map(
-    (file) => describeFile(workspace, file),
-  );
-  const connectors = readConnectors(kit);
-  const claudeOn = kit.harnesses?.claude?.enabled === true;
-  const enabled = connectors.filter((item) => item.enabled);
-  const json = claudeOn
-    ? [
-        describeJson(workspace, ".claude/settings.json", true),
-        describeJson(workspace, ".mcp.json", enabled.length > 0),
-      ].filter(Boolean)
-    : [];
+  const generated = planSync({
+    workspace,
+    coreDir: join(payloadRoot, "core"),
+    kit,
+  }).entries.map(describeFile);
+  const enabled = enabledNames(readConnectors(kit));
+  const json = configDocuments(kit)
+    .map((document) =>
+      describeJson(workspace, document, manifest.get(document.rel)),
+    )
+    .filter(Boolean);
   return {
     workspace,
     repos: detection.repos,
@@ -184,7 +134,7 @@ export function buildPlan({
     harnesses: detection.harnesses,
     unsupported: detection.unsupported,
     items: [describeKit(workspace), ...links, ...generated, ...json],
-    connectorsEnabled: enabled.map((item) => item.name),
+    connectorsEnabled: enabled,
     thirdParty,
   };
 }

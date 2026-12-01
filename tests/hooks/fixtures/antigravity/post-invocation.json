@@ -1,0 +1,8 @@
+{
+  "conversationId": "conv-a1",
+  "hookEventName": "PostInvocation",
+  "cwd": "__WS__",
+  "workspacePaths": ["__WS__"],
+  "transcriptPath": "__TRANSCRIPT__",
+  "invocationNum": 0
+}

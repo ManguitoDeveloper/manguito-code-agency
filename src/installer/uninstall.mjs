@@ -14,12 +14,8 @@ import {
   unregisterWorkspace,
   withLock,
 } from "./engine.mjs";
-import {
-  isEmptyObject,
-  parseJsonObject,
-  releaseOwned,
-  renderJson,
-} from "./json-merge.mjs";
+import { releaseDocument } from "./config.mjs";
+import { isEmptyObject, parseJsonObject, renderJson } from "./json-merge.mjs";
 import { treeHash } from "./links.mjs";
 import {
   BLOCK_FILES,
@@ -101,7 +97,7 @@ function uninstallJson(session, entry) {
     session.report.skip(entry.path, `${parsed.reason}; kept`);
     return false;
   }
-  const value = releaseOwned(parsed.value, entry);
+  const value = releaseDocument(parsed.value, entry.path, entry);
   if (entry.mode === "created" && isEmptyObject(value)) {
     dropEntry(session, entry, "remove", "kit entries removed, nothing left");
     return true;
@@ -131,7 +127,9 @@ function uninstallEntry(session, entry, force) {
   }
   if (BLOCK_FILES.includes(entry.path))
     return uninstallMarkdown(session, entry);
-  if (entry.mode === "merged") return uninstallJson(session, entry);
+  if (entry.mode === "merged" || entry.keys !== null) {
+    return uninstallJson(session, entry);
+  }
   if (!existsSync(abs)) return true;
   const current = sha256(readFileSync(abs));
   if (!force && current !== entry.sha256) {

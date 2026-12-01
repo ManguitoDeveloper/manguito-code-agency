@@ -1,9 +1,17 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { runMemoryCommand, usage as memoryUsage } from "../lib/memory/cli.mjs";
+import { runDoctorCommand, usage as doctorUsage } from "../lib/doctor/cli.mjs";
 import { sync } from "../lib/compiler/sync.mjs";
 import { resolveWorkspace } from "../lib/compiler/workspace.mjs";
+import {
+  runGateCommand,
+  runHookCommand,
+  runTestSlotCommand,
+  usage as hookUsage,
+} from "../lib/hooks/cli.mjs";
 
-const usage = "Usage: agency.mjs sync [--workspace <dir>]\n";
+const usage = `Usage: agency.mjs sync [--workspace <dir>]\n       ${doctorUsage}\n       ${hookUsage.split("\n").join("\n       ")}\n       ${memoryUsage.split("\n").join("\n       ")}\n`;
 
 function runSync(options) {
   const workspace = resolveWorkspace({
@@ -23,22 +31,41 @@ function runSync(options) {
   }
 }
 
-function main(argv) {
+function runSyncCommand(argv) {
   const { positionals, values } = parseArgs({
     args: argv,
     allowPositionals: true,
     options: { workspace: { type: "string" } },
   });
-  if (positionals[0] !== "sync" || positionals.length !== 1) {
+  if (positionals.length !== 0) {
     process.stderr.write(usage);
-    process.exitCode = 2;
-    return;
+    return 2;
   }
   runSync(values);
+  return process.exitCode ?? 0;
+}
+
+const commands = {
+  sync: runSyncCommand,
+  doctor: runDoctorCommand,
+  hook: runHookCommand,
+  gate: runGateCommand,
+  "test-slot": runTestSlotCommand,
+  memory: runMemoryCommand,
+};
+
+async function main(argv) {
+  const [name, ...rest] = argv;
+  const run = Object.hasOwn(commands, name) ? commands[name] : null;
+  if (run === null) {
+    process.stderr.write(usage);
+    return 2;
+  }
+  return run(rest);
 }
 
 try {
-  main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
   process.stderr.write(`agency: ${error.message}\n`);
   process.exitCode = 1;

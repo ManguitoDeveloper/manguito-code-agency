@@ -1,0 +1,20 @@
+{
+  "conversationId": "conv-a1",
+  "hookEventName": "PostToolUse",
+  "cwd": "__WS__",
+  "workspacePaths": ["__WS__"],
+  "transcriptPath": "__TRANSCRIPT__",
+  "stepIdx": 6,
+  "error": "",
+  "toolCall": {
+    "id": "call-4",
+    "name": "multi_replace_file_content",
+    "args": {
+      "Path": "alpha/src/feature.mjs",
+      "ReplacementChunks": [
+        { "TargetContent": "a", "ReplacementContent": "export const b = 2;" },
+        { "TargetContent": "c", "ReplacementContent": "export const d = 4;" }
+      ]
+    }
+  }
+}

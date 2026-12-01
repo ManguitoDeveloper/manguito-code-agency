@@ -1,0 +1,18 @@
+{
+  "model": "opus",
+  "autoMemoryEnabled": true,
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": ["mine"],
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "node ./my-guard.mjs" }]
+      }
+    ],
+    "Notification": [
+      { "hooks": [{ "type": "command", "command": "node ./my-ping.mjs" }] }
+    ]
+  },
+  "env": { "A": "1" }
+}

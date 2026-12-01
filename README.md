@@ -122,6 +122,7 @@ To change a role or a rule for one workspace, put a file in `.agents/overlay/rol
 | Command                                          | Does                                                                           |
 | ------------------------------------------------ | ------------------------------------------------------------------------------ |
 | `agency.mjs sync`                                | Compile roles and rules into `AGENTS.md`, `CLAUDE.md` and the generated agents |
+| `agency.mjs doctor`                              | Workspace health checks, same lines as `mca doctor` minus the engine-only ones |
 | `agency.mjs hook`, `gate`, `memory`, `test-slot` | Coming in v0.1.0                                                               |
 
 ## Third-party skills

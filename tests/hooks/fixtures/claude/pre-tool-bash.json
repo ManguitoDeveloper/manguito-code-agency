@@ -1,0 +1,8 @@
+{
+  "session_id": "sess-c1",
+  "transcript_path": "__TRANSCRIPT__",
+  "cwd": "__WS__/alpha",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": { "command": "git status --short" }
+}

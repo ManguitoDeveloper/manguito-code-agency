@@ -1,0 +1,7 @@
+{
+  "conversationId": "conv-a1",
+  "hookEventName": "SessionStart",
+  "cwd": "__WS__",
+  "workspacePaths": ["__WS__"],
+  "transcriptPath": "__TRANSCRIPT__"
+}

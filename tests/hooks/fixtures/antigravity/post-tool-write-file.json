@@ -1,0 +1,17 @@
+{
+  "conversationId": "conv-a1",
+  "hookEventName": "PostToolUse",
+  "cwd": "__WS__",
+  "workspacePaths": ["__WS__"],
+  "transcriptPath": "__TRANSCRIPT__",
+  "stepIdx": 5,
+  "error": "",
+  "toolCall": {
+    "id": "call-3",
+    "name": "write_file",
+    "args": {
+      "TargetFile": "alpha/src/feature.mjs",
+      "CodeContent": "export const feature = 1;{{LINE_COMMENT}}\n"
+    }
+  }
+}

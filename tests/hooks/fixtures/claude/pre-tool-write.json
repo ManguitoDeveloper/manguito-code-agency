@@ -1,0 +1,11 @@
+{
+  "session_id": "sess-c1",
+  "transcript_path": "__TRANSCRIPT__",
+  "cwd": "__WS__/alpha",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "__WS__/alpha/src/feature.mjs",
+    "content": "export const feature = 1;\n"
+  }
+}

@@ -36,6 +36,7 @@ test("settings.json: kit keys merged, everything else and key order kept", async
     "enabledMcpjsonServers",
     "env",
     "autoMemoryEnabled",
+    "hooks",
   ]);
   assert.equal(merged.model, "opus");
   assert.deepEqual(merged.permissions, original.permissions);

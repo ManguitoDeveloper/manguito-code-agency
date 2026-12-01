@@ -70,44 +70,50 @@ function nextContent(entry) {
   }
 }
 
-export function sync({ workspace, coreDir = defaultCoreDir }) {
+export function planSync({ workspace, coreDir = defaultCoreDir, kit }) {
   const root = resolve(workspace);
-  const kit = loadKit(root);
+  const effective = kit ?? loadKit(root);
   const roles = loadRoles(coreDir, root);
-  const targets = enabledTargets(kit);
-  const agents = compileAgentsBlock(coreDir, root, kit);
-  const plan = planFiles({ workspace: root, kit, roles, targets, agents });
-  const result = {
-    written: [],
-    unchanged: [],
-    skipped: [],
-    blockBytes: agents.bytes,
-  };
-  for (const entry of plan) {
+  const targets = enabledTargets(effective);
+  const agents = compileAgentsBlock(coreDir, root, effective);
+  const files = planFiles({
+    workspace: root,
+    kit: effective,
+    roles,
+    targets,
+    agents,
+  });
+  const entries = files.map((entry) => {
     if (!confined(root, entry.abs)) {
-      result.skipped.push({
-        path: entry.path,
-        reason: "resolves outside the workspace",
+      return {
+        ...entry,
+        skip: "resolves outside the workspace",
         refused: true,
-      });
-      continue;
+      };
     }
     const next = nextContent(entry);
-    if (next.skip) {
+    return { ...entry, ...next };
+  });
+  return { root, blockBytes: agents.bytes, entries };
+}
+
+export function sync({ workspace, coreDir = defaultCoreDir }) {
+  const { entries, blockBytes } = planSync({ workspace, coreDir });
+  const result = { written: [], unchanged: [], skipped: [], blockBytes };
+  for (const entry of entries) {
+    if (entry.skip) {
       result.skipped.push({
         path: entry.path,
-        reason: next.skip,
-        refused: next.refused,
+        reason: entry.skip,
+        refused: entry.refused,
       });
-      continue;
-    }
-    if (next.existing === next.content) {
+    } else if (entry.existing === entry.content) {
       result.unchanged.push(entry.path);
-      continue;
+    } else {
+      mkdirSync(dirname(entry.abs), { recursive: true });
+      writeFileSync(entry.abs, entry.content);
+      result.written.push(entry.path);
     }
-    mkdirSync(dirname(entry.abs), { recursive: true });
-    writeFileSync(entry.abs, next.content);
-    result.written.push(entry.path);
   }
   return result;
 }

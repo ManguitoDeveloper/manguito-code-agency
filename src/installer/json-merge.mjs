@@ -1,20 +1,13 @@
+import { parseJsonObject } from "../../payload/core/lib/json-object.mjs";
+
+export { parseJsonObject };
+
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
-}
-
-export function parseJsonObject(text) {
-  if (text.trim() === "") return { ok: true, value: {} };
-  try {
-    const value = JSON.parse(text);
-    if (!isObject(value)) return { ok: false, reason: "not a JSON object" };
-    return { ok: true, value };
-  } catch (error) {
-    return { ok: false, reason: error.message };
-  }
 }
 
 export function renderJson(value) {
@@ -95,4 +88,48 @@ export function releaseOwned(current, previous) {
 
 export function isEmptyObject(value) {
   return isObject(value) && Object.keys(value).length === 0;
+}
+
+function isKitCommand(hook, marker) {
+  return typeof hook?.command === "string" && hook.command.includes(marker);
+}
+
+function holdsKitCommand(group, marker) {
+  return (
+    Array.isArray(group?.hooks) &&
+    group.hooks.some((hook) => isKitCommand(hook, marker))
+  );
+}
+
+function withoutKit(list, marker) {
+  return list.flatMap((group) => {
+    if (!holdsKitCommand(group, marker)) return [group];
+    const kept = group.hooks.filter((hook) => !isKitCommand(hook, marker));
+    return kept.length === 0 ? [] : [{ ...group, hooks: kept }];
+  });
+}
+
+function placeKit(list, groups, marker) {
+  const at = list.findIndex((group) => holdsKitCommand(group, marker));
+  const rest = withoutKit(list, marker);
+  rest.splice(at === -1 ? rest.length : at, 0, ...groups);
+  return rest;
+}
+
+export function mergeHooks(root, groups, marker) {
+  const value = clone(root);
+  if (value.hooks !== undefined && !isObject(value.hooks)) return value;
+  const hooks = value.hooks ?? {};
+  for (const event of Object.keys(hooks)) {
+    if (!Array.isArray(hooks[event])) continue;
+    const list = placeKit(hooks[event], groups[event] ?? [], marker);
+    if (list.length === 0) delete hooks[event];
+    else hooks[event] = list;
+  }
+  for (const [event, list] of Object.entries(groups)) {
+    if (!(event in hooks)) hooks[event] = clone(list);
+  }
+  if (Object.keys(hooks).length === 0) delete value.hooks;
+  else value.hooks = hooks;
+  return value;
 }

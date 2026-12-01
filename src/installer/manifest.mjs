@@ -1,22 +1,16 @@
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { InstallerError } from "./confine.mjs";
+import { byName, sha256 } from "../../payload/core/lib/digest.mjs";
+import { blockFiles } from "../../payload/core/lib/compiler/managed-block.mjs";
 import { mergeKit } from "../../payload/core/lib/compiler/kit.mjs";
 
 export const LOCK_SCHEMA = 1;
 export const LOCK_REL = ".agents/kit.lock.json";
 export const KIT_REL = ".agents/kit.json";
-export const BLOCK_FILES = ["AGENTS.md", "CLAUDE.md"];
+export { blockFiles as BLOCK_FILES };
 
-export function sha256(data) {
-  return createHash("sha256").update(data).digest("hex");
-}
-
-export function byName(a, b) {
-  if (a < b) return -1;
-  return a > b ? 1 : 0;
-}
+export { byName, sha256 };
 
 export function emptyLock() {
   return {

@@ -1,0 +1,7 @@
+{
+  "session_id": "sess-c1",
+  "transcript_path": "__TRANSCRIPT__",
+  "cwd": "__WS__",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "continue with the plan"
+}

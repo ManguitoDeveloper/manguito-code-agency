@@ -1,0 +1,6 @@
+{
+  "conversationId": "conv-e2e",
+  "cwd": "__WS__/alpha",
+  "hookEventName": "PreToolUse",
+  "toolCall": { "name": "run_command", "args": { "CommandLine": "git status" } }
+}

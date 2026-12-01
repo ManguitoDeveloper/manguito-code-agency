@@ -1,0 +1,80 @@
+import { resolve } from "node:path";
+import { adapters } from "./adapters/index.mjs";
+import {
+  buildContext,
+  findWorkspace,
+  loadKitSafe,
+  skipVariable,
+} from "./config.mjs";
+import { gates } from "./gates/index.mjs";
+
+const RANK = { pass: 0, warn: 1, ask: 2, block: 3 };
+
+export function combine(results) {
+  const present = results.filter(
+    (result) => result && result.action !== "pass" && result.message,
+  );
+  if (present.length === 0) return { action: "pass", message: "" };
+  const top = Math.max(...present.map((result) => RANK[result.action]));
+  const action = Object.keys(RANK).find((name) => RANK[name] === top);
+  const message = present
+    .filter((result) => result.action === action || action === "warn")
+    .map((result) => result.message)
+    .join("\n");
+  return { action, message };
+}
+
+function runGates(event, ctx) {
+  const results = [];
+  for (const gate of gates) {
+    if (!gate.events.includes(event.event)) continue;
+    const config = ctx.kit?.gates?.[gate.key];
+    if (config?.enabled !== true) continue;
+    if (ctx.env[skipVariable(gate.key)] === "1") continue;
+    try {
+      results.push(gate.run(event, { ...ctx, config }));
+    } catch {
+      continue;
+    }
+  }
+  return combine(results);
+}
+
+function dispatch({ adapter, eventName, stdin, env }) {
+  const normalized = adapter.normalize(stdin, env);
+  if (!normalized) return "";
+  const event = { ...normalized, event: eventName };
+  const workspace = findWorkspace([event.cwd, env.CLAUDE_PROJECT_DIR]);
+  if (!workspace) return "";
+  const kit = loadKitSafe(workspace);
+  if (!kit) return "";
+  event.workspaceDir = workspace;
+  event.paths = event.paths.map((path) =>
+    resolve(event.cwd || workspace, path),
+  );
+  const ctx = buildContext({
+    workspace,
+    kit,
+    env,
+    homedir: env.HOME || undefined,
+  });
+  return adapter.emit(runGates(event, ctx), event, env);
+}
+
+export function runHook({
+  harness,
+  event: eventName,
+  stdin,
+  env = process.env,
+}) {
+  const adapter = adapters[harness];
+  if (!adapter) return "";
+  try {
+    return (
+      dispatch({ adapter, eventName, stdin, env }) ||
+      adapter.passOutput(eventName)
+    );
+  } catch {
+    return adapter.passOutput(eventName);
+  }
+}

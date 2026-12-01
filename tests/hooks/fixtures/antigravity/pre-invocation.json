@@ -1,0 +1,10 @@
+{
+  "conversationId": "conv-a1",
+  "hookEventName": "PreInvocation",
+  "cwd": "__WS__",
+  "workspacePaths": ["__WS__"],
+  "transcriptPath": "__TRANSCRIPT__",
+  "invocationNum": 0,
+  "initialNumSteps": 0,
+  "lastUserInput": "continue with the plan"
+}

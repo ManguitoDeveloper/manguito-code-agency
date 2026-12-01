@@ -11,12 +11,7 @@ import {
   registerWorkspace,
   requireEngine,
 } from "./engine.mjs";
-import {
-  isEmptyObject,
-  mergeOwned,
-  parseJsonObject,
-  renderJson,
-} from "./json-merge.mjs";
+import { isEmptyObject, parseJsonObject, renderJson } from "./json-merge.mjs";
 import {
   classifyLink,
   copyTree,
@@ -40,7 +35,9 @@ import {
   workspaceEngineHome,
 } from "./manifest.mjs";
 import { extractBlock } from "./md-block.mjs";
-import { plannedFiles, readConnectors } from "./plan.mjs";
+import { configDocuments, isEmptyDocument, mergeDocument } from "./config.mjs";
+import { readConnectors } from "../../payload/core/lib/compiler/settings/connectors.mjs";
+import { planSync } from "../../payload/core/lib/compiler/sync.mjs";
 import { parseFrontmatter } from "../../payload/core/lib/frontmatter.mjs";
 import { generatedBy } from "../../payload/core/lib/compiler/targets/shared.mjs";
 
@@ -348,7 +345,11 @@ export function applySync(session) {
   const kit = sessionKit(session);
   let planned;
   try {
-    planned = plannedFiles(join(session.payloadRoot, "core"), ws, kit);
+    planned = planSync({
+      workspace: ws,
+      coreDir: join(session.payloadRoot, "core"),
+      kit,
+    }).entries;
   } catch (error) {
     throw new InstallerError("SYNC_FAILED", error.message);
   }
@@ -421,50 +422,18 @@ export function applySync(session) {
   }
 }
 
-export function hookSettingsEntries() {
-  return [];
-}
-
-function settingsEntries(kit, connectors) {
-  const known = new Set(connectors.map((item) => item.name));
-  const enabled = connectors.filter((item) => item.enabled).map((i) => i.name);
-  const entries = [];
-  if (kit.memory?.claudeAutoMemory !== "on") {
-    entries.push(["autoMemoryEnabled", false]);
-  }
-  entries.push(["enableAllProjectMcpServers", false]);
-  entries.push([
-    "enabledMcpjsonServers",
-    (current) => [
-      ...(Array.isArray(current)
-        ? current.filter((name) => !known.has(name))
-        : []),
-      ...enabled,
-    ],
-  ]);
-  entries.push(...hookSettingsEntries(kit));
-  return entries;
-}
-
-function mcpEntries(connectors) {
-  return connectors
-    .filter((item) => item.enabled)
-    .map((item) => [
-      `mcpServers.${item.name}`,
-      { command: item.command, args: item.args },
-    ]);
-}
-
-export function mergeJsonFile(session, rel, desired) {
+export function mergeJsonFile(session, document) {
+  const { rel } = document;
   const { ws, confinement, manifest, report, backups } = session;
   const abs = join(ws, rel);
   const entry = manifest.get(rel);
+  const idle = isEmptyDocument(document);
   if (!existsSync(abs)) {
-    if (desired.length === 0) {
+    if (idle) {
       manifest.remove(rel);
       return;
     }
-    const merged = mergeOwned({}, desired);
+    const merged = mergeDocument({}, document);
     const text = renderJson(merged.value);
     confinement.writeFile(rel, text);
     report.change("create", rel);
@@ -477,20 +446,16 @@ export function mergeJsonFile(session, rel, desired) {
     });
     return;
   }
-  if (desired.length === 0 && !entry) return;
+  if (idle && !entry) return;
   const text = readFileSync(abs, "utf8");
   const parsed = parseJsonObject(text);
   if (!parsed.ok) {
     report.skip(rel, `not plain JSON (${parsed.reason}); left untouched`);
-    report.snippet(rel, renderJson(mergeOwned({}, desired).value));
+    report.snippet(rel, renderJson(mergeDocument({}, document).value));
     return;
   }
-  const merged = mergeOwned(parsed.value, desired, entry ?? {});
-  if (
-    entry?.mode === "created" &&
-    isEmptyObject(merged.value) &&
-    desired.length === 0
-  ) {
+  const merged = mergeDocument(parsed.value, document, entry ?? {});
+  if (entry?.mode === "created" && isEmptyObject(merged.value) && idle) {
     confinement.remove(rel);
     manifest.remove(rel);
     report.change("remove", rel, "no kit entries left");
@@ -517,15 +482,9 @@ export function mergeJsonFile(session, rel, desired) {
 }
 
 export function applyConfig(session) {
-  const kit = sessionKit(session);
-  if (kit.harnesses?.claude?.enabled !== true) return;
-  const connectors = readConnectors(kit);
-  mergeJsonFile(
-    session,
-    ".claude/settings.json",
-    settingsEntries(kit, connectors),
-  );
-  mergeJsonFile(session, ".mcp.json", mcpEntries(connectors));
+  for (const document of configDocuments(sessionKit(session))) {
+    mergeJsonFile(session, document);
+  }
 }
 
 export function writeLock(session) {

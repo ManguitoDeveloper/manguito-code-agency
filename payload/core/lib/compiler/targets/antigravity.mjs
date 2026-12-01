@@ -1,3 +1,4 @@
+import { antigravityHooks } from "../hooks/antigravity.mjs";
 import {
   assemble,
   generatedBy,
@@ -29,7 +30,7 @@ export function renderRole(role, config) {
 }
 
 export function renderHooks() {
-  return [];
+  return antigravityHooks();
 }
 
 export function entrypoints() {

@@ -1,3 +1,4 @@
+import { claudeHooks } from "../hooks/claude.mjs";
 import {
   assemble,
   generatedBy,
@@ -28,7 +29,7 @@ export function renderRole(role, config) {
 }
 
 export function renderHooks() {
-  return [];
+  return claudeHooks();
 }
 
 export function entrypoints(config) {

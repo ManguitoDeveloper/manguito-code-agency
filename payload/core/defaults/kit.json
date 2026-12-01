@@ -65,7 +65,19 @@
       "plansDir": ".agents/state/plans",
       "windowDays": 10
     },
-    "comments": { "enabled": true },
+    "comments": {
+      "enabled": true,
+      "include": ["*/**"],
+      "exclude": [
+        "**/node_modules/**",
+        "**/dist/**",
+        "**/build/**",
+        "**/.cache/**",
+        "**/__pycache__/**",
+        "**/.*/**"
+      ],
+      "jsdoc": "none"
+    },
     "guard": {
       "enabled": true,
       "protectedBranches": ["main", "master"],
