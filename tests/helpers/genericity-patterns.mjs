@@ -3,6 +3,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+export const selfFiles = [
+  "tests/genericity.test.mjs",
+  "tests/genericity-history.test.mjs",
+  "tests/helpers/genericity-patterns.mjs",
+];
 export const localFile = join(root, "tests", "genericity.local.txt");
 
 const emailAllowlist = [

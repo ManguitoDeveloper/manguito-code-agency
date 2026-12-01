@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { findMatches, root } from "./helpers/genericity-patterns.mjs";
-
-const self = "tests/genericity.test.mjs";
+import {
+  findMatches,
+  root,
+  selfFiles,
+} from "./helpers/genericity-patterns.mjs";
 
 function trackedTextFiles() {
   const out = execFileSync(
@@ -16,7 +18,7 @@ function trackedTextFiles() {
       encoding: "utf8",
     },
   );
-  return out.split("\0").filter((file) => file && file !== self);
+  return out.split("\0").filter((file) => file && !selfFiles.includes(file));
 }
 
 function readText(file) {
