@@ -2,11 +2,12 @@
 
 ## Layout
 
-| Path       | Purpose                                        |
-| ---------- | ---------------------------------------------- |
-| `bin/`     | CLI entry (`mca.mjs`)                          |
-| `scripts/` | Maintenance scripts (`genericity-history.mjs`) |
-| `tests/`   | `node:test` suites, `helpers/`, fixtures       |
+| Path       | Purpose                                                                                      |
+| ---------- | -------------------------------------------------------------------------------------------- |
+| `bin/`     | CLI entry (`mca.mjs`)                                                                        |
+| `scripts/` | Maintenance scripts (`genericity-history.mjs`)                                               |
+| `payload/` | Engine content: `core/` (roles, rules, `lib/compiler`, `bin/agency.mjs`), `workspace/` seeds |
+| `tests/`   | `node:test` suites, `helpers/`, fixtures                                                     |
 
 ## Rules
 

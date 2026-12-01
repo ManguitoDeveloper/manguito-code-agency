@@ -1,0 +1,43 @@
+import {
+  assemble,
+  generatedBy,
+  mapEffort,
+  mapTier,
+  mapTools,
+} from "./shared.mjs";
+
+export const id = "claude";
+
+const preamble =
+  "Harness: Claude Code. Spawn a specialist with the `Agent` tool (`subagent_type` is the role name) and a complete, self-contained brief. Use only the tools this file lists.";
+
+export function renderRole(role, config) {
+  const { data } = role;
+  const model = mapTier(config, id, data.tier);
+  const effort = mapEffort(config, id, data.effort);
+  const entries = { name: role.name, description: data.description };
+  if (model) entries.model = model;
+  if (effort) entries.effort = effort;
+  entries.tools = mapTools(config, id, data.tools, role.name).join(", ");
+  if (data.alwaysOn === false) entries.omitClaudeMd = true;
+  entries["generated-by"] = generatedBy;
+  return {
+    path: `.claude/agents/${role.name}.md`,
+    content: assemble(entries, preamble, role),
+  };
+}
+
+export function renderHooks() {
+  return [];
+}
+
+export function entrypoints(config) {
+  const lines = ["@AGENTS.md"];
+  if (config.rules?.memory?.enabled !== false) {
+    lines.push("@.agents/memory/MEMORY.md");
+  }
+  return {
+    files: [{ path: "CLAUDE.md", block: lines.join("\n") }],
+    links: [".claude/agents"],
+  };
+}

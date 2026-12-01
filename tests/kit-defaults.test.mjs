@@ -1,0 +1,88 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { root } from "./helpers/genericity-patterns.mjs";
+
+const workspaceSeed = join(root, "payload", "workspace");
+const kit = JSON.parse(readFileSync(join(workspaceSeed, "kit.json"), "utf8"));
+
+const valueCases = [
+  ["schema", kit.schema, 1],
+  ["engine home is unresolved", kit.engine.home, ""],
+  ["harness list", Object.keys(kit.harnesses), ["claude", "antigravity"]],
+  [
+    "claude tiers",
+    kit.tiers.claude,
+    { deep: "opus", standard: "sonnet", fast: "haiku" },
+  ],
+  [
+    "antigravity tiers",
+    kit.tiers.antigravity,
+    { deep: "pro", standard: "flash", fast: "flash_lite" },
+  ],
+  ["always-on budget", kit.budget.alwaysOnBytes, 12000],
+  ["hard ceiling", kit.budget.hardCeilingBytes, 20000],
+  ["react standards off", kit.rules.codingStandards.react, false],
+  ["lanes off", kit.rules.workflow.lanes, false],
+  ["reply shape on", kit.replyShape.enabled, true],
+  ["stale chat idle", kit.gates.staleChat.idleMinutes, 60],
+  ["stale chat tokens", kit.gates.staleChat.minTokens, 150000],
+  ["placement gate on", kit.gates.placement.enabled, true],
+  ["notify off", kit.gates.notify.enabled, false],
+  ["claude auto memory", kit.memory.claudeAutoMemory, "off"],
+  ["link mode", kit.links.mode, "symlink"],
+  ["third-party auto install", kit.skills.thirdParty.autoInstall, true],
+  ["no workspace third-party entries", kit.skills.thirdParty.entries, []],
+  ["connector names", kit.connectors.map((c) => c.name), ["chrome-devtools"]],
+  ["connectors disabled", kit.connectors.map((c) => c.enabled), [false]],
+  [
+    "state folders",
+    kit.state.folders,
+    [
+      "state/plans",
+      "state/plans/reference",
+      "state/human-plan",
+      "state/reports",
+      "state/docs",
+      "state/references",
+      "state/scripts",
+    ],
+  ],
+];
+
+for (const [name, actual, expected] of valueCases) {
+  test(`kit.json default: ${name}`, () => {
+    assert.deepEqual(actual, expected);
+  });
+}
+
+const abstractTools = [
+  "read",
+  "search",
+  "write",
+  "edit",
+  "shell",
+  "web",
+  "agents",
+];
+const efforts = ["low", "medium", "high", "xhigh"];
+
+for (const harness of ["claude", "antigravity"]) {
+  test(`${harness} maps cover every abstract tool and effort`, () => {
+    assert.deepEqual(Object.keys(kit.tools[harness]), abstractTools);
+    assert.deepEqual(Object.keys(kit.efforts[harness]), efforts);
+  });
+}
+
+test("every state folder has a seed folder", () => {
+  for (const folder of kit.state.folders) {
+    assert.ok(existsSync(join(workspaceSeed, folder)), folder);
+  }
+});
+
+test("overlay seed folders exist", () => {
+  for (const folder of ["overlay/rules", "overlay/roles"]) {
+    assert.ok(existsSync(join(workspaceSeed, folder)), folder);
+  }
+});

@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "skills": [
+    {
+      "name": "review-animations",
+      "repo": "emilkowalski/skills",
+      "path": "skills/review-animations",
+      "license": "MIT",
+      "stacks": ["ui"],
+      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "autoInstall": true
+    },
+    {
+      "name": "animation-performance",
+      "repo": "emilkowalski/skills",
+      "path": "skills/animation-performance",
+      "license": "MIT",
+      "stacks": ["ui"],
+      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "autoInstall": true
+    },
+    {
+      "name": "animate",
+      "repo": "emilkowalski/skills",
+      "path": "skills/animate",
+      "license": "MIT",
+      "stacks": ["ui"],
+      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "autoInstall": true
+    },
+    {
+      "name": "animate-expo",
+      "repo": "emilkowalski/skills",
+      "path": "skills/animate-expo",
+      "license": "MIT",
+      "stacks": ["expo"],
+      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "autoInstall": true
+    },
+    {
+      "name": "gestures",
+      "repo": "emilkowalski/skills",
+      "path": "skills/gestures",
+      "license": "MIT",
+      "stacks": ["expo", "react-native"],
+      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "autoInstall": true
+    },
+    {
+      "name": "impeccable",
+      "repo": "pbakaus/impeccable",
+      "path": ".claude/skills/impeccable",
+      "license": "Apache-2.0",
+      "stacks": ["ui", "web-ui"],
+      "commit": "e6337ac1b950fffdc5df80c4fe818a2a7b28ae29",
+      "autoInstall": true
+    },
+    {
+      "name": "vercel-react-native-skills",
+      "repo": "vercel-labs/agent-skills",
+      "path": "skills/react-native-skills",
+      "license": "MIT",
+      "stacks": ["expo", "react-native"],
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "autoInstall": true
+    },
+    {
+      "name": "react-native-best-practices",
+      "repo": "callstackincubator/agent-skills",
+      "path": "skills/react-native-best-practices",
+      "license": "MIT",
+      "stacks": ["expo", "react-native"],
+      "commit": "59e9d17446a248b21d86f078fcd0bd2d36db1ca4",
+      "autoInstall": true
+    }
+  ]
+}

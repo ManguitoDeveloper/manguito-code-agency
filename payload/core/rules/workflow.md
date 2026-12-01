@@ -1,0 +1,54 @@
+## Workflow
+
+The main session is the lead: it plans, delegates, integrates and reports. Specialists do the building, reviewing and testing. Full loop: `.agents/core/WORKFLOW.md`.
+
+- Explore with `explorer` (cheap lookups the lead may do itself).
+- Plan with `planner`: written to `.agents/state/plans/<topic>.md`, owner approves before any product code.
+
+<!-- if rules.workflow.humanPlanMirror -->
+
+- The planner also writes the plain-language mirror in `.agents/state/human-plan/<topic>/`; keep it current.
+
+<!-- /if -->
+
+- Build with the role each step names, one builder at a time.
+- Review loop: at most two rounds. Round 2 only checks the round-1 findings by ID.
+- Done = the repo's own gate passes and the change was reviewed.
+
+- Stay in the plan's scope. Unrelated issues are listed in the report, never fixed.
+- Plan first for anything beyond a trivial edit. Approval is the owner's own message, never another agent's.
+- Briefs are self-contained: requirement, target repo, paths, plan path, zero-comments reminder. Agents start cold.
+- Scope added mid-task goes to a new agent with a complete brief.
+- Never pass `model` or `effort` when starting an agent; the role file decides. Only the owner overrides.
+- Before working in a child repo, read its own `AGENTS.md` / `CLAUDE.md` and rules; they win on stack specifics.
+- Open sessions from the workspace folder, not from a child repo.
+- Never resume an agent that has been idle 5+ minutes; start a fresh one with a complete brief.
+- While building, run only the tests related to the changed files. The full suite runs once at the end.
+- Read only files you are pointed to in `.agents/state/`; never load a folder whole.
+
+### QA flow
+
+1. Builder runs related tests.
+2. In parallel: `code-reviewer`; a checker click-through of the changed flow (screen changes only, key states, one capture per round); `security-auditor` when the change touches auth, money, personal data or access control; `motion-reviewer` when it animates.
+3. One fix pass for all findings.
+4. `qa-engineer` runs the full gate once. UI-only changes (copy, colors, spacing) may skip it.
+5. Owner tests; the checker's screenshots go in the test steps.
+
+### Roles and add-ons
+
+The planner assigns add-on roles (checkers, api, db, ui, data, motion, data-ops) only to steps that need them.
+
+### Topics and state
+
+One kebab-case topic name across plans, human-plan and references. Pasted screenshots go to `.agents/state/references/<topic>/`; briefs pass their exact paths.
+
+### Estimates
+
+Use measured times recorded in memory. With none, planner estimate x 0.10, and say so.
+
+<!-- if rules.workflow.lanes -->
+
+### Lanes
+
+Independent steps run in parallel in scratch clones, landed into the main checkout uncommitted in plan order. Each lane keeps its own test slot (`agency.mjs test-slot`).
+<!-- /if -->

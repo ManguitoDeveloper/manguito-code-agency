@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "engine": { "home": "" },
+  "workspace": { "repos": [] },
+  "harnesses": {
+    "claude": { "enabled": true },
+    "antigravity": { "enabled": true }
+  },
+  "tiers": {
+    "claude": { "deep": "opus", "standard": "sonnet", "fast": "haiku" },
+    "antigravity": { "deep": "pro", "standard": "flash", "fast": "flash_lite" }
+  },
+  "efforts": {
+    "claude": {
+      "low": "low",
+      "medium": "medium",
+      "high": "high",
+      "xhigh": "xhigh"
+    },
+    "antigravity": {
+      "low": "low",
+      "medium": "medium",
+      "high": "high",
+      "xhigh": "high"
+    }
+  },
+  "tools": {
+    "claude": {
+      "read": ["Read"],
+      "search": ["Grep", "Glob"],
+      "write": ["Write"],
+      "edit": ["Edit"],
+      "shell": ["Bash"],
+      "web": ["WebFetch", "WebSearch"],
+      "agents": ["Agent"]
+    },
+    "antigravity": {
+      "read": ["read_file"],
+      "search": [],
+      "write": ["write_file"],
+      "edit": ["edit_file"],
+      "shell": ["run_command"],
+      "web": ["search_web"],
+      "agents": ["invoke_subagent", "send_message", "manage_task"]
+    }
+  },
+  "budget": { "alwaysOnBytes": 12000, "hardCeilingBytes": 20000 },
+  "rules": {
+    "workflow": { "lanes": false, "humanPlanMirror": true },
+    "codingStandards": { "react": false },
+    "git": {
+      "branchPerTask": true,
+      "commitOnlyWhenAsked": true,
+      "manualTestGate": true,
+      "conventionalCommits": true,
+      "noAiAttribution": true
+    },
+    "memory": { "enabled": true }
+  },
+  "replyShape": { "enabled": true },
+  "gates": {
+    "plan": {
+      "enabled": true,
+      "sourceGlobs": ["*/src/**", "*/app/**", "*/lib/**"],
+      "plansDir": ".agents/state/plans",
+      "windowDays": 10
+    },
+    "comments": { "enabled": true },
+    "guard": {
+      "enabled": true,
+      "protectedBranches": ["main", "master"],
+      "readOnlyPaths": [".agents/core/**", ".agents/skills/agency-*/**"],
+      "noGitInit": ["."]
+    },
+    "memory": { "enabled": true },
+    "notify": { "enabled": false, "command": "", "minSeconds": 120 },
+    "staleChat": { "enabled": true, "idleMinutes": 60, "minTokens": 150000 },
+    "placement": { "enabled": true, "kinds": [] }
+  },
+  "memory": { "claudeAutoMemory": "off" },
+  "connectors": [
+    {
+      "name": "chrome-devtools",
+      "enabled": false,
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@latest"]
+    }
+  ],
+  "links": { "mode": "symlink", "copyFor": [] },
+  "state": {
+    "folders": [
+      "state/plans",
+      "state/plans/reference",
+      "state/human-plan",
+      "state/reports",
+      "state/docs",
+      "state/references",
+      "state/scripts"
+    ]
+  },
+  "skills": { "thirdParty": { "autoInstall": true, "entries": [] } }
+}
