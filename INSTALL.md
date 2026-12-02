@@ -67,7 +67,7 @@ Options the user may ask for:
 
 | Flag                | Use                                                                                                                                                                                                                                                                              |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--copy`            | The filesystem does not follow symlinks.                                                                                                                                                                                                                                         |
+| `--copy`            | The filesystem does not follow symlinks (always on Windows).                                                                                                                                                                                                                     |
 | `--no-third-party`  | Skip the third-party skills.                                                                                                                                                                                                                                                     |
 | `--engine <dir>`    | Put the shared engine somewhere else.                                                                                                                                                                                                                                            |
 | `--allow-few-repos` | The folder holds fewer than two repos and the user said ok.                                                                                                                                                                                                                      |
@@ -75,6 +75,8 @@ Options the user may ask for:
 | `--trust-kit-json`  | The user read the plan and trusts the commands, switched-off gates, skill sources and overlay files that came with the folder. `--yes` alone is refused when any of them is unreviewed. Once an `init` accepts them they are sealed in the lock and later runs do not ask again. |
 
 Third-party skills: the catalog skills that match the stacks found in your repos (for example React Native or web UI) are installed automatically. The dry run lists them first. They are fetched with `git` at a fixed commit, and never bundled in the kit. Use `--no-third-party` to skip them, and `mca skills list` later to see them.
+
+Workspaces installed with 0.1.0 run guard-only until you run `$MCA init` once, because the kit now seals the folder's settings. Running `init` again also rewrites the old shell-form Claude hooks in place. To roll back, use the 0.1.1 CLI (`$MCA upgrade --rollback`); a 0.1.0 installer would add a second, old-style set of hooks.
 
 Existing `AGENTS.md`, `CLAUDE.md` and `.claude/settings.json` are merged, not replaced, and the originals are backed up under `.agents/.backup/`.
 
@@ -88,6 +90,15 @@ $MCA doctor
 `status` prints the workspace, the engine, the installed version, the enabled harnesses and the links. `doctor` prints one line per check and ends with `Doctor: no failures.` Report any `FAIL` line to the user with its message. Then confirm the agents and skills now listed by your harness.
 
 Tell the user, in plain words, what was installed. Then tell them to open the next session from the workspace folder.
+
+## Windows
+
+- Use the npx line (`$MCA`). `install.sh` needs a POSIX shell, so on Windows paste the INSTALL.md line to your agent instead of using curl.
+- Node 22 or newer; `mca` checks it and stops with a message when it is older.
+- The workspace gets copies, not links, so no Developer Mode or elevated shell is needed. The engine's `current` pointer is a junction. `mca upgrade` refreshes the copies.
+- Keep the engine under your user profile. `mca doctor` warns when it is outside it, or inside a OneDrive folder. If OneDrive moved your Documents folder, pass `--engine <dir>` with a folder outside OneDrive.
+- Claude Code 2.1.139 or newer is needed for the hooks (`mca doctor` shows `claude-version`). Antigravity on Windows is unverified.
+- Windows is tested in CI, not by hand.
 
 ## Update
 
@@ -129,6 +140,7 @@ Use `--engine <dir>` (or its alias `--engine-dir <dir>`) when the engine is not 
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | "Refusing to install inside the git work tree" | The session is inside a repo. Stop, close it and reopen the session from the parent folder.                                                                                                                                                                    |
 | "does not look like a workspace"               | Fewer than two repos found. If that is right, add `--allow-few-repos`.                                                                                                                                                                                         |
+| `SYMLINK_UNAVAILABLE`                          | The system refused to create a link (no permission, or a filesystem without links). Do a dry run with `--copy`, ask, then run `$MCA init --copy --yes`.                                                                                                        |
 | Skills or agents do not show up                | The filesystem may not follow symlinks. Do a dry run with `--copy`, ask, then run `$MCA init --copy --yes`. `doctor` lists broken links.                                                                                                                       |
 | Engine folder not found or moved               | Run `init` again with `--engine <dir>`, or set `MCA_ENGINE_HOME`. The default parent folder must exist; the installer never creates it.                                                                                                                        |
 | Engine path refused                            | It must be user-owned, not world-writable, not `/`, not your home folder and not inside a git repo.                                                                                                                                                            |

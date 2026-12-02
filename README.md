@@ -34,7 +34,7 @@ Open a session from the workspace folder (a plain folder that holds your repos, 
    curl -fsSL https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.1.1/install.sh | sh
    ```
 
-Requires Node 22 or newer. Add `--dry-run` to `init` to see the plan without writing anything.
+Requires Node 22 or newer (`mca` checks it). Add `--dry-run` to `init` to see the plan without writing anything.
 
 After the install, run `mca status` (workspace, engine, version, harnesses, links) and `mca doctor` (one line per health check). Then open your next session from the workspace folder.
 
@@ -58,9 +58,10 @@ Every workspace links to the one engine, so one `mca upgrade` updates them all. 
 
 ## Platforms
 
-- macOS: developed and tested here.
-- Linux: the code has no macOS-only paths and `install.sh` is POSIX `sh`, but no automated run covers it yet.
-- Windows: not tested. Use the npx path (`install.sh` needs a POSIX shell such as WSL). The engine's `current` pointer is always a symlink, even with `--copy`, so Windows needs symlink permission (Developer Mode or an elevated shell). `--copy` makes the workspace links real copies when symlinks are not followed there.
+- macOS, Linux and Windows are tested in CI on every push.
+- Windows uses copies instead of links in the workspace, and the engine's `current` pointer is a junction, so no Developer Mode or elevated shell is needed. The CI runs are the only Windows testing so far; nobody has used it by hand. Antigravity on Windows is unverified.
+- `install.sh` is POSIX `sh` and needs a POSIX shell. On Windows use the npx line, or paste the INSTALL.md line into an agent.
+- Claude Code 2.1.139 or newer is needed for the hooks the kit writes (`mca doctor` checks it).
 
 ## What you get
 

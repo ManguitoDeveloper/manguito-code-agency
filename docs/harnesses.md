@@ -45,6 +45,15 @@ How a gate result reaches each harness:
 
 Antigravity's PostToolUse can only return `{}`, which is why warnings go through a queue. PreInvocation has no `decision` field: a prompt is blocked with an `errorMessage` step plus `terminationBehavior: "terminate"`. The hook core ships as `agency.mjs hook`; the adapter contract is in [contracts.md](contracts.md) section 11.
 
+### Windows
+
+| Part                | Claude Code                                                                                                             | Antigravity                                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Hook command        | Exec form (`command: node`, `args`), no shell, on every OS. Needs Claude Code 2.1.139 or newer; `mca doctor` checks it. | `node ./core/bin/agency.mjs hook ...`              |
+| Shell tools guarded | Bash (Git Bash paths such as `/c/...` are read as `C:/...`) and PowerShell                                              | Same checker; Antigravity on Windows is unverified |
+| PowerShell guard    | A subset: redirects, write and delete cmdlets, nested shells. Anything it cannot read gets `ask`.                       | n/a                                                |
+| Skills and `core`   | Copies, refreshed by `mca upgrade`                                                                                      | Copies                                             |
+
 ## Later
 
 Not built. Each needs one compiler target and one hook adapter (the seam in [contracts.md](contracts.md) section 12); the gates and the core do not change.
