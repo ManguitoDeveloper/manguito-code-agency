@@ -14,7 +14,7 @@ import { withLock } from "./lock.mjs";
 export const CURRENT = "current";
 const ASIDE_PREFIX = ".current-old-";
 const FLIP_LOCK = ".flip.lock";
-const READ_RETRIES = 10;
+const READ_RETRIES = 150;
 const READ_RETRY_MS = 10;
 
 export class EngineCurrentError extends Error {

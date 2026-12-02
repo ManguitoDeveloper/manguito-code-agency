@@ -334,12 +334,12 @@ for (const [platform, target, id] of [
 
 test("currentId is null when there is no current pointer", () => {
   const { sleep } = recorder();
-  const fs = { readlinkSync: failingTimes(99, "ENOENT") };
+  const fs = { readlinkSync: failingTimes(Number.POSITIVE_INFINITY, "ENOENT") };
   assert.equal(currentId("/e", { platform: "linux", fs, sleep }), null);
   assert.equal(currentId("/e", { platform: "win32", fs, sleep }), null);
 });
 
-test("win32 readers retry a missing pointer for about 100 ms", () => {
+test("win32 readers retry a missing pointer for about 1.5 s, longer than a switch can take", () => {
   const { sleeps, sleep } = recorder();
   const fs = {
     readlinkSync: failingTimes(3, "ENOENT", () => "C:\\e\\versions\\abc"),
