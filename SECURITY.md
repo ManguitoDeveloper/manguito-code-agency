@@ -21,3 +21,6 @@ What the kit is for: it keeps an agent from making mistakes inside a workspace a
 - An engine planted before the first install that holds only real release copies keeps its `lock.key`. Install into a fresh engine folder when you do not know who wrote the existing one.
 - Windows: `lock.key` is protected only by the permissions of your user profile folder, so keep the engine inside it. A Documents folder moved into OneDrive can break the engine (`mca doctor` warns). The PowerShell guard covers a subset of commands and asks when it cannot read one. Antigravity on Windows is unverified.
 - Claude hooks in exec form need Claude Code 2.1.139 or newer. `mca doctor` warns on an older one.
+- Commands the guards do not follow: `robocopy` and `xcopy` (which can purge or overwrite a folder), `xargs rm`, `find -delete`, `curl -o`, `cmd //c` from Git Bash, `unzip -d`, `cp -t`, `mv -t`, `dd of=`, and a recursive delete that names the workspace through a wildcard such as `rm -rf ws/?*` from Bash.
+- A gate that throws fails open: the call goes ahead as if the guard had passed. Only the "too long or too complex" case asks.
+- Windows: Claude Code may start a `node.exe` planted in the project folder to run the hooks (MCA-125). Not verified on Windows; keep untrusted folders out of the workspace.

@@ -5,6 +5,9 @@ export const onWindows = process.platform === "win32";
 export const posixOnly = (reason) =>
   onWindows ? { skip: `POSIX only: ${reason}` } : {};
 
+export const windowsOnly = (reason) =>
+  onWindows ? {} : { skip: `Windows only: ${reason}` };
+
 export const winPath = (path) => path.replaceAll("/", "\\");
 
 export const nativePath = (path) => (onWindows ? winPath(path) : path);

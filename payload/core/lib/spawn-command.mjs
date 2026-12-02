@@ -32,7 +32,9 @@ function resolveOnWindows(program, { env, exists }) {
   const hasDir = /[\\/]/.test(program);
   const folders = hasDir
     ? [""]
-    : (envValue(env, "Path") ?? "").split(";").filter(Boolean);
+    : (envValue(env, "Path") ?? "")
+        .split(";")
+        .filter((folder) => win32.isAbsolute(folder));
   const suffixes = known ? [""] : extensions;
   for (const folder of folders) {
     for (const suffix of suffixes) {
@@ -62,6 +64,13 @@ function shimPlan(path, args, env) {
   };
 }
 
+export class NotFound extends Error {
+  constructor(program) {
+    super(`${program} is not on Path`);
+    this.code = "ENOENT";
+  }
+}
+
 export function planSpawn(
   program,
   args,
@@ -70,7 +79,7 @@ export function planSpawn(
   const plain = { file: program, args, options: { windowsHide: true } };
   if (platform !== "win32") return plain;
   const found = resolveOnWindows(program, { env, exists });
-  if (found === null) return plain;
+  if (found === null) throw new NotFound(program);
   if (!SHIM_EXTENSIONS.has(posix.extname(found.toLowerCase()))) {
     return { ...plain, file: found };
   }

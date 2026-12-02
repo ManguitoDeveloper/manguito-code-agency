@@ -1,3 +1,5 @@
+import { readCmd } from "./guard-cmd.mjs";
+import { wildcardBase } from "./paths.mjs";
 import { splitPowerShell, splitRedirects } from "./powershell.mjs";
 
 const DROP = /\bdrop\s+(?:database|schema)\b/i;
@@ -7,14 +9,31 @@ const HOME_FORM =
 const NULL_SINK = /^\$null$/i;
 const BASH_SHELLS = new Set(["bash", "sh", "zsh", "dash"]);
 const POWERSHELLS = new Set(["powershell", "pwsh"]);
-const ALWAYS_ASK = new Set([
-  "invoke-expression",
-  "iex",
-  "invoke-command",
-  "icm",
-]);
+const PROVIDER_PATH = /::|^[A-Za-z][\w.]+:/;
+const STATIC_CALL = /\]::/;
+const FILE_FLAG = /^(?:f(?:i(?:l(?:e)?)?)?|commandw[a-z]*|cwa)$/;
+const VALUE_FLAG =
+  /^(?:ep|executionpolicy|w|wi[a-z]*|if|inp[a-z]*|of|ou[a-z]*|v|ve[a-z]*|wd|wo[a-z]*|config[a-z]*|settings[a-z]*|custompipename)$/;
 const MAX_DEPTH = 3;
-const ALL_PATHS = new Set([
+const RUNS_TEXT =
+  "Guard: Invoke-Expression and Invoke-Command run text the guard cannot read. Confirm it by hand.";
+const LAUNCHES =
+  "Guard: this PowerShell command starts another program the guard cannot read. Confirm it by hand.";
+const DRIVES =
+  "Guard: New-PSDrive can point a drive letter into a protected folder. Confirm it by hand.";
+const ALWAYS_ASK = new Map([
+  ["invoke-expression", RUNS_TEXT],
+  ["iex", RUNS_TEXT],
+  ["invoke-command", RUNS_TEXT],
+  ["icm", RUNS_TEXT],
+  ["start-process", LAUNCHES],
+  ["saps", LAUNCHES],
+  ["start", LAUNCHES],
+  ["new-psdrive", DRIVES],
+  ["ndr", DRIVES],
+  ["mount", DRIVES],
+]);
+const WRITERS = new Set([
   "set-content",
   "sc",
   "add-content",
@@ -26,33 +45,12 @@ const ALL_PATHS = new Set([
   "tee",
   "export-csv",
   "export-clixml",
-  "new-item",
-  "ni",
-  "mkdir",
-  "md",
-  "rename-item",
-  "rni",
-  "ren",
-  "move-item",
-  "mi",
-  "mv",
-  "move",
-  "remove-item",
-  "ri",
-  "rm",
-  "del",
-  "erase",
-  "rmdir",
-  "rd",
+  "set-item",
+  "si",
 ]);
-const DESTINATION = new Set([
-  "copy-item",
-  "cpi",
-  "cp",
-  "copy",
-  "expand-archive",
-  "compress-archive",
-]);
+const NEW_ITEMS = new Set(["new-item", "ni", "mkdir", "md"]);
+const RENAMERS = new Set(["rename-item", "rni", "ren"]);
+const MOVERS = new Set(["move-item", "mi", "mv", "move"]);
 const REMOVERS = new Set([
   "remove-item",
   "ri",
@@ -61,6 +59,16 @@ const REMOVERS = new Set([
   "erase",
   "rmdir",
   "rd",
+]);
+const COPIERS = new Set(["copy-item", "cpi", "cp", "copy", "compress-archive"]);
+const EXPANDERS = new Set(["expand-archive"]);
+const DOWNLOADERS = new Set([
+  "invoke-webrequest",
+  "iwr",
+  "invoke-restmethod",
+  "irm",
+  "curl",
+  "wget",
 ]);
 const MOVE_INTO = new Set([
   "cd",
@@ -71,14 +79,7 @@ const MOVE_INTO = new Set([
   "push-location",
 ]);
 const MOVE_BACK = new Set(["popd", "pop-location"]);
-const PATH_PARAMETERS = [
-  "path",
-  "literalpath",
-  "filepath",
-  "destination",
-  "destinationpath",
-  "outfile",
-];
+const PATH_PARAMETERS = ["path", "literalpath", "filepath"];
 const DESTINATION_PARAMETERS = ["destination", "destinationpath"];
 const VALUE_PARAMETERS = [
   "value",
@@ -101,8 +102,16 @@ const UNRESOLVED =
   "Guard: this PowerShell command writes to a path the guard cannot resolve (a variable or a subexpression). Confirm it by hand.";
 const DYNAMIC_COMMAND =
   "Guard: this PowerShell command runs a command the guard cannot name. Confirm it by hand.";
-const RUNS_TEXT =
-  "Guard: Invoke-Expression and Invoke-Command run text the guard cannot read. Confirm it by hand.";
+const PIPED =
+  "Guard: this PowerShell command writes or deletes whatever the pipeline hands it, which the guard cannot see. Name the path or confirm it by hand.";
+const PROVIDER =
+  "Guard: this PowerShell path uses a provider or drive the guard does not know. Confirm it by hand.";
+const STATIC =
+  "Guard: a .NET static call can write or delete files the guard cannot see. Confirm it by hand.";
+const SCRIPT_FILE =
+  "Guard: a PowerShell script file or argument list cannot be read. Confirm it by hand.";
+const CMD_UNREADABLE =
+  "Guard: this cmd.exe command uses syntax the guard cannot read. Confirm it by hand.";
 export const ENCODED =
   "Guard: an encoded PowerShell command cannot be read. Confirm it by hand.";
 export const ENCODED_FLAG = /^-e(?:c|nc[a-z]*)?$/i;
@@ -110,6 +119,13 @@ export const ENCODED_FLAG = /^-e(?:c|nc[a-z]*)?$/i;
 function flagName(word) {
   if (word.quoted || !/^-[A-Za-z]/.test(word.text)) return null;
   return word.text.slice(1).split(":")[0].toLowerCase();
+}
+
+function optionName(word) {
+  if (!word.quoted && /^\/[A-Za-z]+$/.test(word.text)) {
+    return word.text.slice(1).toLowerCase();
+  }
+  return flagName(word);
 }
 
 function inlineValue(word) {
@@ -128,6 +144,27 @@ function programName(word) {
     .replace(EXTENSION, "");
 }
 
+function plain(text, word) {
+  return { text, quoted: false, dynamic: word.dynamic };
+}
+
+function takeValue(words, at) {
+  const inline = inlineValue(words[at]);
+  if (inline !== "") return { word: plain(inline, words[at]), used: 0 };
+  const next = words[at + 1];
+  return { word: next ?? null, used: next === undefined ? 0 : 1 };
+}
+
+function joinPath(base, name) {
+  if (base === "" || /[\\/]$/.test(base)) return `${base}${name}`;
+  return `${base}/${name}`;
+}
+
+function folderOf(text) {
+  const at = Math.max(text.lastIndexOf("\\"), text.lastIndexOf("/"));
+  return at === -1 ? "" : text.slice(0, at + 1);
+}
+
 function joinWords(words) {
   if (words.length === 1) return words[0].text;
   return words
@@ -139,105 +176,237 @@ function joinWords(words) {
     .join(" ");
 }
 
+function readArguments(words, nameFlag = null) {
+  const found = { paths: [], destination: null, named: null };
+  for (let at = 0; at < words.length; at += 1) {
+    const flag = flagName(words[at]);
+    if (flag === null) {
+      found.paths.push(words[at]);
+    } else if (nameFlag !== null && prefixOf(flag, [nameFlag], 1)) {
+      const taken = takeValue(words, at);
+      found.named = taken.word;
+      at += taken.used;
+    } else if (prefixOf(flag, DESTINATION_PARAMETERS)) {
+      const taken = takeValue(words, at);
+      found.destination = taken.word;
+      at += taken.used;
+    } else if (prefixOf(flag, PATH_PARAMETERS)) {
+      const value = inlineValue(words[at]);
+      if (value !== "") found.paths.push(plain(value, words[at]));
+    } else if (prefixOf(flag, VALUE_PARAMETERS)) {
+      if (inlineValue(words[at]) === "") at += 1;
+    }
+  }
+  return found;
+}
+
+function outFileOf(words) {
+  const at = words.findIndex((word) => {
+    const name = flagName(word);
+    return name !== null && prefixOf(name, ["outfile"], 4);
+  });
+  if (at === -1) return [];
+  const { word } = takeValue(words, at);
+  return word === null ? [] : [word];
+}
+
+function isRecursive(words) {
+  return words.some((word) => {
+    const name = flagName(word);
+    return name !== null && name !== "" && "recurse".startsWith(name);
+  });
+}
+
+function emptySpec() {
+  return { writes: [], removes: [], into: [], recursive: false };
+}
+
+function specFor(name, args) {
+  if (REMOVERS.has(name)) {
+    const { paths } = readArguments(args);
+    return {
+      ...emptySpec(),
+      writes: paths,
+      removes: paths,
+      recursive: isRecursive(args),
+    };
+  }
+  if (MOVERS.has(name)) {
+    const { paths, destination } = readArguments(args);
+    const split = destination === null && paths.length > 1;
+    return {
+      ...emptySpec(),
+      writes: destination === null ? paths : [...paths, destination],
+      removes: split ? paths.slice(0, -1) : paths,
+    };
+  }
+  if (RENAMERS.has(name)) {
+    const { paths, named } = readArguments(args, "newname");
+    const sources = named === null ? paths.slice(0, 1) : paths;
+    const newName = named ?? paths[1] ?? null;
+    const renamed =
+      newName === null
+        ? []
+        : sources.map((source) =>
+            plain(`${folderOf(source.text)}${newName.text}`, {
+              dynamic: source.dynamic || newName.dynamic,
+            }),
+          );
+    return {
+      ...emptySpec(),
+      writes: [...sources, ...renamed],
+      removes: sources,
+    };
+  }
+  if (NEW_ITEMS.has(name)) {
+    const { paths, named } = readArguments(args, "name");
+    if (named === null) return { ...emptySpec(), writes: paths };
+    const bases = paths.length === 0 ? [plain("", named)] : paths;
+    const writes = bases.map((base) =>
+      plain(joinPath(base.text, named.text), {
+        dynamic: base.dynamic || named.dynamic,
+      }),
+    );
+    return { ...emptySpec(), writes };
+  }
+  if (COPIERS.has(name) || EXPANDERS.has(name)) {
+    const { paths, destination } = readArguments(args);
+    const fallback =
+      EXPANDERS.has(name) && paths.length < 2 ? plain(".", {}) : null;
+    const target = destination ?? fallback ?? paths.at(-1) ?? null;
+    const writes = target === null ? [] : [target];
+    return { ...emptySpec(), writes, into: EXPANDERS.has(name) ? writes : [] };
+  }
+  if (DOWNLOADERS.has(name)) {
+    return { ...emptySpec(), writes: outFileOf(args) };
+  }
+  if (WRITERS.has(name)) {
+    return { ...emptySpec(), writes: readArguments(args).paths };
+  }
+  return null;
+}
+
+function scriptStart(rest) {
+  for (let at = 0; at < rest.length; at += 1) {
+    const flag = optionName(rest[at]);
+    if (flag === null) return at;
+    if (flag !== "" && "command".startsWith(flag)) return at + 1;
+    if (FILE_FLAG.test(flag)) return -2;
+    if (VALUE_FLAG.test(flag) && inlineValue(rest[at]) === "") at += 1;
+  }
+  return -1;
+}
+
 export function createPowerShellChecker(host) {
   const { ctx, result, readOnlyReason } = host;
 
   function resolvable(word) {
     const text = word.text.replace(HOME_FORM, ctx.homedir);
-    if (word.dynamic && /[$@]/.test(text)) return null;
-    return text.replace(/[\\/]\.?\*$/, "/*");
+    if (word.dynamic && /[$@%!]/.test(text)) return null;
+    return text;
   }
 
-  function candidates(words) {
-    const found = [];
-    let skip = false;
-    for (const word of words) {
-      const name = flagName(word);
-      if (skip) {
-        skip = false;
-      } else if (name === null) {
-        found.push(word);
-      } else if (prefixOf(name, PATH_PARAMETERS)) {
-        const value = inlineValue(word);
-        if (value !== "") {
-          found.push({ text: value, quoted: false, dynamic: word.dynamic });
-        }
-      } else if (prefixOf(name, VALUE_PARAMETERS)) {
-        skip = inlineValue(word) === "";
-      }
-    }
-    return found;
+  function wildcardAware(text, cwd) {
+    const base = wildcardBase(text);
+    return { base, abs: host.absolute(cwd, base), wild: base !== text };
   }
 
-  function destinationOf(words, found) {
-    const at = words.findIndex((word) => {
-      const name = flagName(word);
-      return name !== null && prefixOf(name, DESTINATION_PARAMETERS);
-    });
-    if (at === -1) return found.slice(-1);
-    const inline = inlineValue(words[at]);
-    if (inline !== "") {
-      return [{ text: inline, quoted: false, dynamic: words[at].dynamic }];
-    }
-    return words[at + 1] === undefined ? [] : [words[at + 1]];
+  function checkWrite(text, cwd) {
+    const { abs, wild } = wildcardAware(text, cwd);
+    const reason =
+      readOnlyReason(abs) ||
+      (wild ? host.kitFolderReason(abs, { ancestors: false }) : null);
+    return reason ? result("block", reason) : null;
   }
 
-  function recursive(words) {
-    return words.some((word) => {
-      const name = flagName(word);
-      return name !== null && name !== "" && "recurse".startsWith(name);
-    });
-  }
-
-  function writtenPaths(name, words) {
-    const found = candidates(words);
-    if (ALL_PATHS.has(name)) return found;
-    if (DESTINATION.has(name)) return destinationOf(words, found);
-    return [];
-  }
-
-  function checkTargets(targets, cwd, known, segment, removal) {
-    const unresolved = targets.map(resolvable);
-    const needsHelp =
-      segment.opens ||
-      unresolved.includes(null) ||
-      (!known && targets.length > 0);
-    if (needsHelp) return result("ask", UNRESOLVED);
-    for (const path of unresolved) {
-      const reason = readOnlyReason(host.absolute(cwd, path));
-      if (reason) return result("block", reason);
-      if (removal && host.removalDenied(path, cwd)) {
-        return result(
-          "block",
-          `Guard: recursive delete of ${path} would remove the workspace, a repository root, the home folder or a parent of them.`,
-        );
-      }
+  function checkRemove(text, cwd, recursive) {
+    const { base, abs } = wildcardAware(text, cwd);
+    const reason = host.kitFolderReason(abs);
+    if (reason) return result("block", reason);
+    if (recursive && host.removalDenied(base, cwd)) {
+      return result(
+        "block",
+        `Guard: recursive delete of ${text} would remove the workspace, a repository root, the home folder or a parent of them.`,
+      );
     }
     return null;
   }
 
-  function checkRedirects(targets, cwd, known) {
-    const real = targets.filter((word) => !NULL_SINK.test(word.text));
-    return checkTargets(real, cwd, known, { opens: false }, false);
+  function checkInto(text, cwd) {
+    const { abs } = wildcardAware(text, cwd);
+    const reason =
+      readOnlyReason(abs) || host.kitFolderReason(abs, { ancestors: false });
+    return reason ? result("block", reason) : null;
   }
 
-  function nested(name, words, cwd, depth) {
-    const rest = words.slice(1);
+  function checkSpec(spec, state, segment) {
+    const everything = [...spec.writes, ...spec.removes, ...spec.into];
+    const texts = everything.map(resolvable);
+    const needsHelp =
+      segment.opens ||
+      texts.includes(null) ||
+      (!state.known && everything.length > 0);
+    if (needsHelp) return result("ask", UNRESOLVED);
+    if (texts.some((text) => PROVIDER_PATH.test(text))) {
+      return result("ask", PROVIDER);
+    }
+    const checks = [
+      ...spec.writes.map((word) => (cwd) => checkWrite(resolvable(word), cwd)),
+      ...spec.removes.map(
+        (word) => (cwd) => checkRemove(resolvable(word), cwd, spec.recursive),
+      ),
+      ...spec.into.map((word) => (cwd) => checkInto(resolvable(word), cwd)),
+    ];
+    for (const run of checks) {
+      const verdict = run(state.cwd);
+      if (verdict) return verdict;
+    }
+    return null;
+  }
+
+  function checkRedirects(targets, state) {
+    const real = targets.filter((word) => !NULL_SINK.test(word.text));
+    return checkSpec({ ...emptySpec(), writes: real }, state, { opens: false });
+  }
+
+  function nestedBash(rest, cwd, depth) {
     const at = rest.findIndex((word) => {
       const flag = flagName(word);
       return flag !== null && flag !== "" && "command".startsWith(flag);
     });
-    if (
-      POWERSHELLS.has(name) &&
-      rest.some((word) => !word.quoted && ENCODED_FLAG.test(word.text))
-    ) {
-      return result("ask", ENCODED);
-    }
     if (at === -1 || at + 1 >= rest.length) return null;
     if (depth >= MAX_DEPTH) return result("ask", UNREADABLE);
-    const script = joinWords(rest.slice(at + 1));
-    if (BASH_SHELLS.has(name)) return host.bash(script, cwd, depth + 1);
-    return check(script, cwd, depth + 1);
+    return host.bash(joinWords(rest.slice(at + 1)), cwd, depth + 1);
+  }
+
+  function nestedPowerShell(rest, cwd, depth) {
+    if (rest.some((word) => !word.quoted && ENCODED_FLAG.test(word.text))) {
+      return result("ask", ENCODED);
+    }
+    const start = scriptStart(rest);
+    if (start === -2) return result("ask", SCRIPT_FILE);
+    if (start === -1 || start >= rest.length) return null;
+    if (depth >= MAX_DEPTH) return result("ask", UNREADABLE);
+    return check(joinWords(rest.slice(start)), cwd, depth + 1);
+  }
+
+  function nestedCmd(rest, state, segment) {
+    const at = rest.findIndex(
+      (word) => !word.quoted && /^\/[ck]$/i.test(word.text),
+    );
+    if (at === -1) return null;
+    const specs = readCmd(
+      rest
+        .slice(at + 1)
+        .map((word) => word.text)
+        .join(" "),
+    );
+    if (specs === null) return result("ask", CMD_UNREADABLE);
+    for (const spec of specs) {
+      const verdict = checkSpec({ ...spec, into: [] }, state, segment);
+      if (verdict) return verdict;
+    }
+    return null;
   }
 
   function checkSegment(segment, state, depth) {
@@ -249,9 +418,12 @@ export function createPowerShellChecker(host) {
       words = words.slice(2);
     }
     const { rest, targets } = splitRedirects(words);
-    const redirected = checkRedirects(targets, state.cwd, state.known);
+    const redirected = checkRedirects(targets, state);
     if (redirected) return redirected;
     if (rest.length === 0) return null;
+    if (rest.some((word) => !word.quoted && STATIC_CALL.test(word.text))) {
+      return result("ask", STATIC);
+    }
     const [first, ...args] = rest;
     if (first.dynamic) {
       return segment.lead === null || segment.call
@@ -259,10 +431,10 @@ export function createPowerShellChecker(host) {
         : null;
     }
     const name = programName(first);
-    if (ALWAYS_ASK.has(name)) return result("ask", RUNS_TEXT);
-    if (POWERSHELLS.has(name) || BASH_SHELLS.has(name)) {
-      return nested(name, rest, state.cwd, depth);
-    }
+    if (ALWAYS_ASK.has(name)) return result("ask", ALWAYS_ASK.get(name));
+    if (BASH_SHELLS.has(name)) return nestedBash(args, state.cwd, depth);
+    if (POWERSHELLS.has(name)) return nestedPowerShell(args, state.cwd, depth);
+    if (name === "cmd") return nestedCmd(args, state, segment);
     if (name === "git") {
       return host.checkGit(
         rest.map((word) => word.text),
@@ -271,10 +443,13 @@ export function createPowerShellChecker(host) {
     }
     if (MOVE_INTO.has(name) || MOVE_BACK.has(name))
       return move(name, args, state);
-    const paths = writtenPaths(name, args);
-    if (!ALL_PATHS.has(name) && !DESTINATION.has(name)) return null;
-    const removal = REMOVERS.has(name) && recursive(args);
-    return checkTargets(paths, state.cwd, state.known, segment, removal);
+    const spec = specFor(name, args);
+    if (spec === null) return null;
+    const empty = spec.writes.length + spec.removes.length === 0;
+    if (segment.piped && empty && !DOWNLOADERS.has(name)) {
+      return result("ask", PIPED);
+    }
+    return checkSpec(spec, state, segment);
   }
 
   function move(name, args, state) {
@@ -283,7 +458,7 @@ export function createPowerShellChecker(host) {
       state.cwd = back ?? state.cwd;
       return null;
     }
-    const target = candidates(args)[0];
+    const target = readArguments(args).paths[0];
     if (
       name !== "cd" &&
       name !== "chdir" &&

@@ -235,3 +235,32 @@ test("antigravity queues warnings instead of printing them on post-tool", () => 
   assert.equal(files.length, 1);
   assert.equal(readFileSync(join(dir, files[0]), "utf8"), "queued");
 });
+
+const shellTools = [
+  ["Bash", "bash"],
+  ["PowerShell", "powershell"],
+  ["Monitor", "bash"],
+];
+
+for (const [tool, dialect] of shellTools) {
+  test(`the Claude ${tool} tool is a shell call that runs its command field`, () => {
+    const event = claude.normalize(
+      JSON.stringify({
+        hook_event_name: "PreToolUse",
+        tool_name: tool,
+        tool_input: { command: "tail -f log" },
+      }),
+    );
+    assert.equal(event.tool, "shell");
+    assert.equal(event.command, "tail -f log");
+    assert.equal(event.shellDialect, dialect);
+  });
+}
+
+test("the Claude pre-tool matcher names every shell tool once", () => {
+  assert.deepEqual(claude.toolsFor(["shell"]), [
+    "Bash",
+    "PowerShell",
+    "Monitor",
+  ]);
+});

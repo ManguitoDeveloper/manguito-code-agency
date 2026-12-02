@@ -96,12 +96,6 @@ const planTable = [
       verbatim: true,
     },
   ],
-  [
-    "a program that is not found is left for spawn to report",
-    "nothing",
-    ["x"],
-    { file: "nothing", args: ["x"], verbatim: false },
-  ],
 ];
 
 for (const [name, program, args, expected] of planTable) {
@@ -116,6 +110,37 @@ for (const [name, program, args, expected] of planTable) {
     );
   });
 }
+
+test("a program that is not on Path is never spawned", () => {
+  assert.throws(() => win32Plan("nothing", ["x"]), {
+    code: "ENOENT",
+    message: "nothing is not on Path",
+  });
+  assert.throws(
+    () =>
+      spawnCommand(
+        "nothing",
+        [],
+        { env: ENV },
+        {
+          platform: "win32",
+          exists: () => false,
+          spawn: () => assert.fail("spawned"),
+        },
+      ),
+    { code: "ENOENT" },
+  );
+});
+
+test("a relative Path entry never finds a program", () => {
+  const plan = () =>
+    planSpawn("pnpm", [], {
+      platform: "win32",
+      env: { ...ENV, Path: ".;..\\bin" },
+      exists: () => true,
+    });
+  assert.throws(plan, { code: "ENOENT" });
+});
 
 const refused = [
   ["percent", "%PATH%"],

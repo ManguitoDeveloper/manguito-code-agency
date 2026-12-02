@@ -401,6 +401,7 @@ test("guard asks when its internal deadline passes", () => {
       repoDirs: () => [],
     },
     () => null,
+    () => null,
     { deadlineMs: -1 },
   );
   assert.equal(check("rm -rf a", ws).action, "ask");

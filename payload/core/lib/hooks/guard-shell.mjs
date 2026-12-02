@@ -9,15 +9,18 @@ import {
 import { normalizeMsysPath } from "./msys-paths.mjs";
 import {
   MAX_PATH_CHARS,
+  NeedsConfirm,
+  canonicalPath,
   createRealResolver,
   isInside,
   oversizedPaths,
+  wildcardBase,
 } from "./paths.mjs";
 import {
   redirectTargets,
   splitSegments,
   stripPrefixes,
-  tokenize,
+  tokenizeReadings,
 } from "./shell.mjs";
 
 const DROP = /\bdrop\s+(?:database|schema)\b/i;
@@ -35,6 +38,7 @@ const PATH_WRITERS = new Set([
   "unlink",
   "rmdir",
 ]);
+const REMOVE_ONLY = new Set(["rm", "rmdir", "unlink"]);
 const DEST_WRITERS = new Set(["cp", "install", "rsync", "ln"]);
 const GIT_VALUE_FLAGS = new Set([
   "-c",
@@ -55,6 +59,7 @@ const MAX_DEPTH = 3;
 const MAX_COMMAND_LENGTH = 32768;
 const MAX_SEGMENTS = 500;
 const MAX_TOKENS = 500;
+const MAX_STATES = 8;
 const DEADLINE_MS = 1500;
 
 class TooComplex extends Error {}
@@ -137,6 +142,7 @@ function result(action, message) {
 export function createShellChecker(
   ctx,
   readOnlyReason,
+  kitFolderReason,
   { deadlineMs = DEADLINE_MS, platform = process.platform } = {},
 ) {
   const config = ctx.config;
@@ -154,7 +160,7 @@ export function createShellChecker(
   function absolute(cwd, token) {
     tick();
     if (token.length > MAX_PATH_CHARS) throw new TooComplex();
-    const abs = resolve(cwd, native(token));
+    const abs = canonicalPath(resolve(cwd, native(token)), platform);
     if (oversizedPaths([abs])) throw new TooComplex();
     return abs;
   }
@@ -298,7 +304,17 @@ export function createShellChecker(
     return null;
   }
 
+  function kitFolderSources(name, args) {
+    if (REMOVE_ONLY.has(name)) return pathArguments(args);
+    if (name === "mv") return pathArguments(args).slice(0, -1);
+    return [];
+  }
+
   function checkWrites(name, args, targets, cwd) {
+    for (const source of kitFolderSources(name, args)) {
+      const reason = kitFolderReason(absolute(cwd, wildcardBase(source)));
+      if (reason) return result("block", reason);
+    }
     const paths = [...targets];
     if (PATH_WRITERS.has(name)) paths.push(...pathArguments(args));
     else if (DEST_WRITERS.has(name))
@@ -358,8 +374,7 @@ export function createShellChecker(
         "Guard: DROP DATABASE and DROP SCHEMA are blocked.",
       );
     }
-    let cwd = startCwd;
-    const stack = [];
+    let states = [{ cwd: startCwd, stack: [] }];
     const segments = splitSegments(command);
     limits.segments += segments.length;
     if (limits.segments > MAX_SEGMENTS) throw new TooComplex();
@@ -367,19 +382,32 @@ export function createShellChecker(
       tick();
       const opens = /^\(+/.exec(segment)?.[0].length ?? 0;
       const closes = /\)+$/.exec(segment)?.[0].length ?? 0;
-      for (let n = 0; n < opens; n += 1) stack.push(cwd);
-      const stripped = stripPrefixes(tokenize(segment, platform), cwd);
-      limits.tokens += stripped.tokens.length;
-      if (limits.tokens > MAX_TOKENS) throw new TooComplex();
-      const verdict = checkSegment(stripped.tokens, stripped.cwd, depth);
-      if (verdict) return verdict;
-      if (stripped.tokens[0] === "cd") {
-        const target = stripped.tokens
-          .slice(1)
-          .find((t) => t !== "--" && !t.startsWith("-"));
-        if (target) cwd = resolve(cwd, native(target));
+      const next = new Map();
+      let asked = null;
+      for (const state of states) {
+        for (const tokens of tokenizeReadings(segment, platform)) {
+          const stack = [...state.stack];
+          let cwd = state.cwd;
+          for (let n = 0; n < opens; n += 1) stack.push(cwd);
+          const stripped = stripPrefixes(tokens, cwd);
+          limits.tokens += stripped.tokens.length;
+          if (limits.tokens > MAX_TOKENS) throw new TooComplex();
+          const verdict = checkSegment(stripped.tokens, stripped.cwd, depth);
+          if (verdict?.action === "block") return verdict;
+          asked ??= verdict;
+          if (stripped.tokens[0] === "cd") {
+            const target = stripped.tokens
+              .slice(1)
+              .find((t) => t !== "--" && !t.startsWith("-"));
+            if (target) cwd = resolve(cwd, native(target));
+          }
+          for (let n = 0; n < closes; n += 1) cwd = stack.pop() ?? cwd;
+          next.set(`${cwd}\u0000${stack.join("\u0000")}`, { cwd, stack });
+        }
       }
-      for (let n = 0; n < closes; n += 1) cwd = stack.pop() ?? cwd;
+      if (asked) return asked;
+      if (next.size > MAX_STATES) throw new TooComplex();
+      states = [...next.values()];
     }
     return null;
   }
@@ -390,6 +418,7 @@ export function createShellChecker(
     readOnlyReason,
     absolute,
     removalDenied,
+    kitFolderReason,
     checkGit,
     tick,
     bash: check,
@@ -412,6 +441,7 @@ export function createShellChecker(
       if (dialect === "powershell") return checkPowerShell(command, startCwd);
       return check(command, startCwd);
     } catch (error) {
+      if (error instanceof NeedsConfirm) return result("ask", error.message);
       if (!(error instanceof TooComplex)) throw error;
       return result(
         "ask",

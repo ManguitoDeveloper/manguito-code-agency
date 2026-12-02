@@ -314,3 +314,32 @@ test("doctor flags a shell-form entry left by 0.1.0 as missing", async () => {
   assert.equal(broken.code, 1);
   assert.match(broken.out, /^FAIL hooks-claude:.*PreToolUse.*run mca init/m);
 });
+
+const MATCHER_BEFORE_MONITOR = "Bash|PowerShell|Write|Edit";
+
+function withOldMatcher(settings) {
+  const group = settings.hooks.PreToolUse.find((entry) =>
+    entry.matcher?.startsWith("Bash|PowerShell|Monitor"),
+  );
+  group.matcher = group.matcher.replace("|Monitor", "");
+  return group.matcher;
+}
+
+test("a settings file from before Monitor was guarded gets the new matcher on the next init, and doctor flags it first", async () => {
+  await world.mca(quiet);
+  let oldMatcher = "";
+  editJson(world, ".claude/settings.json", (settings) => {
+    oldMatcher = withOldMatcher(settings);
+  });
+  assert.ok(oldMatcher.startsWith(MATCHER_BEFORE_MONITOR));
+  const broken = await world.mca(["doctor"]);
+  assert.equal(broken.code, 1);
+  assert.match(broken.out, /^FAIL hooks-claude:.*PreToolUse.*run mca init/m);
+  await world.mca(quiet);
+  const merged = world.json(".claude/settings.json");
+  assert.deepEqual(merged.hooks, fixtureJson("claude-hooks.json"));
+  assert.match(
+    merged.hooks.PreToolUse[0].matcher,
+    /^Bash\|PowerShell\|Monitor\|/,
+  );
+});

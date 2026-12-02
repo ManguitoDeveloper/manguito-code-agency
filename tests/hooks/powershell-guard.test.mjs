@@ -241,5 +241,8 @@ test("the PowerShell tool is matched and normalised like Bash", () => {
   );
   assert.equal(event.tool, "shell");
   assert.equal(event.shellDialect, "powershell");
-  assert.match(claude.toolsFor(["shell"]).join("|"), /^Bash\|PowerShell$/);
+  assert.match(
+    claude.toolsFor(["shell"]).join("|"),
+    /^Bash\|PowerShell\|Monitor$/,
+  );
 });

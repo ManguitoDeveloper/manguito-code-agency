@@ -4,6 +4,8 @@ import { ENGINE_KIT } from "../../workspace-trust.mjs";
 import { matchesAny } from "../glob.mjs";
 import { createShellChecker } from "../guard-shell.mjs";
 import {
+  NeedsConfirm,
+  canonicalPath,
   createRealResolver,
   foldCase,
   isInside,
@@ -32,6 +34,15 @@ const KIT_MANAGED = new Set([
   ".agents/kit.json",
   ".agents/hooks.json",
 ]);
+const KIT_FOLDERS = new Set([
+  ".agents",
+  ".agents/core",
+  ".agents/skills",
+  ".agents/.backup",
+  ".agents/.removed",
+  ".claude",
+]);
+const AGENCY_SKILL = /^\.agents\/skills\/agency-[^/]*$/;
 const ENGINE_FILES = new Set(["engine.json", "workspaces.json"]);
 const KIT_MESSAGE =
   "The kit manages this file. Change connectors with `mca connectors on|off`, or edit it yourself outside the agent session.";
@@ -71,6 +82,29 @@ function engineFileReason(abs, rels) {
   return kitTerritory(rels, name) || engineShaped(dirname(abs));
 }
 
+function kitFolderChecker(ctx) {
+  const realNearest = createRealResolver();
+  const realWorkspace = realNearest(ctx.workspace);
+  return (target, { ancestors = true } = {}) => {
+    const abs = canonicalPath(target);
+    const real = realNearest(abs);
+    const rels = [
+      relativePosix(ctx.workspace, abs),
+      relativePosix(realWorkspace, real),
+    ]
+      .filter((rel) => rel !== null)
+      .map(foldCase);
+    const exact = rels.some(
+      (rel) => KIT_FOLDERS.has(rel) || AGENCY_SKILL.test(rel),
+    );
+    const above =
+      ancestors &&
+      (isInside(ctx.workspace, abs) || isInside(realWorkspace, real));
+    if (!exact && !above) return null;
+    return `Guard: ${relativePosix(ctx.workspace, abs) ?? abs} is a kit folder or holds one. Removing, moving or renaming it switches the guard off until the next \`mca init\`.`;
+  };
+}
+
 function readOnlyChecker(ctx) {
   const extra = Array.isArray(ctx.config.readOnlyPaths)
     ? ctx.config.readOnlyPaths
@@ -81,7 +115,8 @@ function readOnlyChecker(ctx) {
   const realNearest = createRealResolver();
   const realWorkspace = realNearest(ctx.workspace);
   const engines = ctx.engineDirs.map(realNearest);
-  return (abs) => {
+  return (target) => {
+    const abs = canonicalPath(target);
     const real = realNearest(abs);
     const lexical = relativePosix(ctx.workspace, abs);
     const resolved = relativePosix(realWorkspace, real);
@@ -122,7 +157,7 @@ function secretVerdict(event) {
 
 function markerVerdict(event) {
   const planting = event.paths.some(
-    (path) => foldCase(basename(path)) === "engine.json",
+    (path) => foldCase(basename(canonicalPath(path))) === "engine.json",
   );
   if (!planting || !event.content.includes(ENGINE_KIT)) return null;
   return block(
@@ -147,7 +182,11 @@ export const guard = {
     const readOnlyReason = readOnlyChecker(ctx);
     if (event.tool === "shell") {
       if (event.command === "") return null;
-      const check = createShellChecker(ctx, readOnlyReason);
+      const check = createShellChecker(
+        ctx,
+        readOnlyReason,
+        kitFolderChecker(ctx),
+      );
       return check(
         event.command,
         resolve(event.cwd || ctx.workspace),
@@ -159,8 +198,13 @@ export const guard = {
     const deadline = Date.now() + PATH_BUDGET_MS;
     for (const path of event.paths) {
       if (Date.now() > deadline) return tooMany();
-      const reason = readOnlyReason(path);
-      if (reason) return block(reason);
+      try {
+        const reason = readOnlyReason(path);
+        if (reason) return block(reason);
+      } catch (error) {
+        if (!(error instanceof NeedsConfirm)) throw error;
+        return { action: "ask", message: error.message };
+      }
     }
     return markerVerdict(event) ?? secretVerdict(event);
   },

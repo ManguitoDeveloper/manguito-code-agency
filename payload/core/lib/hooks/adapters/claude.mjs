@@ -13,6 +13,7 @@ export const events = {
 const tools = {
   Bash: "shell",
   PowerShell: "shell",
+  Monitor: "shell",
   Write: "write",
   Edit: "edit",
   MultiEdit: "edit",

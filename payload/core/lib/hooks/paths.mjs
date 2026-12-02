@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { hostname } from "node:os";
 import {
   basename,
   dirname,
@@ -72,4 +73,60 @@ export function isInside(target, dir) {
 
 export function relativePosix(base, target) {
   return isInside(target, base) ? toPosix(relative(base, target)) : null;
+}
+
+export class NeedsConfirm extends Error {}
+
+const DEVICE_PREFIX = /^[\\/]{2}[?.][\\/]/;
+const UNC_VERBATIM = /^UNC[\\/]/i;
+const LOCAL_UNC =
+  /^[\\/]{2}(?:localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[?::1\]?)(?=[\\/]|$)/i;
+const DRIVE_PREFIX = /^[A-Za-z]:/;
+
+function windowsSegment(segment) {
+  if (segment === "." || segment === "..") return segment;
+  const colon = segment.indexOf(":");
+  const named = colon === -1 ? segment : segment.slice(0, colon);
+  return named.replace(/[. ]+$/, "");
+}
+
+export function canonicalPath(text, platform = process.platform) {
+  if (platform !== "win32") return text;
+  let rest = text;
+  if (DEVICE_PREFIX.test(rest)) {
+    rest = rest.slice(4);
+    if (UNC_VERBATIM.test(rest)) rest = `\\\\${rest.slice(4)}`;
+    else if (!DRIVE_PREFIX.test(rest)) {
+      throw new NeedsConfirm(
+        "Guard: this Windows device path cannot be checked safely. Confirm it by hand.",
+      );
+    }
+  }
+  const host = hostname().toLowerCase();
+  const unc = /^[\\/]{2}([^\\/]+)/.exec(rest)?.[1]?.toLowerCase();
+  if (LOCAL_UNC.test(rest) || (unc !== undefined && unc === host)) {
+    throw new NeedsConfirm(
+      "Guard: this network path points at this machine and cannot be checked safely. Confirm it by hand.",
+    );
+  }
+  const drive = DRIVE_PREFIX.exec(rest)?.[0] ?? "";
+  const parts = rest.slice(drive.length).split(/([\\/]+)/);
+  return (
+    drive +
+    parts
+      .map((part, at) => (at % 2 === 0 ? windowsSegment(part) : part))
+      .join("")
+  );
+}
+
+export function wildcardBase(text) {
+  const parts = text.split(/([\\/]+)/);
+  const wild = parts.findIndex(
+    (part, at) => at % 2 === 0 && /[*?[]/.test(part),
+  );
+  if (wild === -1) return text;
+  if (wild === 0) return ".";
+  const base = parts.slice(0, wild - 1).join("");
+  if (base === "") return parts[1][0];
+  return /^[A-Za-z]:$/.test(base) ? `${base}/` : base;
 }

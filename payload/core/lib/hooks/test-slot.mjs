@@ -162,7 +162,7 @@ function runCommand(command, env, stderr) {
     const started = startChild(command, env);
     if (started.error) {
       stderr(`test-slot: cannot run ${command[0]}: ${started.error.message}\n`);
-      resolve(126);
+      resolve(started.error.code === "ENOENT" ? 127 : 126);
       return;
     }
     const { child } = started;

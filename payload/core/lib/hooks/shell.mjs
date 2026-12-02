@@ -97,6 +97,16 @@ export function tokenize(segment, platform = process.platform) {
   return tokens;
 }
 
+export function tokenizeReadings(segment, platform = process.platform) {
+  const literal = tokenize(segment, platform);
+  if (platform !== "win32") return [literal];
+  const bash = tokenize(segment, "linux");
+  const same =
+    literal.length === bash.length &&
+    literal.every((token, at) => token === bash[at]);
+  return same ? [literal] : [literal, bash];
+}
+
 export function stripPrefixes(tokens, cwd) {
   let index = 0;
   let nextCwd = cwd;

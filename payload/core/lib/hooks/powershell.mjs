@@ -1,5 +1,6 @@
 const SINGLE_QUOTES = new Set(["'", "‘", "’", "‚", "‛"]);
 const DOUBLE_QUOTES = new Set(['"', "“", "”", "„"]);
+const DASHES = /^[–—―]/;
 const BLANKS = new Set([" ", "\t", " "]);
 const REDIRECT_TOKEN = /^(?:\d|\*)?>>?$/;
 const REDIRECT_INLINE = /^(?:\d|\*)?>>?(?![>&])(.+)$/;
@@ -21,6 +22,7 @@ function scan(text) {
   let lead = null;
   let call = false;
   let opens = false;
+  let piped = false;
   let token = null;
 
   const startToken = () => {
@@ -31,17 +33,25 @@ function scan(text) {
     if (token === null) return;
     const dynamic =
       token.dollar || (!token.quoted && token.text.startsWith("@"));
-    words.push({ text: token.text, quoted: token.quoted, dynamic });
+    const text = token.quoted ? token.text : token.text.replace(DASHES, "-");
+    words.push({ text, quoted: token.quoted, dynamic });
     token = null;
   };
-  const endSegment = (nextLead) => {
+  const endSegment = (nextLead, nextPiped = false) => {
     endToken();
-    if (words.length > 0) segments.push({ words, lead, call, opens });
+    if (words.length > 0) {
+      segments.push({ words, lead, call, opens, piped });
+    }
     words = [];
     lead = nextLead;
     call = false;
     opens = false;
+    piped = nextPiped;
   };
+  const callsAhead = () =>
+    (call && words.length === 0 && token === null) ||
+    (words.length === 0 && token?.text === ".") ||
+    (words.length === 1 && words[0].text === "." && token === null);
 
   let i = 0;
   while (i < text.length) {
@@ -49,10 +59,12 @@ function scan(text) {
     const next = text[i + 1];
     if (SINGLE_QUOTES.has(ch)) {
       if (token?.text === "@") throw new Unreadable();
-      i = readSingle(text, i, startToken());
+      const fresh = token === null;
+      i = readSingle(text, i, startToken(), fresh);
     } else if (DOUBLE_QUOTES.has(ch)) {
       if (token?.text === "@") throw new Unreadable();
-      i = readDouble(text, i, startToken());
+      const fresh = token === null;
+      i = readDouble(text, i, startToken(), fresh);
     } else if (BLANKS.has(ch)) {
       endToken();
       i += 1;
@@ -66,7 +78,8 @@ function scan(text) {
     } else if (ch === "`") {
       i = readEscape(text, i, startToken());
     } else if (ch === ";" || ch === "|") {
-      endSegment(null);
+      const pipe = ch === "|" && next !== "|";
+      endSegment(null, pipe);
       i += ch === "|" && next === "|" ? 2 : 1;
     } else if (ch === "&" && next === "&") {
       endSegment(null);
@@ -81,6 +94,7 @@ function scan(text) {
       endSegment(null);
       i += 1;
     } else if (ch === "(") {
+      if (callsAhead()) throw new Unreadable();
       opens = true;
       endSegment("paren");
       i += 1;
@@ -142,8 +156,8 @@ function readBraced(text, at, token) {
   return end + 1;
 }
 
-function readSingle(text, at, token) {
-  token.quoted = true;
+function readSingle(text, at, token, fresh) {
+  if (fresh) token.quoted = true;
   let i = at + 1;
   while (i < text.length) {
     if (SINGLE_QUOTES.has(text[i])) {
@@ -161,8 +175,8 @@ function readSingle(text, at, token) {
   throw new Unreadable();
 }
 
-function readDouble(text, at, token) {
-  token.quoted = true;
+function readDouble(text, at, token, fresh) {
+  if (fresh) token.quoted = true;
   let i = at + 1;
   while (i < text.length) {
     const ch = text[i];
