@@ -36,7 +36,7 @@ import {
   withLock,
 } from "../../src/installer/engine.mjs";
 import { makeSandbox, writePackage } from "../helpers/installer-fixture.mjs";
-import { linkTarget, posixOnly } from "../helpers/platform.mjs";
+import { linkTarget, onWindows, posixOnly } from "../helpers/platform.mjs";
 
 const worker = fileURLToPath(
   new URL("../helpers/engine-worker.mjs", import.meta.url),
@@ -928,10 +928,12 @@ test(
     const failures = [];
     let reads = 0;
     while (running) {
-      try {
-        readlinkSync(join(engine, "current"));
-      } catch (error) {
-        if (error.code !== "EINVAL") failures.push(error.code);
+      if (!onWindows) {
+        try {
+          readlinkSync(join(engine, "current"));
+        } catch (error) {
+          if (error.code !== "EINVAL") failures.push(error.code);
+        }
       }
       const seen = currentVersion(engine);
       if (!ids.includes(seen)) failures.push(String(seen));

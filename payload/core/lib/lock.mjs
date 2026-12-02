@@ -123,6 +123,7 @@ function breakStaleLock(file, options) {
     content = readFileSync(file, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return true;
+    if (isTransient(error, options.platform)) return false;
     throw error;
   }
   if (!lockIsStale(file, content, options)) return false;
@@ -184,7 +185,7 @@ export function acquireLock(
         failedNow = true;
       }
     }
-    const broke = breakStaleLock(file, { staleMs, now, isAlive });
+    const broke = breakStaleLock(file, { staleMs, now, isAlive, platform });
     if (now() > deadline) {
       throw new LockError(
         "LOCK_TIMEOUT",
