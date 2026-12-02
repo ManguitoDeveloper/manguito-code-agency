@@ -16,10 +16,8 @@ const chromeServer = {
   args: ["-y", "chrome-devtools-mcp@latest"],
 };
 
-test("chrome-devtools is written to .mcp.json but disabled by default", () => {
-  assert.deepEqual(world.json(".mcp.json"), {
-    mcpServers: { "chrome-devtools": chromeServer },
-  });
+test("chrome-devtools is off by default and left out of .mcp.json", () => {
+  assert.equal(world.exists(".mcp.json"), false);
   assert.equal(world.json(".agents/kit.json").connectors[0].enabled, false);
   assert.deepEqual(
     world.json(".claude/settings.json").enabledMcpjsonServers,
@@ -50,10 +48,7 @@ test("connectors on lists the server as enabled; off takes it off the list again
     [],
   );
   assert.equal(world.json(".agents/kit.json").connectors[0].enabled, false);
-  assert.deepEqual(
-    world.json(".mcp.json").mcpServers["chrome-devtools"],
-    chromeServer,
-  );
+  assert.equal(world.exists(".mcp.json"), false);
 });
 
 test("a pre-existing .mcp.json keeps the user's servers and is restored on uninstall", async () => {
@@ -61,8 +56,11 @@ test("a pre-existing .mcp.json keeps the user's servers and is restored on unins
   const mine = `${JSON.stringify({ mcpServers: { mine: { command: "x", args: [] } } }, null, 2)}\n`;
   world.box.write("ws/.mcp.json", mine);
   await world.mca(["init", "--yes", "--no-third-party"]);
+  assert.equal(world.read(".mcp.json"), mine);
+  await world.mca(["connectors", "on", "chrome-devtools"]);
   const merged = world.json(".mcp.json");
   assert.deepEqual(Object.keys(merged.mcpServers), ["mine", "chrome-devtools"]);
+  assert.deepEqual(merged.mcpServers["chrome-devtools"], chromeServer);
   assert.equal(world.entry(".mcp.json").mode, "merged");
   await world.mca(["uninstall", "--yes"]);
   assert.equal(world.read(".mcp.json"), mine);

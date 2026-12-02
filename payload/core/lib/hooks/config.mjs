@@ -3,19 +3,23 @@ import { homedir as osHomedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defaultKitPath, loadKit } from "../compiler/kit.mjs";
-import { findWorkspaceFrom } from "../workspace-root.mjs";
+import { inspectWorkspaceFrom } from "../workspace-root.mjs";
 import { trustedEngineDirs } from "../workspace-trust.mjs";
 
 const hereCore = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-export function findWorkspace(
+export function inspectWorkspace(
   starts,
   { env = process.env, homedir = osHomedir() } = {},
 ) {
-  return findWorkspaceFrom(starts, {
+  return inspectWorkspaceFrom(starts, {
     coreDir: hereCore,
     engineDirs: trustedEngineDirs({ env, homedir, coreDir: hereCore }),
   });
+}
+
+export function findWorkspace(starts, options) {
+  return inspectWorkspace(starts, options).workspace;
 }
 
 export function fallbackKit() {

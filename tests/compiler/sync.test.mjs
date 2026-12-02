@@ -602,6 +602,16 @@ for (const [label, path, target] of escapes) {
   });
 }
 
+test("sync refuses a folder link even when it stays inside the workspace", () => {
+  const workspace = makeWorkspace();
+  put(workspace, "docs/keep.md", "mine\n");
+  mkdirSync(join(workspace, ".claude"), { recursive: true });
+  symlinkSync("../docs", join(workspace, ".claude", "agents"));
+  const result = run(workspace);
+  assert.ok(result.skipped.some((item) => item.refused));
+  assert.deepEqual(readdirSync(join(workspace, "docs")), ["keep.md"]);
+});
+
 test("sync still writes through a link that stays inside the workspace", () => {
   const workspace = makeWorkspace();
   put(workspace, "docs/real.md", "mine\n");

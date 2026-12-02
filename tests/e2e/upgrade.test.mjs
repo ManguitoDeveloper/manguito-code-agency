@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { quiet } from "../helpers/e2e-fixture.mjs";
+import { repoRelease } from "../helpers/mca-fixture.mjs";
 import { useWorlds } from "../helpers/e2e-lifecycle.mjs";
 
 const open = useWorlds();
@@ -12,6 +13,7 @@ const marker = /Upgrade marker line\./;
 function upgradedPackage(world) {
   const pkg = world.clonePackage({
     version: "9.9.9",
+    lists: [repoRelease],
     roleNote: "Upgrade marker line.",
   });
   return join(pkg, "bin", "mca.mjs");

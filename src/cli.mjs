@@ -19,11 +19,13 @@ import {
 } from "./installer/detect.mjs";
 import { runDoctor, runStatus } from "./installer/doctor.mjs";
 import {
-  assertCurrentIntact,
+  assertCurrentVouched,
+  vouchedHashes,
   assertRecordedEngineTrusted,
   assertSafeEngineDir,
   isLocalCheckout,
   previewRollback,
+  previewRotation,
   requireEngine,
   resolveEngineHome,
   snapshotPackage,
@@ -36,7 +38,13 @@ import {
   readInitLock,
   workspaceEngineHome,
 } from "./installer/manifest.mjs";
-import { buildPlan, formatPlan, summarizeItems } from "./installer/plan.mjs";
+import {
+  ROTATION_PLAN_LINE,
+  buildPlan,
+  formatPlan,
+  summarizeItems,
+} from "./installer/plan.mjs";
+import { isSealed } from "./installer/surface.mjs";
 import { formatChecks } from "../payload/core/lib/doctor/index.mjs";
 import { readConnectors } from "../payload/core/lib/compiler/settings/connectors.mjs";
 import {
@@ -57,6 +65,7 @@ import {
 } from "./installer/uninstall.mjs";
 import { runUpgrade } from "./installer/upgrade.mjs";
 import { resolveWorkspace } from "../payload/core/lib/compiler/workspace.mjs";
+import { assertKitSafe } from "./installer/kit-safety.mjs";
 import {
   defaultEngineDir,
   isRegisteredWorkspace,
@@ -64,6 +73,21 @@ import {
 } from "../payload/core/lib/workspace-trust.mjs";
 
 const defaultPackageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+function rotationLines(rotated, id) {
+  const lines = [
+    `The engine held versions this release does not vouch for (${rotated.versions.join(", ")}), so its lock key was replaced and its workspace list cleared. Every workspace, this one included, needs mca init once.`,
+  ];
+  if (rotated.workspaces.length > 0) {
+    lines.push(`Cleared workspaces: ${rotated.workspaces.join(", ")}`);
+  }
+  if (id.includes("+")) {
+    lines.push(
+      "This is a local checkout build. Install local checkouts into their own engine with MCA_ENGINE_HOME=<dir> so each edit does not do this.",
+    );
+  }
+  return lines;
+}
 
 const flag = { type: "boolean" };
 const text = { type: "string" };
@@ -248,6 +272,7 @@ async function commandInit(opts, ctx, io) {
     }
   }
   const ws = detection.dir;
+  assertKitSafe(ws);
   const harnessOverride = opts.harness
     ? parseHarnessOverride(opts.harness)
     : undefined;
@@ -260,7 +285,7 @@ async function commandInit(opts, ctx, io) {
   if (!opts["no-third-party"]) {
     const kit = effectiveKit(ws, payloadRoot, { harnessOverride });
     entries = selectAutoInstall({
-      catalog: loadCatalog(payloadRoot, kit),
+      catalog: loadCatalog(payloadRoot, kit, { trusted: true }),
       stacks: detectStacks(ws, detection.repos),
       kit,
       manifest: createManifest(readInitLock(ws, engine.path)),
@@ -286,19 +311,24 @@ async function commandInit(opts, ctx, io) {
     io.out("Dry run: nothing was written.");
     return 0;
   }
-  if (
-    opts.yes &&
-    plan.kitExisted &&
-    plan.surface.custom &&
-    !opts["trust-kit-json"]
-  ) {
+  const needsTrust = plan.surface.needsTrust && !opts["trust-kit-json"];
+  if (opts.yes && needsTrust) {
     throw new InstallerError(
       "KIT_JSON_UNTRUSTED",
-      "this folder's .agents/kit.json adds a connector or notify command the kit does not ship; review the plan above and rerun with --yes --trust-kit-json",
+      "this folder brings settings or files the kit has not reviewed with you (marked above); read the plan and rerun with --yes --trust-kit-json",
     );
   }
   if (!opts.yes && !(await io.confirm("Apply this plan?"))) {
     throw new InstallerError("ABORTED", "Nothing was changed");
+  }
+  if (!opts.yes && needsTrust) {
+    const accepted = await io.confirm("Use these settings from this folder?");
+    if (!accepted) {
+      throw new InstallerError(
+        "ABORTED",
+        "Nothing was changed; review the marked items, or rerun with --trust-kit-json",
+      );
+    }
   }
   const fetcher = ctx.fetcher ?? createGitFetcher();
   const { session, installed } = await applyInit({
@@ -310,9 +340,15 @@ async function commandInit(opts, ctx, io) {
     options: { copy: opts.copy, force: Boolean(opts.force) },
     harnessOverride,
     engineExplicit: engine.explicit,
+    inputs: plan.surface.inputs,
     installSkills:
       entries.length > 0 ? (s) => installAuto(s, entries, fetcher) : undefined,
   });
+  if (installed.rotated !== null) {
+    for (const line of rotationLines(installed.rotated, installed.id)) {
+      io.out(line);
+    }
+  }
   const engineNote = installed.reused
     ? installed.previous === installed.id
       ? `reused version ${installed.id}`
@@ -335,10 +371,37 @@ async function commandUpgrade(opts, ctx, io) {
   const engine = engineFor({ opts, env, homedir, cwd, ws });
   let expect;
   if (opts.rollback) {
-    const target = previewRollback({ engineHome: engine.path, homedir });
+    const target = previewRollback({
+      engineHome: engine.path,
+      homedir,
+      packageRoot,
+    });
     expect = target.to;
     io.out(`Roll back ${target.from} -> ${target.to}`);
     if (!opts.yes && !(await io.confirm(`Switch the engine to ${expect}?`))) {
+      throw new InstallerError(
+        "ABORTED",
+        "Nothing was changed; rerun with --yes to confirm",
+      );
+    }
+  }
+  const preview = opts.rollback
+    ? null
+    : previewRotation({ engineHome: engine.path, homedir, packageRoot });
+  if (preview !== null) {
+    io.out(
+      `Versions in the engine not vouched by this release: ${preview.versions.join(", ")} (moved out of versions/ into quarantine/)`,
+    );
+    io.out(ROTATION_PLAN_LINE);
+    if (preview.workspaces.length > 0) {
+      io.out(
+        `Workspaces that will need mca init: ${preview.workspaces.join(", ")}`,
+      );
+    }
+    if (
+      !opts.yes &&
+      !(await io.confirm("Replace the engine's lock key now?"))
+    ) {
       throw new InstallerError(
         "ABORTED",
         "Nothing was changed; rerun with --yes to confirm",
@@ -353,6 +416,9 @@ async function commandUpgrade(opts, ctx, io) {
     rollback: Boolean(opts.rollback),
     expect,
   });
+  if (result.rotated !== null) {
+    for (const line of rotationLines(result.rotated, result.to)) io.out(line);
+  }
   if (opts.rollback) io.out(`Rolled back ${result.from} -> ${result.to}`);
   else if (result.upToDate) io.out(`Engine is already on ${result.to}.`);
   else io.out(`Engine ${result.from ?? "none"} -> ${result.to}`);
@@ -463,6 +529,7 @@ function commandDoctor(opts, ctx, io) {
     engineHome: engine.path,
     homedir: ctx.homedir,
     pathOptions: ctx.pathOptions,
+    packageRoot: ctx.packageRoot ?? defaultPackageRoot,
   });
   for (const line of formatChecks(result.checks)) io.out(line);
   return result.ok ? 0 : 1;
@@ -509,7 +576,9 @@ async function commandSkills(opts, positionals, ctx, io) {
   const [action, target] = positionals;
   const session = sessionFor(opts, ctx);
   const kit = effectiveKit(session.ws, session.payloadRoot);
-  const catalog = loadCatalog(session.payloadRoot, kit);
+  const catalog = loadCatalog(session.payloadRoot, kit, {
+    trusted: isSealed(session.ws, session.manifest.inputs),
+  });
   const fetcher = ctx.fetcher ?? createGitFetcher();
   const confirm = opts.yes ? async () => true : io.confirm;
   if (action === "list") {
@@ -592,7 +661,10 @@ function forward(argv, ctx, io) {
   const script = join(
     engineDir,
     "versions",
-    assertCurrentIntact(engineDir),
+    assertCurrentVouched(
+      engineDir,
+      vouchedHashes(ctx.packageRoot ?? defaultPackageRoot),
+    ),
     "payload",
     "core",
     "bin",

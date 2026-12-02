@@ -1,0 +1,174 @@
+# Set up manguito-code-agency in a workspace
+
+Agent: read this page and follow the steps in order. Do not skip the questions to the user. Never run a remote script or apply anything until the user has said yes.
+
+Everything below is pinned to release `v0.1.1`. Do not swap the tag for `main` or any other ref.
+
+```sh
+MCA="npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.1"
+```
+
+## 1. Check where this session was opened
+
+The kit installs into a workspace: a plain folder that is not a git repo and holds your repos as children, for example:
+
+```
+my-workspace/
+  api/        (git repo)
+  web-app/    (git repo)
+```
+
+Check:
+
+1. Run `pwd`. This is the workspace candidate.
+2. Run `git rev-parse --is-inside-work-tree`. It must fail. If it prints `true`, you are inside a repo.
+3. List the folder. It should hold at least two child folders with a `.git`.
+
+If the session was opened inside a repo, stop. Tell the user: "Close this session and open a new one from the parent folder that holds your repos, then paste the line again." Do not install anything.
+
+If the folder holds fewer than two repos, tell the user and ask if they want to continue anyway. Only then add `--allow-few-repos` later.
+
+## 2. Check Node
+
+Run `node -v`. The kit needs Node 22 or newer.
+
+- Node is missing or older: tell the user to install Node 22+ from https://nodejs.org, then run this page again. Or use the manual path at the end.
+- `npx` ships with Node. If it is missing, reinstall Node.
+
+## 3. Show the plan and ask
+
+Work out which harness you are (`claude` for Claude Code, `antigravity` for Antigravity). Then run a dry run. It writes nothing:
+
+```sh
+$MCA init --dry-run --harness <your-harness>
+```
+
+Show the user the output in plain words:
+
+- the engine folder (default `~/Documents/Projects/.manguito-code-agency`; `--engine <dir>` or env `MCA_ENGINE_HOME` changes it; with a custom engine, set `MCA_ENGINE_HOME` in your shell, because `kit.json` alone does not select it)
+- the files that will be created or merged in the workspace (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.agents/`)
+- the links from the workspace into the engine
+- the third-party skills, each with its source repo and license
+- every connector the folder's own `.agents/kit.json` enables, with its full command line, any `notify` command, any gate, guard, harness or tools setting it weakens, any third-party skill source or commit, and any file under `.agents/overlay/`: read these out loud, because they come from the folder and not from the kit
+
+Then ask: "Apply this plan?" Wait for a clear yes. A silent or unclear answer is a no.
+
+If the plan marks items that come from the folder, ask a second question: "Use these settings from this folder?" Wait for a clear yes to that one as well. `--yes` alone is refused when the plan marks such items.
+
+## 4. Apply
+
+Only after the yes:
+
+```sh
+$MCA init --yes --harness <your-harness>
+```
+
+Options the user may ask for:
+
+| Flag                | Use                                                                                                                                                                                                                                                                              |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--copy`            | The filesystem does not follow symlinks.                                                                                                                                                                                                                                         |
+| `--no-third-party`  | Skip the third-party skills.                                                                                                                                                                                                                                                     |
+| `--engine <dir>`    | Put the shared engine somewhere else.                                                                                                                                                                                                                                            |
+| `--allow-few-repos` | The folder holds fewer than two repos and the user said ok.                                                                                                                                                                                                                      |
+| `--force`           | Move a `.agents/core` that is not the kit's to `.agents/.removed/<stamp>/core`, then link the kit's.                                                                                                                                                                             |
+| `--trust-kit-json`  | The user read the plan and trusts the commands, switched-off gates, skill sources and overlay files that came with the folder. `--yes` alone is refused when any of them is unreviewed. Once an `init` accepts them they are sealed in the lock and later runs do not ask again. |
+
+Third-party skills: the catalog skills that match the stacks found in your repos (for example React Native or web UI) are installed automatically. The dry run lists them first. They are fetched with `git` at a fixed commit, and never bundled in the kit. Use `--no-third-party` to skip them, and `mca skills list` later to see them.
+
+Existing `AGENTS.md`, `CLAUDE.md` and `.claude/settings.json` are merged, not replaced, and the originals are backed up under `.agents/.backup/`.
+
+## 5. Verify
+
+```sh
+$MCA status
+$MCA doctor
+```
+
+`status` prints the workspace, the engine, the installed version, the enabled harnesses and the links. `doctor` prints one line per check and ends with `Doctor: no failures.` Report any `FAIL` line to the user with its message. Then confirm the agents and skills now listed by your harness.
+
+Tell the user, in plain words, what was installed. Then tell them to open the next session from the workspace folder.
+
+## Update
+
+```sh
+$MCA upgrade
+```
+
+Use the new release's tag in `MCA` when a newer one exists. `upgrade` installs the new version into the shared engine once and re-syncs every workspace that points at it. A file you edited is not overwritten; the new version is written to `.agents/.upgrade/<path>.new`.
+
+Undo the last upgrade:
+
+```sh
+$MCA upgrade --rollback
+```
+
+`--rollback` prints the version it will switch to and asks first (an agent shell cannot answer: ask the user, then rerun with `--yes`; `--yes` skips the question). It only goes back to a version this release vouches for: its own files or a release it lists; otherwise it stops with `VERSION_UNVOUCHED`. The engine keeps the last 3 versions.
+
+## Uninstall
+
+```sh
+$MCA uninstall
+```
+
+This removes the kit's links, generated agents, managed blocks and merged settings keys from the workspace, and restores the values it replaced (settings that change what Claude trusts, such as `enableAllProjectMcpServers: true`, are printed for you to add back by hand). Files you edited are kept and listed. `--force` moves them to `.agents/.removed/<stamp>/` instead of deleting them. `--yes` skips the question.
+
+Kept: `.agents/kit.json`, `.agents/overlay/`, `.agents/state/` and `.agents/memory/`. `--purge` also removes the memory and state folders.
+
+To remove the shared engine as well, once no workspace needs it:
+
+```sh
+$MCA uninstall --remove-engine
+```
+
+Use `--engine <dir>` (or its alias `--engine-dir <dir>`) when the engine is not in the default place.
+
+## Troubleshooting
+
+| Problem                                        | What to do                                                                                                                                                                                                                                                     |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Refusing to install inside the git work tree" | The session is inside a repo. Stop, close it and reopen the session from the parent folder.                                                                                                                                                                    |
+| "does not look like a workspace"               | Fewer than two repos found. If that is right, add `--allow-few-repos`.                                                                                                                                                                                         |
+| Skills or agents do not show up                | The filesystem may not follow symlinks. Do a dry run with `--copy`, ask, then run `$MCA init --copy --yes`. `doctor` lists broken links.                                                                                                                       |
+| Engine folder not found or moved               | Run `init` again with `--engine <dir>`, or set `MCA_ENGINE_HOME`. The default parent folder must exist; the installer never creates it.                                                                                                                        |
+| Engine path refused                            | It must be user-owned, not world-writable, not `/`, not your home folder and not inside a git repo.                                                                                                                                                            |
+| Skill fetch failed                             | `git` is missing or the network is down. Nothing is changed. Run `$MCA skills update` later, or install with `--no-third-party`.                                                                                                                               |
+| A file was skipped                             | It exists and the kit does not own it. The report names it. Move or rename it, then run `init` again.                                                                                                                                                          |
+| `LOCK_UNTRUSTED`                               | The install record was not written by this engine's key (a copied folder, a lost `lock.key`). Run `$MCA init`; it rebuilds the record and recognises the kit's own links, copies, blocks and settings.                                                         |
+| `LOCK_INVALID`                                 | The install record lists something the kit cannot own. Nothing was touched. Delete `.agents/kit.lock.json`, then run `$MCA init`; it rebuilds the record from the kit's own links, copies, blocks and settings.                                                |
+| `LOCK_MISSING`                                 | `uninstall` found kit files but no record. Run `$MCA init` first, then uninstall.                                                                                                                                                                              |
+| `WORKSPACE_UNTRUSTED`                          | The folder is not registered with the engine. Run `$MCA init` there, or set `MCA_ENGINE_HOME` to its engine.                                                                                                                                                   |
+| `LOCK_KEY_INVALID`                             | `lock.key` in the engine is not a private 32-byte file you own. Delete it, run `$MCA init`, and re-run `init` in each workspace to re-sign its record.                                                                                                         |
+| `VERSION_CONFLICT`                             | An engine version differs from its `MANIFEST.json`. Remove that version folder (or the engine) and run `$MCA init` again.                                                                                                                                      |
+| `VERSION_UNVOUCHED`                            | The engine holds a version this release does not vouch for (not its own files, not a release it lists). Nothing switches to it, and `init` or `upgrade` rotate the engine's lock key and move it to `quarantine/`. Run `$MCA init` from the release you trust. |
+| `KIT_DIR_IN_GIT`                               | `.agents` or `.claude` holds a git repository of its own, or a repository sets `core.worktree` into them. Move that repository out of the kit folders, then run `$MCA init` again.                                                                             |
+| `LINK_IN_PATH`                                 | A path the kit reads or writes goes through a symbolic link. Replace the link with a real folder or file (copy what it points to), then run `$MCA init` again.                                                                                                 |
+| `LINK_IN_TREE`                                 | A folder the kit would copy contains a symbolic link. Replace the link with a real file or remove it, then run again.                                                                                                                                          |
+| `NOT_A_FILE`                                   | A kit-owned file is a folder or another special file. Replace it with a real file, then run `$MCA init` again.                                                                                                                                                 |
+| `KIT_DIR_SCAN_LIMIT`                           | One of the kit's own folders (`.agents/core`, `.agents/skills`, `.claude/agents` and the like) holds too many entries to check. Move the extra files out of it and run again.                                                                                  |
+| `INPUTS_CHANGED`                               | `kit.json` or an overlay file changed after the plan was shown. Nothing was written. Run `$MCA init` again to review the new contents.                                                                                                                         |
+| `KIT_INVALID`                                  | `.agents/kit.json` is not valid JSON, or it uses the key `__proto__`, `constructor` or `prototype`. Fix the file, then run `$MCA init` again.                                                                                                                  |
+| `DANGLING_LINK`                                | A link the kit follows is broken. Remove it, then run `$MCA init` again.                                                                                                                                                                                       |
+| `OUTSIDE_ROOTS`                                | A link leaves the workspace. Replace it with a copy of what it points to, then run `$MCA init` again.                                                                                                                                                          |
+| `QUARANTINE_FAILED`                            | `init` or `upgrade` could not move an unvouched version out of the engine's `versions/` folder. Remove that version folder by hand, then run again.                                                                                                            |
+| `KIT_SCAN_PARTIAL`                             | A `doctor` warning: the search for repositories that point into the kit folders stopped early. Hooks still check at run time that the kit's files match your last `init`.                                                                                      |
+| Hooks run guard-only after I edited `kit.json` | Hooks only honour `kit.json` and overlay files as they were at the last `init`. Run `$MCA init` to review the change; `doctor` names the file.                                                                                                                 |
+| `ENGINE_UNTRUSTED`                             | `kit.json` names an engine that is not the default one (including a custom engine). Pass `--engine <dir>` or set `MCA_ENGINE_HOME`; if only the letter case differs, fix the casing in `kit.json`.                                                             |
+| `CORE_FOREIGN`                                 | `.agents/core` is not the kit's core (a folder or link that came with the folder). Look at it, then run `$MCA init --force` to move it to `.agents/.removed/<stamp>/core` and link the kit's.                                                                  |
+| `KIT_JSON_UNTRUSTED`                           | `--yes` was used on a folder whose `kit.json` or overlay files bring a command, a switched-off gate or a different source that was never reviewed. Read the plan; rerun with `--yes --trust-kit-json` only if you trust it.                                    |
+| Moved or renamed workspace                     | Run `$MCA init --engine <engine>` in the new place. Dangling links, copies and the old registry entry are recognised and replaced; then `$MCA doctor`.                                                                                                         |
+| Connector on or off                            | `$MCA connectors list`, then `$MCA connectors on <name>` or `off <name>`. It takes effect in the next session. The browser one is off by default.                                                                                                              |
+
+## Manual path (no Node)
+
+Use this only when Node 22+ cannot be installed. You get the roles, rules and skills as files; you do not get the generated agent files, merged settings or hooks.
+
+1. Download the release archive `https://github.com/ManguitoDeveloper/manguito-code-agency/archive/refs/tags/v0.1.1.tar.gz` and unpack it in a folder outside any git repo, for example next to your workspace. This is the engine.
+2. In the workspace, create `.agents/` and `.agents/skills/`.
+3. Link (or copy) `<engine>/payload/core` to `.agents/core`, and each folder in `<engine>/payload/skills/` to `.agents/skills/<name>`.
+4. For Claude Code, link each skill again into `.claude/skills/<name>`.
+5. Create `AGENTS.md` that tells the agent to read `.agents/core/AGENTS.base.md` and the files in `.agents/core/rules/`. Create `CLAUDE.md` containing `@AGENTS.md`.
+6. Copy the role files you want from `.agents/core/roles/` into `.claude/agents/` and set `model` yourself, because the `tier` and `effort` keys need the compiler.
+7. Create `.agents/state/` with the folders `plans`, `human-plan`, `reports`, `docs`, `references`, `scripts`.
+
+Run `mca init` later, once Node is available, to replace the manual setup with the managed one.

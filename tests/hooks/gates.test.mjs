@@ -293,10 +293,13 @@ test("memory: an unsigned lock is treated as absent", () => {
     join(w.workspace, ".agents/kit.lock.json"),
     JSON.stringify({ schema: 1, engineVersion: "0.1.0" }),
   );
-  assert.equal(
-    w.run("claude", "session-start", w.fixture("claude", "session-start")),
-    "",
+  const out = w.run(
+    "claude",
+    "session-start",
+    w.fixture("claude", "session-start"),
   );
+  assert.doesNotMatch(out, /mca upgrade/);
+  assert.match(out, /Hooks run guard-only here: .*not written by the kit/);
 });
 
 test("memory: a corrected turn nudges once, a normal turn and a continuation do not", () => {

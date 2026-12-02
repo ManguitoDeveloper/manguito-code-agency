@@ -80,6 +80,7 @@ test("hand edits inside the engine are reported as drift", async () => {
   );
   chmodSync(file, 0o644);
   writeFileSync(file, "tampered");
+  chmodSync(file, 0o444);
   const result = await doctor();
   assert.equal(result.code, 1);
   assert.equal(result.check("engine-drift").status, "FAIL");

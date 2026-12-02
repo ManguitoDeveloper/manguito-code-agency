@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { configDocuments, isEmptyDocument, mergeDocument } from "./config.mjs";
-import { currentVersion } from "./engine.mjs";
+import { currentVersion, unvouchedVersions } from "./engine.mjs";
 import {
   CORE_REL,
   assertCoreOwned,
@@ -15,14 +15,16 @@ import {
   effectiveKit,
   loadDefaults,
   readInitLock,
+  readKitConfig,
 } from "./manifest.mjs";
+import { loadCatalog } from "./skills.mjs";
+import { formatSurface, reviewFolder } from "./surface.mjs";
 import { locateBlock } from "./md-block.mjs";
 import { parseJsonObject } from "./json-merge.mjs";
-import {
-  isShippedConnector,
-  readConnectors,
-} from "../../payload/core/lib/compiler/settings/connectors.mjs";
 import { planSync } from "../../payload/core/lib/compiler/sync.mjs";
+
+export const ROTATION_PLAN_LINE =
+  "Applying this replaces the engine's lock key and clears its workspace list; each workspace needs mca init once.";
 
 function describeFile(entry) {
   if (entry.skip) {
@@ -79,47 +81,6 @@ function describeKit(workspace) {
     action: exists ? "keep" : "create",
     path: KIT_REL,
     detail: exists ? "user-owned, never overwritten" : "seed from defaults",
-  };
-}
-
-function quoteWord(word) {
-  return /^[\w@%+=:,./-]+$/.test(word) ? word : JSON.stringify(word);
-}
-
-function describeConnector(item) {
-  return {
-    name: item.name,
-    line: [item.command, ...item.args].map(quoteWord).join(" "),
-    shipped: isShippedConnector(item),
-  };
-}
-
-function gatesTurnedOff(kit, defaults) {
-  return Object.entries(kit.gates ?? {})
-    .filter(
-      ([name, gate]) =>
-        gate?.enabled === false && defaults.gates?.[name]?.enabled === true,
-    )
-    .map(([name]) => name);
-}
-
-export function describeKitSurface(kit, defaults) {
-  const connectors = readConnectors(kit)
-    .filter((item) => item.enabled)
-    .map(describeConnector);
-  const notify = kit.gates?.notify;
-  const notifyCommand =
-    typeof notify?.command === "string" ? notify.command : "";
-  return {
-    connectors,
-    notifyCommand,
-    gatesOff: gatesTurnedOff(kit, defaults),
-    skillSources: (kit.skills?.thirdParty?.entries ?? []).map(
-      (entry) => `${entry.name}  ${entry.repo}`,
-    ),
-    custom:
-      connectors.some((item) => !item.shipped) ||
-      (notify?.enabled === true && notifyCommand !== ""),
   };
 }
 
@@ -187,13 +148,20 @@ export function buildPlan({
     engine: {
       ...engine,
       action: describeEngine({ path: engine.path, versionId }),
+      unvouched: unvouchedVersions(engine.path, packageRoot),
     },
     versionId,
     harnesses: detection.harnesses,
     unsupported: detection.unsupported,
     items: [describeKit(workspace), ...links, ...generated, ...json],
     kitExisted: existsSync(join(workspace, KIT_REL)),
-    surface: describeKitSurface(kit, loadDefaults(payloadRoot)),
+    surface: reviewFolder({
+      workspace,
+      own: readKitConfig(workspace),
+      defaults: loadDefaults(payloadRoot),
+      catalog: loadCatalog(payloadRoot, {}),
+      sealed: manifest.inputs,
+    }),
     thirdParty,
   };
 }
@@ -227,23 +195,6 @@ export function summarizeItems(items) {
   return lines;
 }
 
-function formatSurface(surface) {
-  const lines = surface.connectors.map(
-    (item) =>
-      `Connector ${item.name} runs: ${item.line}${item.shipped ? "" : "  (not in the shipped catalog; the harness will ask before enabling it)"}`,
-  );
-  if (surface.notifyCommand !== "") {
-    lines.push(`Notify command: ${surface.notifyCommand}`);
-  }
-  if (surface.gatesOff.length > 0) {
-    lines.push(`Gates turned off: ${surface.gatesOff.join(", ")}`);
-  }
-  for (const source of surface.skillSources) {
-    lines.push(`Third-party skill source in kit.json: ${source}`);
-  }
-  return lines;
-}
-
 export function formatPlan(plan) {
   const repoText =
     plan.repos.length === 0
@@ -264,9 +215,14 @@ export function formatPlan(plan) {
   }
   lines.push(
     `Engine: ${plan.engine.path} [${plan.engine.source}] ${plan.engine.action}`,
-    "Plan:",
-    ...summarizeItems(plan.items),
   );
+  if (plan.engine.unvouched.length > 0) {
+    lines.push(
+      `Versions in the engine not vouched by this release: ${plan.engine.unvouched.join(", ")} (moved out of versions/ into quarantine/)`,
+      ROTATION_PLAN_LINE,
+    );
+  }
+  lines.push("Plan:", ...summarizeItems(plan.items));
   lines.push(...formatSurface(plan.surface));
   if (plan.thirdParty.length > 0) {
     lines.push("Third-party skills to install:");

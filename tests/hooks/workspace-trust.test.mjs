@@ -1,6 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  cpSync,
   existsSync,
   readFileSync,
   mkdirSync,
@@ -18,10 +19,13 @@ import {
   engineOfCore,
   isRegisteredWorkspace,
 } from "../../payload/core/lib/workspace-trust.mjs";
+import { treeHash } from "../../payload/core/lib/digest.mjs";
 import {
+  EMPTY_LOCK,
   makeHookWorld,
   markerCommand,
   parseOut,
+  realCore,
 } from "../helpers/hooks-fixture.mjs";
 import { makeWorld } from "../helpers/mca-fixture.mjs";
 
@@ -129,6 +133,7 @@ test("the registered workspace still runs its own notify command", async () => {
   const kit = JSON.parse(readFileSync(kitPath, "utf8"));
   kit.gates = { notify: planted(w, marker).gates.notify };
   writeFileSync(kitPath, JSON.stringify(kit));
+  w.reseal();
   w.writeTranscript();
   w.run("claude", "stop", w.fixture("claude", "stop", { cwd: w.workspace }), {
     CLAUDE_PROJECT_DIR: "",
@@ -136,6 +141,18 @@ test("the registered workspace still runs its own notify command", async () => {
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(existsSync(marker), true);
 });
+
+const KIT_GIT_FOLDERS = [
+  ".agents/.git",
+  ".claude/.git",
+  ".agents/overlay/.git",
+  ".agents/overlay/rules/.git",
+  ".agents/overlay/roles/.git",
+  ".agents/agents/.git",
+  ".agents/agents/explorer/.git",
+  ".claude/agents/.git",
+  ".claude/commands/.git",
+];
 
 const lapses = [
   [
@@ -151,6 +168,20 @@ const lapses = [
       symlinkSync(join(w.home, "foreign-core"), link);
     },
   ],
+  [
+    "MCA-88: its kit.json is a link",
+    (w) => {
+      const kit = join(w.workspace, ".agents", "kit.json");
+      const real = join(w.home, "real-kit.json");
+      writeFileSync(real, readFileSync(kit));
+      rmSync(kit);
+      symlinkSync(real, kit);
+    },
+  ],
+  ...KIT_GIT_FOLDERS.map((rel) => [
+    `${rel} makes a kit folder its own git repo`,
+    (w) => mkdirSync(join(w.workspace, rel), { recursive: true }),
+  ]),
   [
     "it is not in the registry",
     (w) => rmSync(join(w.engine, "workspaces.json")),
@@ -179,7 +210,11 @@ test("a registered copy-mode workspace is still trusted", () => {
   const w = world({ kit: { gates: { guard: { enabled: false } } } });
   const link = join(w.workspace, ".agents", "core");
   rmSync(link);
-  mkdirSync(link);
+  cpSync(realCore, link, { recursive: true });
+  w.reseal({
+    ...EMPTY_LOCK,
+    entries: [{ path: ".agents/core", mode: "copied", sha256: treeHash(link) }],
+  });
   assert.equal(verdict(w, w.workspace), undefined);
 });
 
@@ -284,11 +319,18 @@ for (const where of ["ws", "ws/.agents"]) {
 test("MCA-47: a registered copy-mode workspace with its engine in the environment is still trusted", async () => {
   const w = makeWorld();
   try {
-    await w.mca(["init", "--yes", "--no-third-party", "--copy"]);
-    const kitPath = join(w.ws, ".agents", "kit.json");
-    const kit = JSON.parse(readFileSync(kitPath, "utf8"));
-    kit.gates = { guard: { enabled: false } };
-    writeFileSync(kitPath, JSON.stringify(kit));
+    w.box.write(
+      "ws/.agents/kit.json",
+      JSON.stringify({ schema: 1, gates: { guard: { enabled: false } } }),
+    );
+    const init = await w.mca([
+      "init",
+      "--yes",
+      "--no-third-party",
+      "--copy",
+      "--trust-kit-json",
+    ]);
+    assert.equal(init.code, 0, init.err);
     const env = { MCA_ENGINE_HOME: w.engine };
     assert.equal(copyModeVerdict(w, w.ws, push, env), "allow");
     assert.equal(copyModeVerdict(w, w.ws, push), "deny");

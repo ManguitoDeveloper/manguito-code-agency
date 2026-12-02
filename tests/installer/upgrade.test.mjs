@@ -2,7 +2,11 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { currentVersion, listVersions } from "../../src/installer/engine.mjs";
-import { clonePackage, makeWorld } from "../helpers/mca-fixture.mjs";
+import {
+  clonePackage,
+  makeWorld,
+  repoRelease,
+} from "../helpers/mca-fixture.mjs";
 
 let world;
 
@@ -16,6 +20,13 @@ const quiet = ["init", "--yes", "--no-third-party"];
 const plannerPath = ".claude/agents/planner.md";
 const explorerPath = ".claude/agents/explorer.md";
 
+const markerRelease = () =>
+  clonePackage(world.box, {
+    lists: [repoRelease],
+    version: "9.9.9",
+    roleNote: "Upgrade marker line.",
+  });
+
 test("upgrade installs the new version and re-syncs; locally edited files get a .new", async () => {
   await world.mca(quiet);
   const pristine = world.read(explorerPath);
@@ -24,10 +35,7 @@ test("upgrade installs the new version and re-syncs; locally edited files get a 
     `${world.read(plannerPath)}\nmy tweak\n`,
   );
   const edited = world.read(plannerPath);
-  const pkg = clonePackage(world.box, {
-    version: "9.9.9",
-    roleNote: "Upgrade marker line.",
-  });
+  const pkg = markerRelease();
   const result = await world.mca(["upgrade"], { packageRoot: pkg });
   assert.equal(result.code, 0, result.err);
   assert.equal(currentVersion(world.engine), "9.9.9");
@@ -49,10 +57,7 @@ test("a locally edited file whose role changed upstream is kept and the new text
     `${world.read(explorerPath)}\nmy tweak\n`,
   );
   const edited = world.read(explorerPath);
-  const pkg = clonePackage(world.box, {
-    version: "9.9.9",
-    roleNote: "Upgrade marker line.",
-  });
+  const pkg = markerRelease();
   const result = await world.mca(["upgrade"], { packageRoot: pkg });
   assert.equal(result.code, 0, result.err);
   assert.equal(world.read(explorerPath), edited);
@@ -81,10 +86,7 @@ test("two workspaces sharing one engine are upgraded together; stale registry en
   await world.mca(quiet, { cwd: other });
   await world.mca(quiet, { cwd: third });
   rmSync(`${third}/.agents/kit.json`);
-  const pkg = clonePackage(world.box, {
-    version: "9.9.9",
-    roleNote: "Upgrade marker line.",
-  });
+  const pkg = markerRelease();
   const result = await world.mca(["upgrade"], { packageRoot: pkg });
   assert.equal(result.code, 0, result.err);
   assert.match(result.out, new RegExp(`Workspace ${other}: synced`));
@@ -105,10 +107,7 @@ test("two workspaces sharing one engine are upgraded together; stale registry en
 test("upgrade --rollback flips current back and re-syncs every workspace", async () => {
   await world.mca(quiet);
   const original = world.lock().engineVersion;
-  const pkg = clonePackage(world.box, {
-    version: "9.9.9",
-    roleNote: "Upgrade marker line.",
-  });
+  const pkg = markerRelease();
   await world.mca(["upgrade"], { packageRoot: pkg });
   const result = await world.mca(["upgrade", "--rollback"]);
   assert.equal(result.code, 0, result.err);
@@ -126,10 +125,7 @@ test("upgrade --rollback flips current back and re-syncs every workspace", async
 
 test("copy-mode links are refreshed on upgrade", async () => {
   await world.mca([...quiet, "--copy"]);
-  const pkg = clonePackage(world.box, {
-    version: "9.9.9",
-    roleNote: "Upgrade marker line.",
-  });
+  const pkg = markerRelease();
   const note = `${pkg}/payload/core/rules/extra-note.md`;
   writeFileSync(note, "# Extra\n");
   const result = await world.mca(["upgrade"], { packageRoot: pkg });
@@ -149,7 +145,10 @@ test("copy mode: a retired skill copy is removed when clean and kept with a conf
     `ws/${edited}/SKILL.md`,
     `${world.read(`${edited}/SKILL.md`)}\nmy tweak\n`,
   );
-  const pkg = clonePackage(world.box, { version: "9.9.9" });
+  const pkg = clonePackage(world.box, {
+    lists: [repoRelease],
+    version: "9.9.9",
+  });
   rmSync(`${pkg}/payload/skills/agency-plan`, { recursive: true });
   rmSync(`${pkg}/payload/skills/agency-ship`, { recursive: true });
   const result = await world.mca(["upgrade"], { packageRoot: pkg });

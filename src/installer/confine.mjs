@@ -16,12 +16,27 @@ import {
   resolve,
   sep,
 } from "node:path";
+import {
+  assertPlain,
+  isKitOwnedPath,
+  resolveInWorkspace,
+  SafePathError,
+} from "../../payload/core/lib/safe-path.mjs";
 
 export class InstallerError extends Error {
   constructor(code, message) {
     super(message);
     this.name = "InstallerError";
     this.code = code;
+  }
+}
+
+export function requirePlain(root, rel, options) {
+  try {
+    assertPlain(root, rel, options);
+  } catch (error) {
+    if (!(error instanceof SafePathError)) throw error;
+    throw new InstallerError(error.code, error.message);
   }
 }
 
@@ -118,11 +133,16 @@ export function createConfinement({ workspace, engine, childRepos }) {
       "The workspace and the engine directory must not contain each other",
     );
   }
-  const repoRoots = childRepos.map((repo) =>
-    realpathDeep(resolve(workspaceRoot, repo)),
-  );
+  const repoRoots = [
+    ...new Set(
+      childRepos.flatMap((repo) => [
+        resolve(workspaceRoot, repo),
+        realpathDeep(resolve(workspaceRoot, repo)),
+      ]),
+    ),
+  ];
 
-  function resolveTarget(target, { leaf = "follow", engine = true } = {}) {
+  function resolveTarget(target, { leaf = "follow" } = {}) {
     if (typeof target !== "string" || target === "" || target.includes("\0")) {
       throw new InstallerError(
         "INVALID_PATH",
@@ -138,23 +158,23 @@ export function createConfinement({ workspace, engine, childRepos }) {
     const absolute = isAbsolute(target)
       ? target
       : resolve(workspaceRoot, target);
-    const real =
-      leaf === "self"
-        ? join(realpathDeep(dirname(absolute)), basename(absolute))
-        : realpathDeep(absolute);
-    if (isInside(real, engineRoot)) {
-      if (engine) return real;
+    if (isInside(absolute, engineRoot)) {
       throw new InstallerError(
         "ENGINE_PATH",
         `Path resolves into the shared engine: ${target}`,
       );
     }
-    if (!isInside(real, workspaceRoot)) {
+    if (!isInside(absolute, workspaceRoot)) {
       throw new InstallerError(
         "OUTSIDE_ROOTS",
         `Path resolves outside the workspace and the engine: ${target}`,
       );
     }
+    const rel = relative(workspaceRoot, absolute).split(sep).join("/");
+    if (leaf === "follow" && isKitOwnedPath(rel)) {
+      requirePlain(workspaceRoot, rel);
+    }
+    const real = walk(workspaceRoot, rel, leaf);
     if (repoRoots.some((repo) => isInside(real, repo))) {
       throw new InstallerError(
         "CHILD_REPO",
@@ -162,6 +182,24 @@ export function createConfinement({ workspace, engine, childRepos }) {
       );
     }
     return real;
+  }
+
+  function walk(root, rel, leaf) {
+    try {
+      return resolveInWorkspace(root, rel, { leaf });
+    } catch (error) {
+      if (!(error instanceof SafePathError)) throw error;
+      if (
+        error.code === "OUTSIDE_ROOTS" &&
+        isInside(error.target, engineRoot)
+      ) {
+        throw new InstallerError(
+          "ENGINE_PATH",
+          `Path resolves into the shared engine: ${rel}`,
+        );
+      }
+      throw new InstallerError(error.code, error.message);
+    }
   }
 
   function operations(check) {
@@ -193,14 +231,13 @@ export function createConfinement({ workspace, engine, childRepos }) {
   }
 
   const check = (target, options) => resolveTarget(target, options);
-  const workspaceCheck = (target, options) =>
-    resolveTarget(target, { ...options, engine: false });
+  const workspaceOperations = operations(check);
 
   return {
     workspaceRoot,
     engineRoot,
     repoRoots,
-    ...operations(check),
-    workspaceOnly: operations(workspaceCheck),
+    ...workspaceOperations,
+    workspaceOnly: workspaceOperations,
   };
 }

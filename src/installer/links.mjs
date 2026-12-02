@@ -6,7 +6,15 @@ import { byName, listTree, treeHash } from "../../payload/core/lib/digest.mjs";
 export { listTree, treeHash };
 
 export function copyTree(confinement, sourceAbs, destRel) {
-  for (const file of listTree(sourceAbs)) {
+  const files = listTree(sourceAbs);
+  const link = files.find((file) => file.link !== undefined);
+  if (link !== undefined) {
+    throw new InstallerError(
+      "LINK_IN_TREE",
+      `Refusing to copy ${sourceAbs}: ${link.rel} is a symbolic link`,
+    );
+  }
+  for (const file of files) {
     confinement.writeFile(
       posix.join(destRel, file.rel),
       readFileSync(file.abs),
@@ -71,12 +79,11 @@ export function classifyLink({ abs, expected, engineRoot, entry, source }) {
     return { state: ours ? "stale" : "foreign", target };
   }
   if (entry?.mode === "copied") {
-    return {
-      state: copyIsClean(abs, entry, source) ? "copy-clean" : "copy-edited",
-    };
+    if (!copyIsClean(abs, entry, source)) return { state: "copy-edited" };
+    return { state: entry.sha256 === null ? "copy-unverified" : "copy-clean" };
   }
   if (stat.isDirectory() && matchesPayload(abs, source)) {
-    return { state: "copy-clean" };
+    return { state: "copy-unverified" };
   }
   return { state: "foreign" };
 }
@@ -145,7 +152,10 @@ export function inspectSpecs(specs, { workspace, engineRoot, manifest }) {
       expected,
       ...found,
       target: spec.target,
-      copy: spec.copy || found.state === "copy-clean",
+      copy:
+        spec.copy ||
+        found.state === "copy-clean" ||
+        found.state === "copy-unverified",
     };
   });
 }

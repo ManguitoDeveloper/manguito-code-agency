@@ -4,23 +4,44 @@ import { assertEnginePermissions } from "./confine.mjs";
 import { detectHarnesses, findGitRoot } from "./detect.mjs";
 import {
   currentVersion,
+  describeDrift,
+  isVouched,
   listWorkspaces,
   requireEngine,
   verifyVersion,
   versionFolders,
+  vouchedHashes,
 } from "./engine.mjs";
 import { CORE_REL, copyIsClean, matchesPayload } from "./links.mjs";
 import { readLockKey } from "../../payload/core/lib/lock-verify.mjs";
 import { LOCK_REL, effectiveKit, emptyLock, readLock } from "./manifest.mjs";
 import { trustedEngineDirs } from "../../payload/core/lib/workspace-trust.mjs";
-import { isTrustedWorkspace } from "../../payload/core/lib/workspace-root.mjs";
+import { kitSafetyProblems } from "./kit-safety.mjs";
+import { trustVerdict } from "../../payload/core/lib/workspace-root.mjs";
+import { unsealedInputs } from "./surface.mjs";
 import { readConnectors } from "../../payload/core/lib/compiler/settings/connectors.mjs";
 import {
   hasFailure,
   runWorkspaceChecks,
 } from "../../payload/core/lib/doctor/index.mjs";
 
-function checkEngine(add, { engineHome, homedir }) {
+function checkVouched(add, { dir, id, packageRoot }) {
+  if (isVouched(dir, id, vouchedHashes(packageRoot))) {
+    add(
+      "engine-vouched",
+      "ok",
+      `${id} is this release's own or a listed release`,
+    );
+    return;
+  }
+  add(
+    "engine-vouched",
+    "fail",
+    `${id} is not vouched by this release and hooks would run it; run mca init from the release you trust; if you upgraded with a newer release, run mca doctor from that release`,
+  );
+}
+
+function checkEngine(add, { engineHome, homedir, packageRoot }) {
   let dir;
   try {
     dir = requireEngine({ engineHome, homedir });
@@ -45,20 +66,23 @@ function checkEngine(add, { engineHome, homedir }) {
   } catch (error) {
     add("engine-permissions", "fail", `${error.message} [${error.code}]`);
   }
-  const drift = verifyVersion(dir, id);
+  let drift;
+  try {
+    drift = verifyVersion(dir, id);
+  } catch (error) {
+    add("engine-drift", "fail", `cannot read version ${id}: ${error.message}`);
+    checkVouched(add, { dir, id, packageRoot });
+    return { dir, id, unreadable: true };
+  }
   if (drift.clean) add("engine-drift", "ok", "files match MANIFEST.json");
   else {
-    const parts = [
-      ...drift.modified.map((p) => `modified ${p}`),
-      ...drift.missing.map((p) => `missing ${p}`),
-      ...drift.extra.map((p) => `extra ${p}`),
-    ];
     add(
       "engine-drift",
       "fail",
-      `hand edits inside the engine: ${parts.join(", ")}`,
+      `hand edits inside the engine: ${describeDrift(drift).join(", ")}`,
     );
   }
+  checkVouched(add, { dir, id, packageRoot });
   return { dir, id };
 }
 
@@ -79,6 +103,30 @@ function checkLock(add, ws, dir) {
     if (!known.includes(error.code)) throw error;
     add("lock-signature", "fail", `${error.message} [${error.code}]`);
     return emptyLock();
+  }
+}
+
+function checkInputs(add, ws, lock) {
+  try {
+    const { inputs, unsealed } = unsealedInputs(ws, lock.inputs ?? {});
+    const total = Object.keys(inputs).length;
+    if (unsealed.length === 0) {
+      add(
+        "inputs-sealed",
+        "ok",
+        `${total} folder input(s) reviewed at the last init`,
+      );
+      return;
+    }
+    const reviewed = existsSync(join(ws, LOCK_REL));
+    add(
+      "inputs-sealed",
+      reviewed ? "fail" : "warn",
+      `changed or never reviewed since the last init: ${unsealed.join(", ")}; hooks run guard-only until you run mca init to review them`,
+    );
+  } catch (error) {
+    if (!error.code) throw error;
+    add("inputs-sealed", "fail", `${error.message} [${error.code}]`);
   }
 }
 
@@ -118,7 +166,8 @@ function checkCore(add, ws, engine, lock) {
 function checkHookTrust(add, ws, homedir) {
   const core = join(ws, CORE_REL);
   const engineDirs = trustedEngineDirs({ env: {}, homedir, coreDir: core });
-  if (isTrustedWorkspace(ws, { coreDir: core, engineDirs })) return;
+  const verdict = trustVerdict(ws, { coreDir: core, engineDirs });
+  if (verdict.trusted || verdict.reason !== null) return;
   add(
     "hook-trust",
     "warn",
@@ -131,13 +180,24 @@ export function runDoctor({
   engineHome,
   homedir,
   pathOptions = {},
+  packageRoot,
 }) {
   const checks = [];
   const add = (id, status, message) => checks.push({ id, status, message });
   const ws = realpathSync(workspace);
-  const engine = checkEngine(add, { engineHome, homedir });
+  for (const problem of kitSafetyProblems(ws)) {
+    add(
+      problem.id,
+      problem.warn ? "warn" : "fail",
+      `${problem.message} [${problem.code}]`,
+    );
+  }
+  if (hasFailure(checks)) return { ok: false, checks };
+  const engine = checkEngine(add, { engineHome, homedir, packageRoot });
   const lock = checkLock(add, ws, engine ? engine.dir : null);
-  const root = engine ? join(engine.dir, "current", "payload") : null;
+  const readable = engine !== null && engine.unreadable !== true;
+  const root = readable ? join(engine.dir, "current", "payload") : null;
+  checkInputs(add, ws, lock);
   if (engine) {
     const registered = listWorkspaces({ engineHome: engine.dir, homedir });
     add(

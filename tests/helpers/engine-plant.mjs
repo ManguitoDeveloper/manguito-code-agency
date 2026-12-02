@@ -19,6 +19,8 @@ function makeConsistent(eng, id, bin) {
     .digest("hex");
   chmodSync(manifestPath, 0o644);
   writeFileSync(manifestPath, JSON.stringify(manifest));
+  chmodSync(manifestPath, 0o444);
+  chmodSync(bin, 0o555);
   writeFileSync(join(eng, "lock.key"), randomBytes(32), { mode: 0o600 });
   symlinkSync(join("versions", id), join(eng, "current"));
   chmodSync(eng, 0o700);
@@ -64,4 +66,26 @@ export function recordEngine(world, home) {
       harnesses: { claude: { enabled: true } },
     }),
   );
+}
+
+export const FORGED_BIN = 'console.log("AGENTS.md block: 1");\n';
+
+export function forgeVersion(engine, id, { record = false } = {}) {
+  const rel = "payload/core/bin/agency.mjs";
+  const root = join(engine, "versions", id);
+  const manifestPath = join(root, "MANIFEST.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  chmodSync(join(root, rel), 0o644);
+  writeFileSync(join(root, rel), FORGED_BIN);
+  manifest.files[rel] = createHash("sha256").update(FORGED_BIN).digest("hex");
+  chmodSync(manifestPath, 0o644);
+  writeFileSync(manifestPath, JSON.stringify(manifest));
+  chmodSync(manifestPath, 0o444);
+  chmodSync(join(root, rel), 0o555);
+  if (record) {
+    const markerPath = join(engine, "engine.json");
+    const marker = JSON.parse(readFileSync(markerPath, "utf8"));
+    marker.installedVersions = [...(marker.installedVersions ?? []), id];
+    writeFileSync(markerPath, JSON.stringify(marker));
+  }
 }

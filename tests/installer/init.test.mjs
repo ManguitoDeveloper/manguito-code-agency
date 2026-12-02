@@ -42,7 +42,7 @@ test("init lays out the workspace and registers it", async () => {
   assert.equal(world.exists(".agents/agents/planner/agent.md"), true);
   assert.equal(world.exists(".agents/state/plans/reference"), true);
   assert.equal(world.exists(".agents/memory"), true);
-  assert.equal(world.exists(".mcp.json"), true);
+  assert.equal(world.exists(".mcp.json"), false);
   assert.equal(world.exists(".agents/hooks.json"), true);
   assert.deepEqual(
     listWorkspaces({ engineHome: world.engine, homedir: world.home }),

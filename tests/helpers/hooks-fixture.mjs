@@ -16,6 +16,7 @@ import { spawnSync } from "node:child_process";
 import { adapters } from "../../payload/core/lib/hooks/adapters/index.mjs";
 import { ensureLockKey, sealLock } from "../../src/installer/lock-seal.mjs";
 import { runHook } from "../../payload/core/lib/hooks/run.mjs";
+import { folderInputs } from "../../payload/core/lib/workspace-integrity.mjs";
 import { agencyBin, makeWorkspace, realCore } from "./compiler-fixture.mjs";
 
 export { agencyBin, realCore };
@@ -28,9 +29,19 @@ const fixturesDir = join(
 );
 const LINE_COMMENT = ` ${"/".repeat(2)} narration`;
 
-export function writeSealedLock(world, body) {
+export const EMPTY_LOCK = {
+  schema: 1,
+  engineVersion: null,
+  entries: [],
+  thirdParty: [],
+};
+
+export function writeSealedLock(world, body = EMPTY_LOCK) {
   const key = ensureLockKey(world.engine);
-  const sealed = sealLock(body, { key, workspace: world.workspace });
+  const sealed = sealLock(
+    { inputs: folderInputs(world.workspace), ...body },
+    { key, workspace: world.workspace },
+  );
   writeFileSync(
     join(world.workspace, ".agents", "kit.lock.json"),
     JSON.stringify(sealed),
@@ -75,7 +86,7 @@ export function makeHookWorld({ kit = {}, files = {} } = {}) {
     MCA_ENGINE_HOME: engine,
     AGENCY_HOOKS_DIR: hooksDir,
   };
-  return {
+  const made = {
     workspace,
     home,
     engine,
@@ -130,11 +141,16 @@ export function makeHookWorld({ kit = {}, files = {} } = {}) {
       const then = new Date(Date.now() - ageMinutes * 60_000);
       utimesSync(this.transcript, then, then);
     },
+    reseal(body) {
+      writeSealedLock(made, body);
+    },
     cleanup() {
       rmSync(workspace, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
     },
   };
+  writeSealedLock(made);
+  return made;
 }
 
 export function parseOut(stdout) {

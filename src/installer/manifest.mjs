@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { InstallerError } from "./confine.mjs";
-import { assertValidLock } from "./lock-guard.mjs";
+import { InstallerError, requirePlain } from "./confine.mjs";
+import { INPUT_KIT, assertValidLock } from "./lock-guard.mjs";
 import {
   LOCK_UNTRUSTED_MESSAGE,
   isSealedBy,
@@ -9,11 +9,14 @@ import {
 } from "../../payload/core/lib/lock-verify.mjs";
 import { byName, sha256 } from "../../payload/core/lib/digest.mjs";
 import { blockFiles } from "../../payload/core/lib/compiler/managed-block.mjs";
-import { mergeKit } from "../../payload/core/lib/compiler/kit.mjs";
+import {
+  findForbiddenKey,
+  mergeKit,
+} from "../../payload/core/lib/compiler/kit.mjs";
 
 export const LOCK_SCHEMA = 1;
 export const LOCK_REL = ".agents/kit.lock.json";
-export const KIT_REL = ".agents/kit.json";
+export const KIT_REL = INPUT_KIT;
 export { blockFiles as BLOCK_FILES };
 
 export { byName, sha256 };
@@ -101,12 +104,22 @@ export function createManifest(lock = emptyLock()) {
     lock.thirdParty.map((entry) => [entry.name, entry]),
   );
   const state = { engineVersion: lock.engineVersion };
+  let inputs = { ...lock.inputs };
   return {
     get engineVersion() {
       return state.engineVersion;
     },
     setEngineVersion(id) {
       state.engineVersion = id;
+    },
+    get inputs() {
+      return inputs;
+    },
+    replaceInputs(next) {
+      inputs = { ...next };
+    },
+    setInput(path, digest) {
+      inputs = { ...inputs, [path]: digest };
     },
     get: (path) => entries.get(path),
     upsert(entry) {
@@ -126,6 +139,7 @@ export function createManifest(lock = emptyLock()) {
         entries: this.list(),
         thirdParty: this.thirdPartyList(),
       };
+      if (Object.keys(inputs).length > 0) body.inputs = inputs;
       return `${JSON.stringify(seal(body), null, 2)}\n`;
     },
   };
@@ -133,6 +147,7 @@ export function createManifest(lock = emptyLock()) {
 
 export function readKitConfig(workspace) {
   const file = join(workspace, KIT_REL);
+  requirePlain(workspace, KIT_REL);
   let text;
   try {
     text = readFileSync(file, "utf8");
@@ -140,17 +155,26 @@ export function readKitConfig(workspace) {
     if (error.code === "ENOENT") return null;
     throw error;
   }
+  let parsed;
   try {
-    const parsed = JSON.parse(text);
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
-      throw new Error("not an object");
-    return parsed;
+    parsed = JSON.parse(text);
   } catch {
+    parsed = null;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new InstallerError(
       "KIT_INVALID",
       `${file} is not valid JSON; fix it and run again`,
     );
   }
+  const forbidden = findForbiddenKey(parsed);
+  if (forbidden !== null) {
+    throw new InstallerError(
+      "KIT_INVALID",
+      `${file} uses the key "${forbidden}", which is not allowed; remove it and run again`,
+    );
+  }
+  return parsed;
 }
 
 export function loadDefaults(payloadRoot) {

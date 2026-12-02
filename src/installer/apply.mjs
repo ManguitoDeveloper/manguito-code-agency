@@ -14,11 +14,12 @@ import { createBackups, moveAside } from "./backup.mjs";
 import { createConfinement, InstallerError } from "./confine.mjs";
 import { findChildRepos } from "./detect.mjs";
 import {
-  assertCurrentIntact,
+  assertCurrentVouched,
   currentVersion,
   installVersion,
   registerWorkspace,
   requireEngine,
+  vouchedHashes,
 } from "./engine.mjs";
 import {
   isEmptyObject,
@@ -55,6 +56,7 @@ import {
   workspaceEngineHome,
 } from "./manifest.mjs";
 import { extractBlock } from "./md-block.mjs";
+import { hashInput, isSealed, readFolderInputs } from "./surface.mjs";
 import { configDocuments, isEmptyDocument, mergeDocument } from "./config.mjs";
 import { readConnectors } from "../../payload/core/lib/compiler/settings/connectors.mjs";
 import { planSync } from "../../payload/core/lib/compiler/sync.mjs";
@@ -97,6 +99,7 @@ export function openSession({
   options = {},
   engineDir,
   recoverLock = false,
+  vouched,
 }) {
   const ws = realpathSync(workspace);
   const dir =
@@ -124,6 +127,7 @@ export function openSession({
     payloadRoot: join(confinement.engineRoot, "current", "payload"),
     repos,
     confinement,
+    vouched,
     locked: confinement.workspaceOnly,
     manifest,
     backups: createBackups({ confinement, manifest, now }),
@@ -148,7 +152,11 @@ export function sessionKit(session) {
 }
 
 export function writeKitConfig(session, config) {
+  const { ws, manifest } = session;
+  const keepSealed =
+    hashInput(ws, KIT_REL) === null || isSealed(ws, manifest.inputs);
   session.confinement.writeFile(KIT_REL, renderJson(config));
+  if (keepSealed) manifest.setInput(KIT_REL, hashInput(ws, KIT_REL));
 }
 
 function sameRealPath(a, b) {
@@ -170,7 +178,7 @@ export function seedWorkspace(session, { engineExplicit, harnessOverride }) {
   const seedRoot = join(payloadRoot, "workspace");
   for (const file of listTree(seedRoot)) {
     const dest = `.agents/${file.rel}`;
-    if (existsSync(join(ws, dest))) continue;
+    if (file.link !== undefined || existsSync(join(ws, dest))) continue;
     confinement.writeFile(dest, readFileSync(file.abs));
     report.change("seed", dest);
   }
@@ -241,7 +249,7 @@ function applyLink(session, item, blocked) {
     report.conflict(item.rel, `.agents/.upgrade/${item.rel}.new`);
     return;
   }
-  if (item.state === "copy-clean" && (!entry || entry.sha256 === hash)) {
+  if (item.state === "copy-clean" && entry?.sha256 === hash) {
     manifest.upsert({ path: item.rel, mode: "copied", sha256: hash });
     return;
   }
@@ -343,7 +351,7 @@ function collectEdited(session) {
 }
 
 function runSync(session) {
-  const id = assertCurrentIntact(session.engineDir);
+  const id = assertCurrentVouched(session.engineDir, session.vouched);
   const script = join(
     session.engineRoot,
     "versions",
@@ -375,25 +383,6 @@ function runSync(session) {
         return { path: rest.slice(0, at), reason: rest.slice(at + 2) };
       }),
   };
-}
-
-function generatedAgentFiles(ws) {
-  const found = [];
-  const claudeDir = join(ws, ".claude", "agents");
-  if (existsSync(claudeDir)) {
-    for (const name of readdirSync(claudeDir)) {
-      if (name.endsWith(".md")) found.push(`.claude/agents/${name}`);
-    }
-  }
-  const agentsDir = join(ws, ".agents", "agents");
-  if (existsSync(agentsDir)) {
-    for (const name of readdirSync(agentsDir)) {
-      if (existsSync(join(agentsDir, name, "agent.md"))) {
-        found.push(`.agents/agents/${name}/agent.md`);
-      }
-    }
-  }
-  return found.sort();
 }
 
 export function isGeneratedText(text) {
@@ -462,7 +451,8 @@ export function applySync(session) {
   for (const item of result.skipped) {
     report.skip(item.path, item.reason, !item.reason.includes("generated-by"));
   }
-  for (const path of generatedAgentFiles(ws)) {
+  for (const { path } of planned.filter((file) => file.kind === "agent")) {
+    if (!existsSync(join(ws, path))) continue;
     const text = readFileSync(join(ws, path), "utf8");
     if (!isGeneratedText(text)) continue;
     const entry = manifest.get(path);
@@ -681,7 +671,12 @@ export function pruneEmpty(session, rel) {
       return;
     }
     if (names.length > 0) return;
-    session.confinement.remove(dir);
+    try {
+      session.confinement.remove(dir);
+    } catch (error) {
+      if (error instanceof InstallerError) return;
+      throw error;
+    }
     dir = dirname(dir);
   }
 }
@@ -696,7 +691,14 @@ export async function applyInit({
   harnessOverride,
   engineExplicit,
   installSkills,
+  inputs,
 }) {
+  if (!isDeepStrictEqual(readFolderInputs(workspace), inputs)) {
+    throw new InstallerError(
+      "INPUTS_CHANGED",
+      "settings or files in this folder changed after the plan was shown; nothing was changed, run mca init again to review them",
+    );
+  }
   const installed = installVersion({
     engineHome: engine.path,
     packageRoot,
@@ -711,7 +713,9 @@ export async function applyInit({
     now,
     options,
     recoverLock: true,
+    vouched: vouchedHashes(packageRoot),
   });
+  session.manifest.replaceInputs(inputs);
   convergeBase(session, { engineExplicit, harnessOverride });
   if (installSkills) await installSkills(session);
   writeLock(session);

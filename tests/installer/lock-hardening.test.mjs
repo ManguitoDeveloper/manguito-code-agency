@@ -223,7 +223,7 @@ test("an overlay role the kit generated stays a valid lock entry", async () => {
     ".agents/overlay/roles/my-role.md",
     planner.replace("name: planner", "name: my-role"),
   );
-  assert.equal((await world.mca(quiet)).code, 0);
+  assert.equal((await world.mca([...quiet, "--trust-kit-json"])).code, 0);
   assert.equal(world.entry(".claude/agents/my-role.md")?.mode, "created");
   assert.equal((await world.mca(["uninstall", "--yes"])).code, 0);
 });

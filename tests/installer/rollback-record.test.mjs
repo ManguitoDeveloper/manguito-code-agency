@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { currentVersion } from "../../src/installer/engine.mjs";
-import { clonePackage, makeWorld } from "../helpers/mca-fixture.mjs";
+import {
+  clonePackage,
+  makeWorld,
+  repoRelease,
+} from "../helpers/mca-fixture.mjs";
 
 let world;
 let original;
@@ -14,7 +18,11 @@ beforeEach(async () => {
   world = makeWorld();
   await world.mca(quiet);
   original = currentVersion(world.engine);
-  const pkg = clonePackage(world.box, { version: "9.9.9", roleNote: "Note." });
+  const pkg = clonePackage(world.box, {
+    version: "9.9.9",
+    roleNote: "Note.",
+    lists: [repoRelease],
+  });
   await world.mca(["upgrade"], { packageRoot: pkg });
 });
 
@@ -45,12 +53,11 @@ test("MCA-65: --yes skips the confirmation", async () => {
   assert.equal(currentVersion(world.engine), original);
 });
 
-test("MCA-65: a version this engine never installed is refused as a rollback target", async () => {
+test("MCA-65: the install record no longer decides what rollback may run", async () => {
   const body = JSON.parse(readFileSync(marker(), "utf8"));
   body.installedVersions = ["9.9.9"];
   writeFileSync(marker(), JSON.stringify(body));
   const result = await world.mca(["upgrade", "--rollback", "--yes"]);
-  assert.equal(result.code, 1);
-  assert.match(result.err, /VERSION_UNRECORDED/);
-  assert.equal(currentVersion(world.engine), "9.9.9");
+  assert.equal(result.code, 0, result.err);
+  assert.equal(currentVersion(world.engine), original);
 });

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { join, posix } from "node:path";
 
 export function sha256(data) {
@@ -12,6 +12,10 @@ export function byName(a, b) {
 }
 
 export function listTree(root) {
+  const top = lstatSync(root);
+  if (top.isSymbolicLink()) {
+    return [{ rel: ".", abs: root, link: readlinkSync(root) }];
+  }
   const found = [];
   const visit = (relativeDir) => {
     const entries = readdirSync(join(root, relativeDir), {
@@ -22,11 +26,13 @@ export function listTree(root) {
       const abs = join(root, rel);
       let stat;
       try {
-        stat = statSync(abs);
+        stat = lstatSync(abs);
       } catch {
         continue;
       }
-      if (stat.isDirectory()) visit(rel);
+      if (stat.isSymbolicLink()) {
+        found.push({ rel, abs, link: readlinkSync(abs) });
+      } else if (stat.isDirectory()) visit(rel);
       else if (stat.isFile()) found.push({ rel, abs, mode: stat.mode });
     }
   };
@@ -34,9 +40,15 @@ export function listTree(root) {
   return found;
 }
 
+export function entryDigest(file) {
+  return file.link === undefined
+    ? sha256(readFileSync(file.abs))
+    : `->${file.link}`;
+}
+
 export function treeHash(root) {
   const lines = listTree(root).map(
-    (file) => `${file.rel}\0${sha256(readFileSync(file.abs))}\n`,
+    (file) => `${file.rel}\0${entryDigest(file)}\n`,
   );
   return sha256(lines.join(""));
 }

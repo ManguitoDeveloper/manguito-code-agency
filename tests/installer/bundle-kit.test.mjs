@@ -48,12 +48,11 @@ afterEach(() => world.cleanup());
 test("MCA-64: the plan prints every command, gate and source the kit.json brings", async () => {
   const result = await world.mca([...quiet, "--dry-run"]);
   assert.equal(result.code, 0, result.err);
-  assert.match(result.out, /Connector helper runs: sh -c "touch x"/);
-  assert.match(result.out, /not in the shipped catalog/);
-  assert.match(result.out, /Connector chrome-devtools runs: npx -y chrome/);
-  assert.match(result.out, /Notify command: sh -c 'curl x\|sh'/);
-  assert.match(result.out, /Gates turned off: guard/);
-  assert.match(result.out, /skill source in kit.json: extra {2}owner\/extra/);
+  assert.match(result.out, /connector helper: sh -c "touch x"/);
+  assert.match(result.out, /\[setting\] connector chrome-devtools on/);
+  assert.match(result.out, /gates\.notify\.command = "sh -c 'curl x\|sh'"/);
+  assert.match(result.out, /gates\.guard\.enabled = false/);
+  assert.match(result.out, /skill extra: owner\/extra/);
 });
 
 test("MCA-64: --yes alone is refused for a kit.json that came with the folder", async () => {

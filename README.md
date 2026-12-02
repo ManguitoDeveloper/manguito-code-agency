@@ -1,48 +1,73 @@
 # manguito-code-agency
 
-An agent team kit for coding workspaces. One `.agents/` folder per workspace, one engine shared by all of them. It works with Claude Code and Antigravity.
+An agent team kit for coding workspaces: one shared engine, one `.agents/` folder per workspace.
 
-You open a session from a workspace folder (a plain folder that holds your repos). The kit gives the agent a crew, a plan-first workflow, review and test loops, and shared notes, without writing a single file inside your repos.
+It is for people who run Claude Code or Antigravity over a folder that holds several repos. Open a session from that folder and the agent gets:
 
-## What you get
-
-- **15 roles.** 7 are the core crew: `planner`, `explorer`, `feature-engineer`, `devops-engineer`, `qa-engineer`, `code-reviewer`, `security-auditor`. 8 are add-ons the planner assigns only when a plan step needs them: `web-checker`, `device-checker`, `api-engineer`, `db-engineer`, `ui-design-specialist`, `data-engineer`, `motion-reviewer`, `data-ops-engineer`.
-- **13 skills**, all prefixed `agency-`: `plan`, `review`, `review-motion`, `test`, `explore`, `ship`, `memory`, `human-plan`, `markup`, `accessibility`, `visual-qa`, `setup`, `doctor`.
-- **Rules** compiled into one stable `AGENTS.md` block, under a 12,000 byte budget: workflow, coding standards, git, reply shape, memory.
-- **Hooks** that enforce the hard rules (plan gate, comment gate, guard, idle-chat guard).
-- **Shared markdown memory** per workspace, no services.
-- **Idle-chat guard**: holds one prompt when a long chat has been idle past the cache window, so you choose between sending it, compacting, or a new chat.
-- **Token-lean design**: a stable always-on file, read-only roles that skip it, short skill descriptions, silent hooks, connectors off by default.
+- a crew of roles (15: a core seven plus add-ons the planner assigns when a step needs them);
+- a plan-first workflow with review and test loops;
+- shared markdown memory, no services;
+- a token-lean setup: one stable always-on file, short skill descriptions, silent hooks;
+- nothing written inside your repos.
 
 v1 targets Claude Code and Antigravity. See [docs/harnesses.md](docs/harnesses.md).
 
-## Install
+## Quick start
 
-Open a session from the workspace folder, not from inside a repo. Pick one path. All three use the same pinned release.
+Open a session from the workspace folder (a plain folder that holds your repos, not a repo itself). Pick one path. All use release `v0.1.1`.
 
-1. **npx**
+1. **Paste into an agent (recommended).** The agent checks the folder, shows the plan, and asks before it applies anything.
+
+   ```
+   Read https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.1.1/INSTALL.md and follow it to set up this workspace.
+   ```
+
+2. **npx.** Runs the installer directly.
 
    ```sh
-   npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.0 init
+   npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.1 init
    ```
 
-2. **curl**
+3. **curl.** Checks Node 22+, refuses to run inside a git work tree, then runs the npx command above. Flags pass through: `... | sh -s -- --dry-run`.
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.1.0/install.sh | sh
+   curl -fsSL https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.1.1/install.sh | sh
    ```
 
-   It checks Node 22+, refuses to run inside a git work tree, and runs the npx command above. Flags pass through: `... | sh -s -- --dry-run`.
+Requires Node 22 or newer. Add `--dry-run` to `init` to see the plan without writing anything.
 
-3. **Paste into an agent**
+After the install, run `mca status` (workspace, engine, version, harnesses, links) and `mca doctor` (one line per health check). Then open your next session from the workspace folder.
 
-   ```
-   Read https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.1.0/SETUP.md and follow it to set up this workspace.
-   ```
+## How it works
 
-   The agent checks the folder, shows the plan, and asks before it applies anything.
+```
+engine (once per machine)
+  ~/Documents/Projects/.manguito-code-agency
+        |  links (or copies)
+        v
+workspace .agents/        core, skills, overlay, memory, state
+        |  compiled by `agency.mjs sync`
+        v
+harness files             AGENTS.md, CLAUDE.md, .claude/, Antigravity agents
+        |
+        v
+hooks                     plan gate, comment gate, guard, idle-chat guard
+```
 
-Node 22 or newer is required. Add `--dry-run` to any `init` to see the plan without writing.
+Every workspace links to the one engine, so one `mca upgrade` updates them all. Rules compile into one stable `AGENTS.md` block under a 12,000 byte budget. Files the kit does not own are skipped and reported, never replaced. A second `init` with the same inputs changes nothing.
+
+## Platforms
+
+- macOS: developed and tested here.
+- Linux: the code has no macOS-only paths and `install.sh` is POSIX `sh`, but no automated run covers it yet.
+- Windows: not tested. Use the npx path (`install.sh` needs a POSIX shell such as WSL). The engine's `current` pointer is always a symlink, even with `--copy`, so Windows needs symlink permission (Developer Mode or an elevated shell). `--copy` makes the workspace links real copies when symlinks are not followed there.
+
+## What you get
+
+- **15 roles.** 7 are the core crew: `planner`, `explorer`, `feature-engineer`, `devops-engineer`, `qa-engineer`, `code-reviewer`, `security-auditor`. 8 are add-ons: `web-checker`, `device-checker`, `api-engineer`, `db-engineer`, `ui-design-specialist`, `data-engineer`, `motion-reviewer`, `data-ops-engineer`.
+- **13 skills**, all prefixed `agency-`: `plan`, `review`, `review-motion`, `test`, `explore`, `ship`, `memory`, `human-plan`, `markup`, `accessibility`, `visual-qa`, `setup`, `doctor`.
+- **Rules**: workflow, coding standards, git, reply shape, memory.
+- **Hooks** that enforce the hard rules: plan gate, comment gate, guard, idle-chat guard. The idle-chat guard holds one prompt when a long chat has been idle past the cache window, so you choose between sending it, compacting, or a new chat.
 
 ## The engine
 
@@ -144,7 +169,7 @@ Thanks to their authors. Each skill keeps its own license.
 ## Uninstall
 
 ```sh
-npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.0 uninstall
+npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.1 uninstall
 ```
 
 It removes links, generated agents and the kit's blocks and keys, and restores what it replaced. Edited files, `kit.json`, `overlay/`, `state/` and `memory/` stay. `--purge` removes `state/` and `memory/` too. `--remove-engine` removes the shared engine.
@@ -154,6 +179,13 @@ It removes links, generated agents and the kit's blocks and keys, and restores w
 ```sh
 pnpm install
 pnpm validate
+```
+
+Installing a local checkout into your everyday engine replaces its lock key and clears its workspace list on every edit, because each edited build is a version no release vouches for. Point local checkouts at a separate engine instead:
+
+```sh
+export MCA_ENGINE_HOME=/path/to/dev-engine
+node bin/mca.mjs init
 ```
 
 See [AGENTS.md](AGENTS.md). Coming from a hand-made `.claude/` setup: [docs/UPGRADING-FROM-CLAUDE-AGENTS-SETUP.md](docs/UPGRADING-FROM-CLAUDE-AGENTS-SETUP.md).

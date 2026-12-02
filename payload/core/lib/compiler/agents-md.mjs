@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { applyConditionals } from "./conditionals.mjs";
 import { lookup } from "./kit.mjs";
 import { renderBlock } from "./managed-block.mjs";
+import { overlayNames, readPlainFile } from "../safe-path.mjs";
 
+const OVERLAY_RULES = ".agents/overlay/rules";
 const coreRuleOrder = [
   "workflow",
   "coding-standards",
@@ -36,10 +38,10 @@ export function ruleSources(coreDir, workspace, kit) {
       label: `core rule ${name}`,
       path: join(coreDir, "rules", `${name}.md`),
     }));
-  const overlayDir = join(workspace, ".agents", "overlay", "rules");
-  const overlay = listRules(overlayDir).map((name) => ({
-    label: `overlay rule ${name}`,
-    path: join(overlayDir, `${name}.md`),
+  const overlay = overlayNames(workspace, OVERLAY_RULES).map((file) => ({
+    label: `overlay rule ${file.slice(0, -3)}`,
+    path: join(workspace, ...OVERLAY_RULES.split("/"), file),
+    owned: `${OVERLAY_RULES}/${file}`,
   }));
   return [
     { label: "AGENTS.base", path: join(coreDir, "AGENTS.base.md") },
@@ -50,8 +52,14 @@ export function ruleSources(coreDir, workspace, kit) {
 
 export function compileAgentsBlock(coreDir, workspace, kit) {
   const sections = ruleSources(coreDir, workspace, kit)
-    .map(({ label, path }) =>
-      applyConditionals(readFileSync(path, "utf8"), kit, label),
+    .map(({ label, path, owned }) =>
+      applyConditionals(
+        owned === undefined
+          ? readFileSync(path, "utf8")
+          : readPlainFile(workspace, owned),
+        kit,
+        label,
+      ),
     )
     .filter((text) => text !== "");
   const block = renderBlock(sections.join("\n\n"));

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { currentEngineVersion } from "../config.mjs";
 import { readVerifiedLock } from "../../lock-verify.mjs";
+import { memoryPaths } from "../../memory/paths.mjs";
 import { rebuildIfStale } from "../../memory/store.mjs";
 import { lastHumanEntry, readEntries } from "../transcript.mjs";
 
@@ -26,11 +26,17 @@ function refreshIndex(ctx) {
   }
 }
 
+function memoryIndexPath(workspace) {
+  try {
+    return memoryPaths(workspace).index;
+  } catch {
+    return "";
+  }
+}
+
 function memoryIndex(ctx) {
   if (ctx.kit.rules?.memory?.enabled === false) return "";
-  const text = readText(
-    join(ctx.workspace, ".agents", "memory", "MEMORY.md"),
-  ).trim();
+  const text = readText(memoryIndexPath(ctx.workspace)).trim();
   if (text === "") return "";
   const body =
     text.length > MAX_MEMORY_CHARS

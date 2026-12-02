@@ -31,6 +31,7 @@ const actions = [
 beforeEach(async () => {
   world = makeWorld();
   await world.mca(quiet);
+  await world.mca(["connectors", "on", "chrome-devtools"]);
 });
 
 afterEach(() => world.cleanup());
@@ -198,7 +199,12 @@ test("MCA-45: doctor reports the signature check", async () => {
   assert.ok(bad.out.includes(UNTRUSTED_LINE));
 });
 
-for (const action of [quiet, ["connectors", "on", "chrome-devtools"]]) {
+const symlinkedLockActions = [
+  [quiet, "LINK_IN_PATH"],
+  [["connectors", "on", "chrome-devtools"], "LOCK_SYMLINK"],
+];
+
+for (const [action, code] of symlinkedLockActions) {
   test(`MCA-52: a symlinked lock is refused and its target untouched: ${action[0]}`, async () => {
     const decoy = join(world.ws, ".agents", "decoy.json");
     const lock = join(world.ws, LOCK);
@@ -207,7 +213,7 @@ for (const action of [quiet, ["connectors", "on", "chrome-devtools"]]) {
     symlinkSync(decoy, lock);
     const result = await world.mca(action);
     assert.equal(result.code, 1);
-    assert.match(result.err, /LOCK_SYMLINK/);
+    assert.match(result.err, new RegExp(code));
     assert.equal(readFileSync(decoy, "utf8"), "decoy\n");
   });
 }

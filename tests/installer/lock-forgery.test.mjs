@@ -10,6 +10,7 @@ let world;
 beforeEach(async () => {
   world = makeWorld();
   await world.mca(["init", "--yes", "--no-third-party"]);
+  await world.mca(["connectors", "on", "chrome-devtools"]);
 });
 
 afterEach(() => world.cleanup());
@@ -112,7 +113,7 @@ test("PoC: a forged settings entry cannot inject permissions through connectors 
   assert.equal(world.json(SETTINGS).permissions, undefined);
 });
 
-test("the workspace-only confinement refuses the engine and keeps the workspace", async () => {
+test("the confinement refuses the engine and keeps the workspace", async () => {
   const { openSession } = await import("../../src/installer/apply.mjs");
   const session = openSession({
     workspace: world.ws,
@@ -125,10 +126,9 @@ test("the workspace-only confinement refuses the engine and keeps the workspace"
     code: "ENGINE_PATH",
   });
   assert.equal(session.locked.check("AGENTS.md").startsWith(session.ws), true);
-  assert.equal(
-    session.confinement.check(inEngine).startsWith(session.engineRoot),
-    true,
-  );
+  assert.throws(() => session.confinement.check(inEngine), {
+    code: "ENGINE_PATH",
+  });
 });
 
 test("key paths reject prototype segments", () => {

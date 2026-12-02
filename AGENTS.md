@@ -2,15 +2,15 @@
 
 ## Layout
 
-| Path         | Purpose                                                                                                                                                                                                                           |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `install.sh` | POSIX installer; runs `npx` at the pinned tag (`MCA_INSTALL_SPEC` overrides the package spec)                                                                                                                                     |
-| `bin/`       | CLI shim (`mca.mjs`); commands live in `src/cli.mjs`                                                                                                                                                                              |
-| `src/`       | `cli.mjs` and `installer/` modules (engine, detect, confine, plan, apply, manifest, lock-guard, lock-seal, prior-policy, backup, md-block, json-merge, config, links, uninstall, upgrade, doctor, skills)                         |
-| `docs/`      | Contracts, harness notes and the upgrade guide from a hand-made setup                                                                                                                                                             |
-| `scripts/`   | Maintenance scripts (`genericity-history.mjs`; `guard-root.mjs` wraps the test run and fails if it leaves new entries in the repo root)                                                                                           |
-| `payload/`   | Engine content: `core/` (roles, rules, `bin/agency.mjs`, `lib/compiler`, `lib/hooks`, `lib/memory`, `lib/doctor`, `lib/workspace-root.mjs`, `lib/lock.mjs`, `lib/lock-verify.mjs`, `lib/workspace-trust.mjs`), `workspace/` seeds |
-| `tests/`     | `node:test` suites, `helpers/`, fixtures                                                                                                                                                                                          |
+| Path         | Purpose                                                                                                                                                                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `install.sh` | POSIX installer; runs `npx` at the pinned tag (`MCA_INSTALL_SPEC` overrides the package spec)                                                                                                                                                                                                          |
+| `bin/`       | CLI shim (`mca.mjs`); commands live in `src/cli.mjs`                                                                                                                                                                                                                                                   |
+| `src/`       | `cli.mjs` and `installer/` modules (engine, detect, confine, plan, apply, manifest, lock-guard, lock-seal, prior-policy, backup, md-block, json-merge, config, links, uninstall, upgrade, doctor, skills, surface, vouch, kit-safety)                                                                  |
+| `docs/`      | Contracts, harness notes and the upgrade guide from a hand-made setup                                                                                                                                                                                                                                  |
+| `scripts/`   | Maintenance scripts (`genericity-history.mjs`; `release-hash.mjs` hashes a tag for `releases.json`; `guard-root.mjs` wraps the test run and fails if it leaves new entries in the repo root)                                                                                                           |
+| `payload/`   | Engine content: `core/` (roles, rules, `bin/agency.mjs`, `lib/compiler`, `lib/hooks`, `lib/memory`, `lib/doctor`, `lib/workspace-root.mjs`, `lib/workspace-integrity.mjs`, `lib/lock.mjs`, `lib/lock-verify.mjs`, `lib/workspace-trust.mjs`, `lib/safe-path.mjs`, `releases.json`), `workspace/` seeds |
+| `tests/`     | `node:test` suites, `helpers/`, fixtures                                                                                                                                                                                                                                                               |
 
 ## Rules
 
@@ -21,3 +21,7 @@
 - `tests/genericity.local.txt` (gitignored, one regex per line) holds private terms checked by the genericity test; never commit it.
 - `pnpm genericity:history` must be clean before any push.
 - Commits: conventional messages, no AI attribution, no `Co-Authored-By` trailers.
+
+## Develop
+
+Run a local checkout against a separate engine (`MCA_ENGINE_HOME=<dir>`), never your everyday one. Each edited checkout installs as a `+hash` version no release vouches for, so the next install over it replaces the engine's lock key, clears its workspace list and moves that version into `quarantine/`. The rotation note says so when the running release is a local build.

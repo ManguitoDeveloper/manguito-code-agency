@@ -73,10 +73,11 @@ test("install.sh is POSIX sh with set -eu, a pinned tag and no sudo", () => {
   assert.match(text, /npx -y "\$SPEC" init "\$@"/);
 });
 
-test("install.sh, SETUP.md, README.md and the docs pin the package version tag", () => {
+test("install.sh, INSTALL.md, SETUP.md, README.md and the docs pin the package version tag", () => {
   const tag = `v${packageVersion}`;
   assert.match(readFileSync(script, "utf8"), new RegExp(`^TAG="${tag}"$`, "m"));
   for (const file of [
+    "INSTALL.md",
     "SETUP.md",
     "README.md",
     "docs/UPGRADING-FROM-CLAUDE-AGENTS-SETUP.md",

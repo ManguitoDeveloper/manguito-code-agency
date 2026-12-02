@@ -15,7 +15,7 @@ const ROLE_TEXT =
 beforeEach(async () => {
   world = makeWorld();
   world.box.write(`ws/${OVERLAY}`, ROLE_TEXT);
-  const init = await world.mca(quiet);
+  const init = await world.mca([...quiet, "--trust-kit-json"]);
   assert.equal(init.code, 0, init.err);
   assert.ok(world.entry(ROLE));
   rmSync(join(world.ws, OVERLAY));

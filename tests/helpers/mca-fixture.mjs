@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.mjs";
 import { InstallerError } from "../../src/installer/confine.mjs";
+import { snapshotPackage } from "../../src/installer/engine.mjs";
 import { makeSandbox } from "./installer-fixture.mjs";
 
 export const repoRoot = join(
@@ -109,7 +110,9 @@ export function keptSkip(rel) {
   return KEPT.some((kept) => rel === kept || rel.startsWith(`${kept}/`));
 }
 
-export function clonePackage(box, { version = "9.9.9", roleNote } = {}) {
+export const repoRelease = { version: packageVersion, dir: repoRoot };
+
+export function clonePackage(box, { version = "9.9.9", roleNote, lists } = {}) {
   const dest = box.path(`pkg-${version}`);
   for (const name of ["bin", "src", "payload", "docs"]) {
     cpSync(join(repoRoot, name), join(dest, name), { recursive: true });
@@ -124,6 +127,20 @@ export function clonePackage(box, { version = "9.9.9", roleNote } = {}) {
     writeFileSync(
       role,
       `${readFileSync(role, "utf8").trimEnd()}\n\n${roleNote}\n`,
+    );
+  }
+  if (lists !== undefined) {
+    writeFileSync(
+      join(dest, "payload", "core", "releases.json"),
+      JSON.stringify({
+        schema: 1,
+        releases: Object.fromEntries(
+          lists.map((older) => [
+            older.version,
+            snapshotPackage(older.dir).hash,
+          ]),
+        ),
+      }),
     );
   }
   return dest;

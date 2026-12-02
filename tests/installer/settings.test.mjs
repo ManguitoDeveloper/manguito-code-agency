@@ -86,7 +86,7 @@ test("disabling the Claude harness strips its hooks and settings on the next ini
   editJson(world, ".agents/kit.json", (kit) => {
     kit.harnesses.claude.enabled = false;
   });
-  await world.mca(quiet);
+  await world.mca([...quiet, "--trust-kit-json"]);
   assert.equal(world.exists(".claude/settings.json"), false);
   assert.equal(world.exists(".mcp.json"), false);
   assert.equal(world.exists(".agents/hooks.json"), true);

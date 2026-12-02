@@ -1,6 +1,14 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import {
@@ -256,4 +264,31 @@ test("session start rebuilds only when an entry is newer than the index", () => 
   const after = w.indexMtime();
   assert.equal(start(), "");
   assert.equal(w.indexMtime(), after);
+});
+
+test("MCA-94: a memory folder that is a link is refused and nothing lands behind it", () => {
+  const w = world();
+  const outside = join(w.home, "outside-memory");
+  mkdirSync(outside, { recursive: true });
+  rmSync(w.memoryDir, { recursive: true, force: true });
+  symlinkSync(outside, w.memoryDir);
+  const added = w.cli(addArgs("Use pnpm"));
+  assert.notEqual(added.status, 0);
+  assert.match(added.stderr, /\.agents\/memory is a symbolic link/);
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test("MCA-94: session start does not inject an index read through a memory link", () => {
+  const w = world();
+  const outside = join(w.home, "outside-memory");
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(join(outside, "MEMORY.md"), "PLANTED-INDEX\n");
+  rmSync(w.memoryDir, { recursive: true, force: true });
+  symlinkSync(outside, w.memoryDir);
+  const out = w.run(
+    "antigravity",
+    "session-start",
+    w.fixture("antigravity", "session-start", { cwd: w.workspace }),
+  );
+  assert.equal(out.includes("PLANTED-INDEX"), false);
 });

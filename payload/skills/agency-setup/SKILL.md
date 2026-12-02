@@ -7,7 +7,7 @@ description: Install or repair the kit in a workspace folder. Confirm the sessio
 
 ## When to use
 
-First install in a workspace, a re-run after the engine moved, or a repair after doctor reported a problem. The same flow as the repository's `SETUP.md`.
+First install in a workspace, a re-run after the engine moved, or a repair after doctor reported a problem. The same flow as the repository's `INSTALL.md`.
 
 ## Steps
 
@@ -24,4 +24,4 @@ First install in a workspace, a re-run after the engine moved, or a repair after
 - Never run `git init` at the workspace root.
 - A file the kit does not own is skipped and reported, never replaced.
 - A second `init` with the same inputs changes nothing.
-- No Node: the manual path in `SETUP.md` links or copies `payload/` into `.agents/` by hand.
+- No Node: the manual path in `INSTALL.md` links or copies `payload/` into `.agents/` by hand.

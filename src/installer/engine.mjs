@@ -16,6 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir as osHomedir } from "node:os";
+import { fileURLToPath } from "node:url";
 import {
   dirname,
   isAbsolute,
@@ -32,7 +33,8 @@ import {
   realpathDeep,
 } from "./confine.mjs";
 import { findGitRoot } from "./detect.mjs";
-import { ensureLockKey } from "./lock-seal.mjs";
+import { ensureLockKey, rotateLockKey } from "./lock-seal.mjs";
+import { filesHash, readReleases } from "./vouch.mjs";
 import {
   acquireLock as acquireSharedLock,
   LockError,
@@ -46,6 +48,11 @@ import {
 export const ENGINE_SCHEMA = 1;
 export const KEEP_VERSIONS = 3;
 
+const OWN_PACKAGE_ROOT = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+);
 const HARNESS_HOME_FOLDERS = [".claude", ".gemini", ".codex"];
 const SKIPPED_NAMES = new Set(["node_modules", ".git", ".DS_Store"]);
 const ALWAYS_INCLUDED = /^(README|LICENSE|LICENCE)(\..*)?$/i;
@@ -367,7 +374,7 @@ export function snapshotPackage(packageRoot) {
     version: pkg.version,
     entries,
     files,
-    hash: sha256(JSON.stringify(files)),
+    hash: filesHash(files),
   };
 }
 
@@ -539,22 +546,52 @@ function manifestMatches(dir, id, snapshot) {
   }
 }
 
+function isSharedOrWritable(path) {
+  const { nlink, mode } = lstatSync(path);
+  const writable = process.platform !== "win32" && (mode & 0o222) !== 0;
+  return nlink > 1 || writable;
+}
+
+function walkVersion(root, relativeDir, onEntry) {
+  const entries = readdirSync(join(root, relativeDir), {
+    withFileTypes: true,
+  }).sort((a, b) => byName(a.name, b.name));
+  for (const entry of entries) {
+    const rel = posix.join(relativeDir, entry.name);
+    if (!entry.isDirectory() && !entry.isFile()) {
+      onEntry(rel, "unsafe");
+      continue;
+    }
+    if (SKIPPED_NAMES.has(entry.name)) continue;
+    if (entry.isDirectory()) walkVersion(root, rel, onEntry);
+    else onEntry(rel, isSharedOrWritable(join(root, rel)) ? "unsafe" : "file");
+  }
+}
+
 export function verifyVersion(dir, id) {
   const manifest = readManifest(dir, id);
   const root = join(versionsDir(dir), id);
+  const unsafe = [];
+  const actual = [];
+  if (lstatSync(root).isSymbolicLink()) unsafe.push(".");
+  else {
+    walkVersion(root, "", (rel, kind) =>
+      (kind === "unsafe" ? unsafe : actual).push(rel),
+    );
+  }
   const missing = [];
   const modified = [];
   for (const [rel, expected] of Object.entries(manifest.files)) {
+    if (unsafe.includes(rel)) continue;
     try {
       if (sha256(readFileSync(join(root, ...rel.split("/")))) !== expected)
         modified.push(rel);
     } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-      missing.push(rel);
+      if (error.code === "EISDIR") modified.push(rel);
+      else if (error.code === "ENOENT") missing.push(rel);
+      else throw error;
     }
   }
-  const actual = [];
-  walk(root, "", (rel) => actual.push(rel));
   const extra = actual.filter(
     (rel) => rel !== "MANIFEST.json" && !(rel in manifest.files),
   );
@@ -562,8 +599,21 @@ export function verifyVersion(dir, id) {
     missing,
     modified,
     extra,
-    clean: missing.length + modified.length + extra.length === 0,
+    unsafe,
+    clean:
+      missing.length + modified.length + extra.length + unsafe.length === 0,
   };
+}
+
+export function describeDrift(drift) {
+  return [
+    ...drift.modified.map((rel) => `modified ${rel}`),
+    ...drift.missing.map((rel) => `missing ${rel}`),
+    ...drift.extra.map((rel) => `extra ${rel}`),
+    ...drift.unsafe.map(
+      (rel) => `link, special, shared or writable file ${rel}`,
+    ),
+  ];
 }
 
 export function assertVersionIntact(dir, id) {
@@ -572,7 +622,8 @@ export function assertVersionIntact(dir, id) {
   try {
     drift = verifyVersion(dir, id);
   } catch (error) {
-    if (error.code === "ENOENT" || error.code === "MANIFEST_INVALID") {
+    const unreadable = ["ENOENT", "EACCES", "EPERM", "MANIFEST_INVALID"];
+    if (unreadable.includes(error.code)) {
       throw new InstallerError(
         "VERSION_CONFLICT",
         `Version ${id} in ${dir} has no readable MANIFEST.json; remove the engine or that version and run mca init again`,
@@ -581,14 +632,9 @@ export function assertVersionIntact(dir, id) {
     throw error;
   }
   if (drift.clean) return;
-  const parts = [
-    ...drift.modified.map((rel) => `modified ${rel}`),
-    ...drift.missing.map((rel) => `missing ${rel}`),
-    ...drift.extra.map((rel) => `extra ${rel}`),
-  ];
   throw new InstallerError(
     "VERSION_CONFLICT",
-    `Version ${id} in ${dir} differs from its MANIFEST.json (${parts.slice(0, 3).join(", ")}); refusing to run it. Remove that version and run mca init again`,
+    `Version ${id} in ${dir} differs from its MANIFEST.json (${describeDrift(drift).slice(0, 3).join(", ")}); refusing to run it. Remove that version and run mca init again`,
   );
 }
 
@@ -605,6 +651,113 @@ export function assertCurrentIntact(dir) {
   return id;
 }
 
+export function packageVersion(packageRoot = OWN_PACKAGE_ROOT) {
+  return readJson(join(packageRoot, "package.json"), "PACKAGE_INVALID").version;
+}
+
+export function vouchedHashes(
+  packageRoot = OWN_PACKAGE_ROOT,
+  snapshot = snapshotPackage(packageRoot),
+) {
+  return new Set([snapshot.hash, ...Object.values(readReleases(packageRoot))]);
+}
+
+export function isVouched(dir, id, hashes) {
+  try {
+    assertVersionIntact(dir, id);
+    return hashes.has(filesHash(readManifest(dir, id).files));
+  } catch {
+    return false;
+  }
+}
+
+export function unvouchedVersions(dir, packageRoot = OWN_PACKAGE_ROOT) {
+  const hashes = vouchedHashes(packageRoot);
+  return listVersions(dir)
+    .map((version) => version.id)
+    .filter((id) => !isVouched(dir, id, hashes));
+}
+
+function installHashes(packageRoot, snapshot) {
+  try {
+    return vouchedHashes(packageRoot, snapshot);
+  } catch (error) {
+    if (error.code === "RELEASES_INVALID") return new Set([snapshot.hash]);
+    throw error;
+  }
+}
+
+function quarantineDir(dir) {
+  return join(dir, "quarantine");
+}
+
+function clearedWorkspaces(dir) {
+  try {
+    return readRegistry(dir).workspaces.map((entry) => entry.path);
+  } catch (error) {
+    if (error instanceof InstallerError) return [];
+    throw error;
+  }
+}
+
+function rotateKey(dir, unvouched) {
+  const workspaces = clearedWorkspaces(dir);
+  rotateLockKey(dir);
+  writeJsonAtomic(join(dir, "workspaces.json"), { schema: 1, workspaces: [] });
+  return { versions: unvouched, workspaces };
+}
+
+function quarantine(dir, ids) {
+  if (ids.length === 0) return;
+  ensureSharedDir(quarantineDir(dir));
+  for (const id of ids) {
+    const target = join(quarantineDir(dir), id);
+    rmSync(target, { recursive: true, force: true });
+    try {
+      renameSync(join(versionsDir(dir), id), target);
+    } catch (error) {
+      throw new InstallerError(
+        "QUARANTINE_FAILED",
+        `Cannot move version ${id} out of ${versionsDir(dir)} (${error.code}); remove it by hand and run again`,
+      );
+    }
+  }
+}
+
+function pruneQuarantine(dir, { keep = KEEP_VERSIONS } = {}) {
+  const root = quarantineDir(dir);
+  if (!existsSync(root)) return;
+  const ordered = readdirSync(root)
+    .map((id) => ({ id, mtimeMs: lstatSync(join(root, id)).mtimeMs }))
+    .sort((a, b) => b.mtimeMs - a.mtimeMs || byName(b.id, a.id));
+  for (const { id } of ordered.slice(keep)) {
+    rmSync(join(root, id), { recursive: true, force: true });
+  }
+}
+
+function unvouchedIds(dir, hashes) {
+  return listVersions(dir)
+    .map((version) => version.id)
+    .filter((id) => !isVouched(dir, id, hashes));
+}
+
+export function previewRotation({
+  engineHome,
+  homedir = osHomedir(),
+  packageRoot,
+}) {
+  let dir;
+  try {
+    dir = requireEngine({ engineHome, homedir });
+  } catch (error) {
+    if (error.code === "ENGINE_MISSING") return null;
+    throw error;
+  }
+  const versions = unvouchedVersions(dir, packageRoot);
+  if (versions.length === 0) return null;
+  return { versions, workspaces: clearedWorkspaces(dir) };
+}
+
 function recordInstalled(dir, id) {
   const marker = readEngineMarker(dir);
   const known = Array.isArray(marker.installedVersions)
@@ -615,15 +768,6 @@ function recordInstalled(dir, id) {
     ...marker,
     installedVersions: [...known, id].sort(byName),
   });
-}
-
-function assertRecorded(dir, id) {
-  const known = readEngineMarker(dir).installedVersions;
-  if (Array.isArray(known) && known.includes(id)) return;
-  throw new InstallerError(
-    "VERSION_UNRECORDED",
-    `Version ${id} is not in this engine's install record (engines created before the record existed have none); run mca upgrade from the release you want to switch to it`,
-  );
 }
 
 function activate(dir, id, now) {
@@ -644,6 +788,7 @@ export function installVersion({
   local = isLocalCheckout(packageRoot),
   now = Date.now,
   lock,
+  vouched,
 }) {
   const dir = prepareEngine({ engineHome, homedir, workspace });
   const snapshot = snapshotPackage(packageRoot);
@@ -666,16 +811,37 @@ export function installVersion({
       } else {
         renameSync(stageVersion(dir, id, snapshot), target);
       }
-      if (!(reused && previous === id)) activate(dir, id, now);
+      const unvouched = unvouchedIds(
+        dir,
+        vouched ?? installHashes(packageRoot, snapshot),
+      ).filter((other) => other !== id);
+      const rotated = unvouched.length === 0 ? null : rotateKey(dir, unvouched);
+      const linked = readCurrentLink(dir) === posix.join("versions", id);
+      if (!(reused && linked)) activate(dir, id, now);
+      quarantine(dir, unvouched);
+      pruneQuarantine(dir);
       recordInstalled(dir, id);
       const removed = pruneVersions(dir);
-      return { engine: dir, id, previous, reused, removed };
+      return { engine: dir, id, previous, reused, removed, rotated };
     },
     lock,
   );
 }
 
-function rollbackTarget(dir) {
+function unvouchedError(id, verb) {
+  return new InstallerError(
+    "VERSION_UNVOUCHED",
+    `Version ${id} is not one this release vouches for (its files are neither this release's own nor a release listed in releases.json); refusing to ${verb} it. Run mca init from the release you trust`,
+  );
+}
+
+export function assertCurrentVouched(dir, hashes = vouchedHashes()) {
+  const id = assertCurrentIntact(dir);
+  if (!isVouched(dir, id, hashes)) throw unvouchedError(id, "run");
+  return id;
+}
+
+function rollbackTarget(dir, packageRoot) {
   const current = currentVersion(dir);
   const ordered = listVersions(dir).map((version) => version.id);
   const index = current === null ? -1 : ordered.indexOf(current);
@@ -686,22 +852,34 @@ function rollbackTarget(dir) {
     );
   }
   const to = ordered[index - 1];
-  assertRecorded(dir, to);
   assertVersionIntact(dir, to);
+  if (!isVouched(dir, to, vouchedHashes(packageRoot))) {
+    throw unvouchedError(to, "switch to");
+  }
   return { from: current, to };
 }
 
-export function previewRollback({ engineHome, homedir = osHomedir() }) {
+export function previewRollback({
+  engineHome,
+  homedir = osHomedir(),
+  packageRoot,
+}) {
   const dir = requireEngine({ engineHome, homedir });
-  return { engine: dir, ...rollbackTarget(dir) };
+  return { engine: dir, ...rollbackTarget(dir, packageRoot) };
 }
 
-export function rollback({ engineHome, homedir = osHomedir(), lock, expect }) {
+export function rollback({
+  engineHome,
+  homedir = osHomedir(),
+  lock,
+  expect,
+  packageRoot,
+}) {
   const dir = requireEngine({ engineHome, homedir });
   return withLock(
     dir,
     () => {
-      const target = rollbackTarget(dir);
+      const target = rollbackTarget(dir, packageRoot);
       if (expect !== undefined && target.to !== expect) {
         throw new InstallerError(
           "VERSION_CONFLICT",

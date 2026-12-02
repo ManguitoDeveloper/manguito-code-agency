@@ -32,7 +32,9 @@ export function configDocuments(kit) {
     },
     {
       rel: mcpRel,
-      desired: claude ? mcpEntries(connectors) : [],
+      desired: claude
+        ? mcpEntries(connectors.filter((item) => item.enabled))
+        : [],
       hooks: {},
     },
     {

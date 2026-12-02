@@ -40,6 +40,10 @@ function shippedConnectors() {
   return shipped;
 }
 
+export function shippedNames() {
+  return shippedConnectors().map((item) => item.name);
+}
+
 export function isShippedConnector(item) {
   return shippedConnectors().some(
     (known) =>

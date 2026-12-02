@@ -30,6 +30,7 @@ import {
   registerWorkspace,
   resolveEngineHome,
   rollback,
+  snapshotPackage,
   unregisterWorkspace,
   verifyVersion,
   withLock,
@@ -43,8 +44,10 @@ const worker = fileURLToPath(
 let box;
 let home;
 let engine;
+let installedRoots;
 
 beforeEach(() => {
+  installedRoots = [];
   box = makeSandbox();
   home = box.mkdir("home");
   engine = box.path("home", "engine");
@@ -74,11 +77,17 @@ function digest(dir) {
   return out;
 }
 
+function vouchedBy(roots) {
+  return roots.map((root) => snapshotPackage(root).hash);
+}
+
 function install(packageRoot, options = {}) {
+  installedRoots.push(packageRoot);
   return installVersion({
     engineHome: engine,
     packageRoot,
     homedir: home,
+    vouched: new Set(vouchedBy(installedRoots)),
     ...options,
   });
 }
@@ -88,6 +97,24 @@ function pkgWith(label, tree = {}, options = {}) {
     tree: { "src/a.mjs": `export const v = "${label}";\n`, ...tree },
     ...options,
   });
+}
+
+function runningListing(roots) {
+  const running = pkgWith("running");
+  const releases = Object.fromEntries(
+    roots.map((root, index) => [`r${index}`, snapshotPackage(root).hash]),
+  );
+  box.write(
+    "pkg-running/payload/core/releases.json",
+    JSON.stringify({ schema: 1, releases }),
+  );
+  return running;
+}
+
+function installLabels(labels) {
+  const roots = labels.map((label) => pkgWith(label));
+  const ids = roots.map((root) => install(root, { local: true }).id);
+  return { ids, packageRoot: runningListing(roots) };
 }
 
 function run(mode, options) {
@@ -538,26 +565,23 @@ test("install reports the pruned versions", () => {
 });
 
 test("rollback walks back through kept versions and stops at the oldest", () => {
-  const ids = ["a", "b", "c"].map(
-    (label) => install(pkgWith(label), { local: true }).id,
-  );
+  const { ids, packageRoot } = installLabels(["a", "b", "c"]);
+  const options = { engineHome: engine, homedir: home, packageRoot };
   const steps = [];
   for (let index = 0; index < 2; index += 1) {
-    steps.push(rollback({ engineHome: engine, homedir: home }).to);
+    steps.push(rollback(options).to);
   }
   assert.deepEqual(steps, [ids[1], ids[0]]);
   assert.equal(currentVersion(engine), ids[0]);
-  assert.throws(() => rollback({ engineHome: engine, homedir: home }), {
+  assert.throws(() => rollback(options), {
     code: "NO_PREVIOUS_VERSION",
   });
   assert.equal(currentVersion(engine), ids[0]);
 });
 
 test("an install after a rollback keeps current and the newest others", () => {
-  const ids = ["a", "b", "c"].map(
-    (label) => install(pkgWith(label), { local: true }).id,
-  );
-  rollback({ engineHome: engine, homedir: home });
+  const { ids, packageRoot } = installLabels(["a", "b", "c"]);
+  rollback({ engineHome: engine, homedir: home, packageRoot });
   const fourth = install(pkgWith("d"), { local: true });
   assert.equal(currentVersion(engine), fourth.id);
   assert.deepEqual(
@@ -606,7 +630,10 @@ test(
     writeFileSync(join(version, "src", "a.mjs"), "tampered");
     chmodSync(join(version, "README.md"), 0o644);
     writeFileSync(join(version, "README.md"), "x");
+    chmodSync(join(version, "src", "a.mjs"), 0o444);
+    chmodSync(join(version, "README.md"), 0o444);
     writeFileSync(join(version, "extra.txt"), "x");
+    chmodSync(join(version, "extra.txt"), 0o444);
     const report = verifyVersion(engine, id);
     assert.deepEqual(report.modified, ["README.md", "src/a.mjs"]);
     assert.deepEqual(report.extra, ["extra.txt"]);
@@ -915,7 +942,13 @@ test(
     prepareEngine({ engineHome: engine, homedir: home });
     const results = await Promise.all(
       [1, 2, 3, 4].map(() =>
-        run("install", { engine, packageRoot, homedir: home, local: true }),
+        run("install", {
+          engine,
+          packageRoot,
+          homedir: home,
+          local: true,
+          vouched: vouchedBy([packageRoot]),
+        }),
       ),
     );
     assert.equal(new Set(results.map((r) => r.id)).size, 1);
@@ -935,7 +968,13 @@ test(
     prepareEngine({ engineHome: engine, homedir: home });
     const results = await Promise.all(
       roots.map((packageRoot) =>
-        run("install", { engine, packageRoot, homedir: home, local: true }),
+        run("install", {
+          engine,
+          packageRoot,
+          homedir: home,
+          local: true,
+          vouched: vouchedBy(roots),
+        }),
       ),
     );
     assert.equal(new Set(results.map((r) => r.id)).size, 4);

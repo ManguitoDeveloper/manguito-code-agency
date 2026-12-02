@@ -1,13 +1,13 @@
 import {
   existsSync,
-  lstatSync,
   mkdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { parseFrontmatter } from "../frontmatter.mjs";
+import { resolveInWorkspace, SafePathError } from "../safe-path.mjs";
 import { compileAgentsBlock } from "./agents-md.mjs";
 import { defaultCoreDir, loadKit } from "./kit.mjs";
 import { applyBlock, renderBlock } from "./managed-block.mjs";
@@ -28,18 +28,13 @@ function isGenerated(text) {
 }
 
 function confined(root, target) {
-  let probe = target;
-  while (lstatSync(probe, { throwIfNoEntry: false }) === undefined) {
-    probe = dirname(probe);
-  }
-  let real;
   try {
-    real = realpathSync(probe);
-  } catch {
-    return false;
+    resolveInWorkspace(realpathSync(root), relative(root, target));
+    return true;
+  } catch (error) {
+    if (error instanceof SafePathError) return false;
+    throw error;
   }
-  const rel = relative(realpathSync(root), real);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
 function planFiles({ workspace, kit, roles, targets, agents }) {

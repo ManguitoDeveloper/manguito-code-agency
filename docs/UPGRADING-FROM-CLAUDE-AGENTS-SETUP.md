@@ -8,7 +8,7 @@ For anyone who already has agents, commands, hooks and a `CLAUDE.md` written by 
 2. Run a dry run and read it:
 
    ```sh
-   npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.0 init --dry-run
+   npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.1 init --dry-run
    ```
 
 ## What maps where
@@ -22,7 +22,7 @@ For anyone who already has agents, commands, hooks and a `CLAUDE.md` written by 
 | `AGENTS.md`                            | Same: the kit adds one managed block and keeps your text.                                                                                             |
 | `.claude/settings.json` hooks          | Kept. The kit adds its own hook entries and its own keys, and restores prior values on uninstall.                                                     |
 | Hook scripts                           | Kept where they are. Overlap with kit gates (plan, comments, guard) is your call: switch a kit gate off in `kit.json` `gates`, or remove your script. |
-| `.mcp.json` servers                    | Kept. Kit connectors are added next to them and are off by default.                                                                                   |
+| `.mcp.json` servers                    | Kept. Enabled kit connectors are added next to them; the browser one is off and is not written until you turn it on.                                  |
 | Notes, plans, reports in loose folders | Move them into `.agents/state/` (`plans/`, `human-plan/`, `reports/`, `docs/`, `references/`, `scripts/`).                                            |
 | A memory file you keep by hand         | Stays as is. Copy entries into `.agents/memory/` with `agency.mjs memory add`.                                                                        |
 

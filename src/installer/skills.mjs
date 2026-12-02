@@ -11,8 +11,10 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { moveAside } from "./backup.mjs";
 import { InstallerError } from "./confine.mjs";
+import { entryDigest } from "../../payload/core/lib/digest.mjs";
 import { listTree } from "./links.mjs";
 import { NAME_RE, claudeLink, skillRoot } from "./lock-guard.mjs";
+import { hashInput, isSealed } from "./surface.mjs";
 import {
   KIT_REL,
   byName,
@@ -92,7 +94,7 @@ export function validateEntry(entry, options) {
   };
 }
 
-export function loadCatalog(payloadRoot, kit) {
+export function loadCatalog(payloadRoot, kit, { trusted = false } = {}) {
   const file = join(payloadRoot, "core", "skills-catalog.json");
   let base = [];
   if (existsSync(file)) {
@@ -113,7 +115,14 @@ export function loadCatalog(payloadRoot, kit) {
   }
   for (const raw of extra) {
     const entry = validateEntry(raw, { allowEmpty: true });
-    merged.set(entry.name, entry);
+    const shipped = merged.get(entry.name);
+    const sameSource =
+      shipped !== undefined &&
+      shipped.repo === entry.repo &&
+      shipped.path === entry.path;
+    if (shipped === undefined || sameSource || trusted) {
+      merged.set(entry.name, entry);
+    }
   }
   return [...merged.values()].sort((a, b) => byName(a.name, b.name));
 }
@@ -401,14 +410,16 @@ export function locallyEdited(session, owned) {
   if (!owned.hashes) return [`${dest} (no recorded hashes)`];
   const root = join(session.ws, dest);
   const present = existsSync(root)
-    ? listTree(root).map((file) => [`${dest}/${file.rel}`, file.abs])
+    ? listTree(root).map((file) => [`${dest}/${file.rel}`, file])
     : [];
   const found = new Map(present);
   const changed = Object.entries(owned.hashes)
     .filter(([path]) => {
-      const abs = found.get(path);
+      const file = found.get(path);
       return (
-        abs === undefined || sha256(readFileSync(abs)) !== owned.hashes[path]
+        file === undefined ||
+        file.link !== undefined ||
+        sha256(readFileSync(file.abs)) !== owned.hashes[path]
       );
     })
     .map(([path]) => path);
@@ -454,6 +465,7 @@ export function removeInstalled(
 function upsertKitEntry(session, entry) {
   const config = readKitConfig(session.ws);
   if (config === null) return;
+  const wasSealed = isSealed(session.ws, session.manifest.inputs);
   config.skills = config.skills ?? {};
   config.skills.thirdParty = config.skills.thirdParty ?? {};
   const entries = (config.skills.thirdParty.entries ?? []).filter(
@@ -466,6 +478,9 @@ function upsertKitEntry(session, entry) {
     KIT_REL,
     `${JSON.stringify(config, null, 2)}\n`,
   );
+  if (wasSealed) {
+    session.manifest.setInput(KIT_REL, hashInput(session.ws, KIT_REL));
+  }
   session.report.change("update", KIT_REL, `skills entry ${entry.name}`);
 }
 
@@ -577,10 +592,7 @@ export async function addSkill(session, { spec, catalog, fetcher, confirm }) {
 
 function summarize(installed, files) {
   const before = new Map(
-    listTree(installed).map((file) => [
-      file.rel,
-      sha256(readFileSync(file.abs)),
-    ]),
+    listTree(installed).map((file) => [file.rel, entryDigest(file)]),
   );
   const after = new Map(files.map((file) => [file.path, sha256(file.content)]));
   const added = [...after.keys()].filter((path) => !before.has(path));

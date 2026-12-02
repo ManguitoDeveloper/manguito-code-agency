@@ -48,11 +48,6 @@ const allowed = [
     () => ".claude/settings.json",
   ],
   ["the workspace root", (b) => b.path("ws")],
-  [
-    "engine version path",
-    (b) => b.path("engine", "versions", "1.0.0", "a.mjs"),
-  ],
-  ["the engine root", (b) => b.path("engine")],
 ];
 
 for (const [label, pick] of allowed) {
@@ -86,6 +81,12 @@ const refused = [
     "CHILD_REPO",
   ],
   ["relative path into a child repo", () => "repo-a/AGENTS.md", "CHILD_REPO"],
+  [
+    "engine version path",
+    (b) => b.path("engine", "versions", "1.0.0", "a.mjs"),
+    "ENGINE_PATH",
+  ],
+  ["the engine root", (b) => b.path("engine"), "ENGINE_PATH"],
   ["empty path", () => "", "INVALID_PATH"],
   ["NUL byte", (b) => `${b.path("ws")}/a\0b`, "INVALID_PATH"],
 ];
@@ -101,7 +102,7 @@ const escapes = [
     "directory symlink to outside",
     (b) => [b.path("outside"), "esc"],
     "esc/new.txt",
-    "OUTSIDE_ROOTS",
+    "LINK_IN_PATH",
   ],
   [
     "file symlink to outside",
@@ -113,7 +114,7 @@ const escapes = [
     "directory symlink to a child repo",
     (b) => [b.path("ws", "repo-a"), "esc"],
     "esc/x",
-    "CHILD_REPO",
+    "LINK_IN_PATH",
   ],
   [
     "dangling symlink",
@@ -125,7 +126,7 @@ const escapes = [
     "nested symlink chain",
     (b) => [b.path("outside"), ".agents/chain"],
     ".agents/chain/deep/x",
-    "OUTSIDE_ROOTS",
+    "LINK_IN_PATH",
   ],
 ];
 
@@ -160,6 +161,36 @@ test("a link leaf can be replaced itself without following it", () => {
   assert.equal(existsSync(box.path("outside", "secret.txt")), true);
 });
 
+const ownedLeaves = [
+  [".mcp.json", "inside"],
+  [".agents/kit.json", "inside"],
+  [".claude/settings.json", "inside"],
+  [".agents/overlay/rules/x.md", "inside"],
+  [".agents/overlay/roles/x.md", "outside"],
+];
+
+for (const [rel, where] of ownedLeaves) {
+  test(`MCA-88: a kit-owned file that is a link is refused even when it points ${where}: ${rel}`, () => {
+    box.write("ws/notes/target.txt", "notes");
+    box.mkdir("ws", ".claude");
+    box.mkdir("ws", ".agents", "overlay", "rules");
+    box.mkdir("ws", ".agents", "overlay", "roles");
+    const target =
+      where === "inside"
+        ? box.path("ws", "notes", "target.txt")
+        : box.path("outside", "secret.txt");
+    symlinkSync(target, box.path("ws", rel));
+    assert.throws(() => confinement.writeFile(box.path("ws", rel), "x"), {
+      code: "LINK_IN_PATH",
+    });
+    assert.equal(readFileSync(target, "utf8").includes("x"), false);
+    assert.equal(
+      confinement.check(box.path("ws", rel), { leaf: "self" }),
+      box.path("ws", rel),
+    );
+  });
+}
+
 test("child repo write is refused and nothing is created", () => {
   assert.throws(
     () => confinement.writeFile(box.path("ws", "repo-a", "AGENTS.md"), "x"),
@@ -179,9 +210,13 @@ test("child repo write is refused and nothing is created", () => {
   });
 });
 
-test("confined helpers write inside both roots only", () => {
+test("confined helpers write inside the workspace only", () => {
   confinement.writeFile(box.path("ws", ".agents", "a", "kit.json"), "{}");
-  confinement.writeFile(box.path("engine", "engine.json"), "{}");
+  assert.throws(
+    () => confinement.writeFile(box.path("engine", "engine.json"), "{}"),
+    { code: "ENGINE_PATH" },
+  );
+  assert.equal(existsSync(box.path("engine", "engine.json")), false);
   confinement.symlink("../engine/current", box.path("ws", ".agents", "core"));
   assert.equal(
     lstatSync(box.path("ws", ".agents", "core")).isSymbolicLink(),

@@ -14,6 +14,7 @@ if (mode === "flip") {
     packageRoot: options.packageRoot,
     homedir: options.homedir,
     local: options.local,
+    vouched: options.vouched && new Set(options.vouched),
     lock: { timeoutMs: 20000 },
   });
   console.log(JSON.stringify({ id: result.id, reused: result.reused }));

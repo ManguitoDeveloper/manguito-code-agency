@@ -8,8 +8,22 @@ import { defaultKitPath } from "../../payload/core/lib/compiler/kit.mjs";
 import { blockFiles } from "../../payload/core/lib/compiler/managed-block.mjs";
 import { mcpEntries } from "../../payload/core/lib/compiler/settings/claude.mjs";
 import { allTargets } from "../../payload/core/lib/compiler/targets/index.mjs";
+import { INPUT_KIT, OVERLAY_DIRS } from "../../payload/core/lib/safe-path.mjs";
 
 export const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export { INPUT_KIT, OVERLAY_DIRS };
+
+const SHA_RE = /^[0-9a-f]{64}$/;
+
+export function isInputPath(path) {
+  if (path === INPUT_KIT) return true;
+  return OVERLAY_DIRS.some(
+    (dir) =>
+      path.startsWith(`${dir}/`) &&
+      path.endsWith(".md") &&
+      !path.slice(dir.length + 1).includes("/"),
+  );
+}
 
 export function skillRoot(name) {
   return `.agents/skills/${name}`;
@@ -193,7 +207,7 @@ function assertHashes(owned) {
     !Array.isArray(owned.hashes);
   if (!valid) throw invalid(`thirdParty ${owned.name} hashes is not an object`);
   for (const [path, digest] of Object.entries(owned.hashes)) {
-    if (!owned.files.includes(path) || !/^[0-9a-f]{64}$/.test(digest)) {
+    if (!owned.files.includes(path) || !SHA_RE.test(digest)) {
       throw invalid(`thirdParty ${owned.name} has a bad hash for ${path}`);
     }
   }
@@ -229,7 +243,20 @@ function assertSource(owned) {
   }
 }
 
+function assertInputs(inputs) {
+  if (inputs === undefined) return;
+  const valid =
+    inputs !== null && typeof inputs === "object" && !Array.isArray(inputs);
+  if (!valid) throw invalid("inputs is not an object");
+  for (const [path, digest] of Object.entries(inputs)) {
+    if (!isInputPath(path) || !SHA_RE.test(digest)) {
+      throw invalid(`inputs holds an entry the kit cannot seal: ${path}`);
+    }
+  }
+}
+
 export function assertValidLock(lock) {
+  assertInputs(lock.inputs);
   for (const entry of lock.entries) assertEntry(entry);
   for (const owned of lock.thirdParty) assertThirdParty(owned);
 }

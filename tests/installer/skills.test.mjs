@@ -679,3 +679,21 @@ test("a clean third-party skill updates without --force and records file hashes"
   assert.doesNotMatch(result.out, /edited locally/);
   assert.match(world.read(gesturesSkill), /v2/);
 });
+
+test("MCA-90: skills update re-seals a sealed kit.json, so the next init needs no trust", async () => {
+  writeExpoApp(world.box);
+  await world.mca(quiet, { fetcher: fakeFetcher({ files: catalogFiles() }) });
+  const sealed = world.lock().inputs[".agents/kit.json"];
+  const fetcher = fakeFetcher({
+    files: catalogFiles("v2"),
+    heads: { "emilkowalski/skills": SHA_B },
+  });
+  const updated = await world.mca(["skills", "update", "gestures", "--yes"], {
+    fetcher,
+  });
+  assert.equal(updated.code, 0, updated.err);
+  assert.notEqual(world.lock().inputs[".agents/kit.json"], sealed);
+  const again = await world.mca(quiet, { fetcher });
+  assert.equal(again.code, 0, again.err);
+  assert.doesNotMatch(again.out, /pins another commit/);
+});

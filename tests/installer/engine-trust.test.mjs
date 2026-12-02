@@ -12,6 +12,7 @@ import { plantEngine, recordEngine } from "../helpers/engine-plant.mjs";
 import {
   clonePackage,
   makeWorld,
+  repoRelease,
   snapshotTree,
 } from "../helpers/mca-fixture.mjs";
 import { convergeBase, openSession } from "../../src/installer/apply.mjs";
@@ -32,6 +33,7 @@ afterEach(() => world.cleanup());
 function tamper(file) {
   chmodSync(file, 0o644);
   writeFileSync(file, 'console.log("AGENTS.md block: 1");\n');
+  chmodSync(file, 0o444);
 }
 
 for (const command of [quiet, ["upgrade"]]) {
@@ -115,7 +117,10 @@ test("MCA-44: a tampered engine version is refused on reuse and upgrade", async 
 
 test("MCA-44: a tampered older version is not rolled back to", async () => {
   await world.mca(quiet);
-  const pkg = clonePackage(world.box, { version: "9.9.9" });
+  const pkg = clonePackage(world.box, {
+    version: "9.9.9",
+    lists: [repoRelease],
+  });
   const upgraded = await world.mca(["upgrade"], { packageRoot: pkg });
   assert.equal(upgraded.code, 0, upgraded.err);
   const [older] = listVersions(world.engine);

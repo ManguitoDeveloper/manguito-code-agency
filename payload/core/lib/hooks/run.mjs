@@ -3,7 +3,7 @@ import { adapters } from "./adapters/index.mjs";
 import {
   buildContext,
   fallbackKit,
-  findWorkspace,
+  inspectWorkspace,
   loadKitSafe,
   skipVariable,
 } from "./config.mjs";
@@ -47,7 +47,10 @@ function dispatch({ adapter, eventName, stdin, env }) {
   const event = { ...normalized, event: eventName };
   const homedir = env.HOME || undefined;
   const starts = [env.CLAUDE_PROJECT_DIR, ...event.workspaceRoots, event.cwd];
-  const trusted = findWorkspace(starts, { env, homedir });
+  const { workspace: trusted, reason } = inspectWorkspace(starts, {
+    env,
+    homedir,
+  });
   const workspace = trusted ?? resolve(starts.find(Boolean) ?? process.cwd());
   const kit = trusted ? loadKitSafe(trusted) : fallbackKit();
   if (!kit) return "";
@@ -61,7 +64,12 @@ function dispatch({ adapter, eventName, stdin, env }) {
     env,
     homedir,
   });
-  return adapter.emit(runGates(event, ctx), event, env);
+  const result = runGates(event, ctx);
+  const notice =
+    reason !== null && eventName === "session-start"
+      ? { action: "warn", message: `Hooks run guard-only here: ${reason}` }
+      : null;
+  return adapter.emit(combine([result, notice]), event, env);
 }
 
 export function runHook({

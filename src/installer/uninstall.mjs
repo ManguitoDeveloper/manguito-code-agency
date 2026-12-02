@@ -78,6 +78,16 @@ function locate(session, entry) {
   return session.locked.check(entry.path, { leaf });
 }
 
+function attempt(session, path, run) {
+  try {
+    return run();
+  } catch (error) {
+    if (!(error instanceof InstallerError)) throw error;
+    session.report.skip(path, `${error.message} [${error.code}]; kept`, true);
+    return false;
+  }
+}
+
 function dropEntry(session, entry, action, detail) {
   session.locked.remove(entry.path);
   session.report.change(action, entry.path, detail);
@@ -226,16 +236,18 @@ export function uninstallWorkspace(session, { force = false, purge = false }) {
       `${ws} has no kit install to remove`,
     );
   }
-  const targets = manifest
-    .list()
-    .toReversed()
-    .map((entry) => ({ entry, abs: locate(session, entry) }));
   const kept = [];
-  for (const { entry, abs } of targets) {
-    if (!uninstallEntry(session, entry, abs, force)) kept.push(entry.path);
+  for (const entry of manifest.list().toReversed()) {
+    const done = attempt(session, entry.path, () =>
+      uninstallEntry(session, entry, locate(session, entry), force),
+    );
+    if (!done) kept.push(entry.path);
   }
   for (const owned of manifest.thirdPartyList()) {
-    if (!removeInstalled(session, owned, { force })) {
+    const removed = attempt(session, skillRoot(owned.name), () =>
+      removeInstalled(session, owned, { force }),
+    );
+    if (!removed) {
       kept.push(skillRoot(owned.name));
       continue;
     }
