@@ -349,9 +349,6 @@ export function createPowerShellChecker(host) {
       texts.includes(null) ||
       (!state.known && everything.length > 0);
     if (needsHelp) return result("ask", UNRESOLVED);
-    if (texts.some((text) => PROVIDER_PATH.test(text))) {
-      return result("ask", PROVIDER);
-    }
     const checks = [
       ...spec.writes.map((word) => (cwd) => checkWrite(resolvable(word), cwd)),
       ...spec.removes.map(
@@ -362,6 +359,9 @@ export function createPowerShellChecker(host) {
     for (const run of checks) {
       const verdict = run(state.cwd);
       if (verdict) return verdict;
+    }
+    if (texts.some((text) => PROVIDER_PATH.test(text))) {
+      return result("ask", PROVIDER);
     }
     return null;
   }
