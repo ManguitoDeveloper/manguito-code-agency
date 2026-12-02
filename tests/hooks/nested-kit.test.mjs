@@ -128,7 +128,7 @@ test("a workspace whose core link leaves the running engine is not trusted", () 
       other.silent("claude", "pre-tool"),
     );
     const link = join(other.workspace, ".agents", "core");
-    rmSync(link);
+    rmSync(link, { recursive: true });
     mkdirSync(join(other.home, "foreign-core"));
     symlinkSync(join(other.home, "foreign-core"), link);
     assert.equal(

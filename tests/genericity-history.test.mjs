@@ -1,10 +1,10 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { git, scanHistory } from "./helpers/genericity-history.mjs";
 import { selfFiles } from "./helpers/genericity-patterns.mjs";
+import { makeTempDir } from "./helpers/temp-dir.mjs";
 
 const sample = "/Users/someone/project and someone@corp.io";
 let repo;
@@ -18,7 +18,7 @@ function commitFile(file, content) {
 }
 
 beforeEach(() => {
-  repo = mkdtempSync(join(tmpdir(), "mca-history-"));
+  repo = makeTempDir("mca-history-");
   git(repo, ["init", "--quiet", "-b", "main"]);
   git(repo, ["config", "user.name", "Test"]);
   git(repo, ["config", "user.email", "test@example.com"]);

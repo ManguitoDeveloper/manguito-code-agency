@@ -5,13 +5,11 @@ import {
   existsSync,
   readFileSync,
   mkdirSync,
-  mkdtempSync,
   realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import {
@@ -28,6 +26,7 @@ import {
   realCore,
 } from "../helpers/hooks-fixture.mjs";
 import { makeWorld } from "../helpers/mca-fixture.mjs";
+import { makeTempDir } from "../helpers/temp-dir.mjs";
 
 const originalCwd = process.cwd();
 const worlds = [];
@@ -36,7 +35,7 @@ function world(options) {
   worlds.push(made);
   return made;
 }
-before(() => process.chdir(mkdtempSync(join(tmpdir(), "mca-trust-cwd-"))));
+before(() => process.chdir(makeTempDir("mca-trust-cwd-")));
 after(() => {
   process.chdir(originalCwd);
   worlds.forEach((made) => made.cleanup());
@@ -157,13 +156,13 @@ const KIT_GIT_FOLDERS = [
 const lapses = [
   [
     "its core folder is missing",
-    (w) => rmSync(join(w.workspace, ".agents", "core")),
+    (w) => rmSync(join(w.workspace, ".agents", "core"), { recursive: true }),
   ],
   [
     "its core link points elsewhere",
     (w) => {
       const link = join(w.workspace, ".agents", "core");
-      rmSync(link);
+      rmSync(link, { recursive: true });
       mkdirSync(join(w.home, "foreign-core"));
       symlinkSync(join(w.home, "foreign-core"), link);
     },
@@ -209,7 +208,7 @@ for (const [label, lapse] of lapses) {
 test("a registered copy-mode workspace is still trusted", () => {
   const w = world({ kit: { gates: { guard: { enabled: false } } } });
   const link = join(w.workspace, ".agents", "core");
-  rmSync(link);
+  rmSync(link, { recursive: true });
   cpSync(realCore, link, { recursive: true });
   w.reseal({
     ...EMPTY_LOCK,
@@ -373,7 +372,7 @@ test("MCA-47: the engine of a running core needs the versions layout and a valid
     join(engine, "engine.json"),
     JSON.stringify({ kit: ENGINE_KIT }),
   );
-  assert.equal(engineOfCore(core), realpathSync(engine));
+  assert.equal(engineOfCore(core), realpathSync.native(engine));
   const copied = join(w.workspace, ".agents", "core");
   rmSync(copied, { force: true });
   mkdirSync(copied, { recursive: true });

@@ -123,7 +123,7 @@ export function makeE2eWorld(template, { workspace = "ws" } = {}) {
 }
 
 export function snapshot(root, { skip = () => false, normalize = [] } = {}) {
-  const base = realpathSync(root);
+  const base = realpathSync.native(root);
   const rewrite = (text) =>
     normalize.reduce(
       (acc, [pattern, token]) => acc.replaceAll(pattern, token),

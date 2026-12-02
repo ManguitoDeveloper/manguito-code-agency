@@ -28,7 +28,7 @@ async function plantIdenticalCore() {
   await world.mca(quiet);
   const core = join(world.ws, ".agents", "core");
   const enginePayload = join(world.engine, "current", "payload", "core");
-  rmSync(core);
+  rmSync(core, { recursive: true });
   rmSync(join(world.ws, ".agents", "kit.lock.json"));
   cpSync(enginePayload, core, { recursive: true });
   const held = world.box.path("held-agency.mjs");

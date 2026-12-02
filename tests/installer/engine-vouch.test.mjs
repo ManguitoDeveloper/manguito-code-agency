@@ -228,7 +228,7 @@ test("MCA-93: init over unvouched versions rotates the lock key, resets the regi
   assert.notDeepEqual(keyOf(), before);
   assert.deepEqual(
     listWorkspaces({ engineHome: world.engine, homedir: world.home }),
-    [realpathSync(world.ws)],
+    [realpathSync.native(world.ws)],
   );
   const stale = await world.mca(["doctor", "--workspace", other]);
   assert.match(stale.out, /^FAIL +lock-signature.*LOCK_UNTRUSTED/m);
@@ -315,8 +315,8 @@ test("MCA-99: the note names every cleared workspace, this one included, and the
   const result = await world.mca(quiet);
   assert.match(result.out, /Every workspace, this one included/);
   assert.match(result.out, /0\.0\.5/);
-  assert.ok(result.out.includes(realpathSync(other)));
-  assert.ok(result.out.includes(realpathSync(world.ws)));
+  assert.ok(result.out.includes(realpathSync.native(other)));
+  assert.ok(result.out.includes(realpathSync.native(world.ws)));
   assert.doesNotMatch(result.out, /each other workspace/);
 });
 

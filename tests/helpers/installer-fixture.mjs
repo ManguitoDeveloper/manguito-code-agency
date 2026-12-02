@@ -1,16 +1,9 @@
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { makeTempDir } from "./temp-dir.mjs";
 
 export function makeSandbox(prefix = "mca-installer-") {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const root = makeTempDir(prefix);
   return {
     root,
     path: (...segments) => join(root, ...segments),

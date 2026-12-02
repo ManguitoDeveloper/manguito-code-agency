@@ -2,6 +2,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
+import { nativePath, onWindows } from "../helpers/platform.mjs";
 import { listWorkspaces } from "../../src/installer/engine.mjs";
 import {
   makeWorld,
@@ -24,17 +25,19 @@ test("init lays out the workspace and registers it", async () => {
   assert.equal(code, 0, out);
   const kit = world.json(".agents/kit.json");
   assert.deepEqual(kit.workspace.repos, ["alpha", "beta"]);
-  assert.equal(kit.engine.home, "../engine");
+  assert.equal(kit.engine.home, nativePath("../engine"));
   const core = join(world.ws, ".agents", "core");
-  assert.equal(lstatSync(core).isSymbolicLink(), true);
-  assert.match(
-    readlinkSync(core),
-    /^\.\.\/\.\.\/engine\/current\/payload\/core$/,
-  );
-  assert.equal(
-    readlinkSync(join(world.ws, ".claude", "skills", "agency-plan")),
-    "../../.agents/skills/agency-plan",
-  );
+  if (!onWindows) {
+    assert.equal(lstatSync(core).isSymbolicLink(), true);
+    assert.match(
+      readlinkSync(core),
+      /^\.\.\/\.\.\/engine\/current\/payload\/core$/,
+    );
+    assert.equal(
+      readlinkSync(join(world.ws, ".claude", "skills", "agency-plan")),
+      "../../.agents/skills/agency-plan",
+    );
+  }
   assert.equal(existsSync(join(core, "bin", "agency.mjs")), true);
   assert.equal(world.exists("AGENTS.md"), true);
   assert.match(world.read("CLAUDE.md"), /@AGENTS\.md/);
@@ -55,7 +58,7 @@ test("init lays out the workspace and registers it", async () => {
     new RegExp(`^${packageVersion}\\+[0-9a-f]{8}$`),
   );
   const modes = Object.fromEntries(lock.entries.map((e) => [e.path, e.mode]));
-  assert.equal(modes[".agents/core"], "linked");
+  assert.equal(modes[".agents/core"], onWindows ? "copied" : "linked");
   assert.equal(modes[".claude/agents/planner.md"], "created");
   assert.equal(modes["AGENTS.md"], "created");
   assert.equal(modes[".claude/settings.json"], "created");
@@ -99,7 +102,7 @@ test("an existing kit.json is never overwritten, only engine.home is filled", as
   const kit = world.json(".agents/kit.json");
   assert.equal(kit.budget.alwaysOnBytes, 15000);
   assert.equal(kit.custom, true);
-  assert.equal(kit.engine.home, "../engine");
+  assert.equal(kit.engine.home, nativePath("../engine"));
   assert.equal(kit.workspace, undefined);
 });
 

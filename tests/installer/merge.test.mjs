@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { makeWorld } from "../helpers/mca-fixture.mjs";
+import { onWindows } from "../helpers/platform.mjs";
 
 let world;
 
@@ -146,10 +147,12 @@ test("same-name agents and skills that are not the kit's are skipped and reporte
   );
   assert.equal(world.entry(".claude/agents/explorer.md"), undefined);
   assert.equal(world.entry(".claude/skills/agency-plan"), undefined);
-  assert.equal(
-    readlinkSync(join(world.ws, ".claude", "skills", "agency-memory")),
-    "../../.agents/skills/agency-memory",
-  );
+  if (!onWindows) {
+    assert.equal(
+      readlinkSync(join(world.ws, ".claude", "skills", "agency-memory")),
+      "../../.agents/skills/agency-memory",
+    );
+  }
   assert.equal(result.code, 1);
 });
 

@@ -1,0 +1,19 @@
+import { join } from "node:path";
+
+export const onWindows = process.platform === "win32";
+
+export const posixOnly = (reason) =>
+  onWindows ? { skip: `POSIX only: ${reason}` } : {};
+
+export const winPath = (path) => path.replaceAll("/", "\\");
+
+export const nativePath = (path) => (onWindows ? winPath(path) : path);
+
+export const linkTarget = (base, rel) => (onWindows ? join(base, rel) : rel);
+
+export const slashPath = (path) => path.replaceAll("\\", "/");
+
+export const escapeRegExp = (text) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export const jsonText = (value) => JSON.stringify(value).slice(1, -1);

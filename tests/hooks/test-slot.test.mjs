@@ -3,13 +3,11 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import {
@@ -17,8 +15,9 @@ import {
   slotPath,
 } from "../../payload/core/lib/hooks/test-slot.mjs";
 import { agencyBin } from "../helpers/hooks-fixture.mjs";
+import { makeTempDir } from "../helpers/temp-dir.mjs";
 
-const root = mkdtempSync(join(tmpdir(), "mca-slot-"));
+const root = makeTempDir("mca-slot-");
 after(() => rmSync(root, { recursive: true, force: true }));
 
 let counter = 0;

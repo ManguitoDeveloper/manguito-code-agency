@@ -22,6 +22,7 @@ import {
   snapshotTree,
   writeExpoApp,
 } from "../helpers/mca-fixture.mjs";
+import { onWindows } from "../helpers/platform.mjs";
 
 const catalog = JSON.parse(
   readFileSync(
@@ -183,19 +184,24 @@ test("init prints name, repo and license, then installs matching skills without 
     world.read(".agents/skills/animate-expo/notes/extra.md"),
     "extra v1\n",
   );
-  assert.equal(
-    readlinkSync(join(world.ws, ".claude", "skills", "gestures")),
-    "../../.agents/skills/gestures",
-  );
+  if (!onWindows) {
+    assert.equal(
+      readlinkSync(join(world.ws, ".claude", "skills", "gestures")),
+      "../../.agents/skills/gestures",
+    );
+  }
   const record = world.lock().thirdParty.find((s) => s.name === "gestures");
   assert.equal(record.repo, "emilkowalski/skills");
   assert.equal(record.commit, "cdc447ac47ade70daa931b5134a56f9ba0b26e95");
   assert.equal(record.license, "MIT");
-  assert.deepEqual(record.files, [
-    ".agents/skills/gestures/SKILL.md",
-    ".agents/skills/gestures/notes/extra.md",
-    ".claude/skills/gestures",
-  ]);
+  assert.deepEqual(
+    record.files.filter((file) => file.startsWith(".agents/")),
+    [
+      ".agents/skills/gestures/SKILL.md",
+      ".agents/skills/gestures/notes/extra.md",
+    ],
+  );
+  assert.equal(record.files.includes(".claude/skills/gestures"), !onWindows);
 });
 
 test("only skills whose stack matches are installed (a web repo gets the ui and web-ui skills, not the mobile ones)", async () => {

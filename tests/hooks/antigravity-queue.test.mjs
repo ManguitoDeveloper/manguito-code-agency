@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeHookWorld, parseOut } from "../helpers/hooks-fixture.mjs";
 
@@ -128,6 +128,7 @@ test("a guard deny is returned, not queued", () => {
 });
 
 test("queue files older than 24 hours are removed on the next write", () => {
+  mkdirSync(w.hooksDir, { recursive: true });
   const stale = join(w.hooksDir, "old-session~1-1-1.warn");
   writeFileSync(stale, "old");
   const old = new Date(Date.now() - 25 * 3_600_000);

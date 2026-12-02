@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { agencyBin, makeHookWorld } from "../helpers/hooks-fixture.mjs";
+import { onWindows } from "../helpers/platform.mjs";
 
 const SL = "/".repeat(2);
 const w = makeHookWorld({
@@ -101,7 +102,11 @@ test("without --diff the repository of the current folder is scanned", () => {
   assert.match(result.stdout, /^gate comments: clean/);
 });
 
-const oddNames = ["my file.mjs", "caf\u00e9.mjs", 'quo"te.mjs'];
+const oddNames = [
+  "my file.mjs",
+  "caf\u00e9.mjs",
+  ...(onWindows ? [] : ['quo"te.mjs']),
+];
 
 test("tracked and new files with spaces, accents or quotes are scanned", () => {
   for (const name of oddNames) {
@@ -121,7 +126,10 @@ test("tracked and new files with spaces, accents or quotes are scanned", () => {
   );
   const result = gate(["--diff", "beta"]);
   assert.equal(result.status, 1);
-  assert.match(result.stdout, /4 comment\(s\)/);
+  assert.match(
+    result.stdout,
+    new RegExp(`${oddNames.length + 1} comment\\(s\\)`),
+  );
   for (const name of [...oddNames, "new caf\u00e9.mjs"]) {
     assert.ok(result.stdout.includes(`src/${name}:`), name);
   }

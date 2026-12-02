@@ -7,6 +7,7 @@ import {
   makeWorld,
   repoRelease,
 } from "../helpers/mca-fixture.mjs";
+import { escapeRegExp } from "../helpers/platform.mjs";
 
 let world;
 
@@ -89,8 +90,14 @@ test("two workspaces sharing one engine are upgraded together; stale registry en
   const pkg = markerRelease();
   const result = await world.mca(["upgrade"], { packageRoot: pkg });
   assert.equal(result.code, 0, result.err);
-  assert.match(result.out, new RegExp(`Workspace ${other}: synced`));
-  assert.match(result.out, new RegExp(`Workspace ${third}: invalid`));
+  assert.match(
+    result.out,
+    new RegExp(`Workspace ${escapeRegExp(other)}: synced`),
+  );
+  assert.match(
+    result.out,
+    new RegExp(`Workspace ${escapeRegExp(third)}: invalid`),
+  );
   for (const dir of [world.ws, other]) {
     const text = readFileSync(`${dir}/.claude/agents/explorer.md`, "utf8");
     assert.match(text, /Upgrade marker line\./);

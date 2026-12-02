@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { hostname } from "node:os";
 import { fileURLToPath } from "node:url";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import {
   acquireLock,
   assertSafeEngineDir,
@@ -36,6 +36,7 @@ import {
   withLock,
 } from "../../src/installer/engine.mjs";
 import { makeSandbox, writePackage } from "../helpers/installer-fixture.mjs";
+import { linkTarget } from "../helpers/platform.mjs";
 
 const posix = process.platform !== "win32";
 const worker = fileURLToPath(
@@ -149,13 +150,13 @@ const resolveCases = [
     "absolute flag",
     { engine: "/abs/engine", env: {} },
     "flag",
-    () => "/abs/engine",
+    () => resolve("/abs/engine"),
   ],
   [
     "env wins over default",
     { env: { MCA_ENGINE_HOME: "/env/dir" } },
     "env",
-    () => "/env/dir",
+    () => resolve("/env/dir"),
   ],
   [
     "empty flag and env fall to default",
@@ -444,7 +445,7 @@ test("install copies the file set with a MANIFEST and flips current", () => {
   assert.equal(existsSync(join(version, "node_modules")), false);
   assert.equal(
     readlinkSync(join(engine, "current")),
-    join("versions", "1.0.0"),
+    linkTarget(engine, join("versions", "1.0.0")),
   );
   assert.equal(currentVersion(engine), "1.0.0");
   assert.equal(

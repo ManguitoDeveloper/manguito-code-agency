@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { entryAt, forgeLock } from "../helpers/lock-forge.mjs";
 import { SHA_A, makeWorld, repoRoot } from "../helpers/mca-fixture.mjs";
 import { sha256 } from "../../src/installer/manifest.mjs";
+import { posixOnly } from "../helpers/platform.mjs";
 
 let world;
 
@@ -179,16 +180,20 @@ test("MCA-29: uninstall without a lock refuses with its own code", async () => {
   assert.equal(world.exists("AGENTS.md"), true);
 });
 
-test("MCA-32: the lock is replaced atomically with mode 0600 and no leftover", async () => {
-  await world.mca(quiet);
-  const lock = join(world.ws, ".agents", "kit.lock.json");
-  plant(".agents/kit.lock.json.tmp", "stale half write");
-  const result = await world.mca(["connectors", "on", "chrome-devtools"]);
-  assert.equal(result.code, 0, result.err);
-  assert.equal(world.exists(".agents/kit.lock.json.tmp"), false);
-  assert.equal(statSync(lock).mode & 0o777, 0o600);
-  assert.equal(JSON.parse(readFileSync(lock, "utf8")).schema, 1);
-});
+test(
+  "MCA-32: the lock is replaced atomically with mode 0600 and no leftover",
+  posixOnly("mode bits"),
+  async () => {
+    await world.mca(quiet);
+    const lock = join(world.ws, ".agents", "kit.lock.json");
+    plant(".agents/kit.lock.json.tmp", "stale half write");
+    const result = await world.mca(["connectors", "on", "chrome-devtools"]);
+    assert.equal(result.code, 0, result.err);
+    assert.equal(world.exists(".agents/kit.lock.json.tmp"), false);
+    assert.equal(statSync(lock).mode & 0o777, 0o600);
+    assert.equal(JSON.parse(readFileSync(lock, "utf8")).schema, 1);
+  },
+);
 
 const forgedSources = [
   ["a repo path traversal", { repo: "../x", commit: SHA_A }],

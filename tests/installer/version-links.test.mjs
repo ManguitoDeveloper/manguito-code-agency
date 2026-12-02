@@ -18,6 +18,7 @@ import {
   verifyVersion,
   vouchedHashes,
 } from "../../src/installer/engine.mjs";
+import { linkTarget } from "../helpers/platform.mjs";
 
 let world;
 
@@ -82,11 +83,14 @@ for (const [label, targetFor] of reuseCases) {
       cpSync(join(world.engine, "versions", id), target, { recursive: true });
     }
     const current = join(world.engine, "current");
-    rmSync(current);
+    rmSync(current, { recursive: true });
     symlinkSync(target, current);
     const result = await world.mca(quiet);
     assert.equal(result.code, 0, result.err);
-    assert.equal(readlinkSync(current), join("versions", id));
+    assert.equal(
+      readlinkSync(current),
+      linkTarget(world.engine, join("versions", id)),
+    );
   });
 }
 

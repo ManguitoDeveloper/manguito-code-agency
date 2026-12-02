@@ -4,12 +4,10 @@ import {
   chmodSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   rmSync,
   symlinkSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   drainWarnings,
@@ -19,8 +17,9 @@ import {
   isPrivateDir,
 } from "../../payload/core/lib/hooks/queue.mjs";
 import { runInSlot } from "../../payload/core/lib/hooks/test-slot.mjs";
+import { makeTempDir } from "../helpers/temp-dir.mjs";
 
-const root = mkdtempSync(join(tmpdir(), "mca-hooks-dir-"));
+const root = makeTempDir("mca-hooks-dir-");
 after(() => rmSync(root, { recursive: true, force: true }));
 const uid = process.getuid?.();
 const posix = uid !== undefined;

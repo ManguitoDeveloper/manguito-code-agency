@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, lstatSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   childSnapshots,
   quiet,
@@ -11,6 +10,7 @@ import {
   withoutKept,
 } from "../helpers/e2e-fixture.mjs";
 import { useWorlds } from "../helpers/e2e-lifecycle.mjs";
+import { posixOnly } from "../helpers/platform.mjs";
 
 const open = useWorlds();
 
@@ -55,20 +55,24 @@ for (const [template, argv] of installable) {
   });
 }
 
-test("the empty workspace gets the documented tree", () => {
-  const world = open("empty-workspace");
-  world.mca(quiet);
-  const paths = [...world.snapshotWorkspace({ skip: skipGit }).keys()].filter(
-    (path) => !path.startsWith(".agents/.backup"),
-  );
-  const golden = readFileSync(
-    join(templatesDir, "golden", "empty-workspace.paths"),
-    "utf8",
-  )
-    .split("\n")
-    .filter(Boolean);
-  assert.deepEqual(paths, golden);
-});
+test(
+  "the empty workspace gets the documented tree",
+  posixOnly("the documented tree is the link layout; Windows copies the core"),
+  () => {
+    const world = open("empty-workspace");
+    world.mca(quiet);
+    const paths = [...world.snapshotWorkspace({ skip: skipGit }).keys()].filter(
+      (path) => !path.startsWith(".agents/.backup"),
+    );
+    const golden = readFileSync(
+      join(templatesDir, "golden", "empty-workspace.paths"),
+      "utf8",
+    )
+      .split("\n")
+      .filter(Boolean);
+    assert.deepEqual(paths, golden);
+  },
+);
 
 test("init keeps user content in existing Claude and Antigravity files", () => {
   const world = open("mixed");
@@ -121,9 +125,10 @@ for (const [template, message] of refusals) {
   });
 }
 
-const killBeforeLock = fileURLToPath(
-  new URL("../helpers/kill-before-lock.mjs", import.meta.url),
-);
+const killBeforeLock = new URL(
+  "../helpers/kill-before-lock.mjs",
+  import.meta.url,
+).href;
 
 const killPoints = ["1", "2", "3", "4", "last"];
 
@@ -137,7 +142,8 @@ for (const [template, argv] of installable) {
         nodeArgs: ["--import", killBeforeLock],
         extraEnv: { MCA_KILL_LOCK_WRITE: point },
       });
-      assert.equal(killed.code, null, killed.err);
+      if (process.platform === "win32") assert.notEqual(killed.code, 0);
+      else assert.equal(killed.code, null, killed.err);
       assert.equal(world.mca(argv).code, 0);
       assert.equal(world.mca(["doctor"]).code, 0);
       const settled = world.snapshotWorkspace();

@@ -47,7 +47,7 @@ const edit = (w, rel, text) => {
 
 function copyCore(w) {
   const core = join(w.workspace, ".agents", "core");
-  rmSync(core);
+  rmSync(core, { recursive: true });
   cpSync(realCore, core, { recursive: true });
   w.reseal({
     ...EMPTY_LOCK,

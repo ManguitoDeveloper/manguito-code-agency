@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { entryAt, forgeLock } from "../helpers/lock-forge.mjs";
 import { makeWorld } from "../helpers/mca-fixture.mjs";
+import { posixOnly } from "../helpers/platform.mjs";
 
 let world;
 
@@ -55,18 +56,22 @@ function snapshotFiles() {
   return [SETTINGS, MCP, LOCK].map((rel) => world.read(rel));
 }
 
-test("the engine creates lock.key once: 32 bytes, mode 0600, never in the workspace", async () => {
-  const file = join(world.engine, "lock.key");
-  const key = readFileSync(file);
-  assert.equal(key.length, 32);
-  assert.equal(statSync(file).mode & 0o777, 0o600);
-  await world.mca(quiet);
-  assert.deepEqual(readFileSync(file), key);
-  const lock = world.lock();
-  assert.match(lock.signature, /^[0-9a-f]{64}$/);
-  assert.match(lock.keyId, /^[0-9a-f]{16}$/);
-  assert.equal(world.exists("lock.key"), false);
-});
+test(
+  "the engine creates lock.key once: 32 bytes, mode 0600, never in the workspace",
+  posixOnly("mode bits"),
+  async () => {
+    const file = join(world.engine, "lock.key");
+    const key = readFileSync(file);
+    assert.equal(key.length, 32);
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    await world.mca(quiet);
+    assert.deepEqual(readFileSync(file), key);
+    const lock = world.lock();
+    assert.match(lock.signature, /^[0-9a-f]{64}$/);
+    assert.match(lock.keyId, /^[0-9a-f]{16}$/);
+    assert.equal(world.exists("lock.key"), false);
+  },
+);
 
 for (const action of actions) {
   test(`MCA-45: an unsigned forged prior is refused and nothing is touched: ${action[0]}`, async () => {
@@ -181,12 +186,16 @@ test("MCA-45: copy workspaces are signed with the same engine key", async () => 
   assert.equal(removed.code, 0, removed.err);
 });
 
-test("MCA-45: a lock key that is group readable is refused", async () => {
-  chmodSync(join(world.engine, "lock.key"), 0o644);
-  const result = await world.mca(quiet);
-  assert.equal(result.code, 1);
-  assert.match(result.err, /LOCK_KEY_INVALID/);
-});
+test(
+  "MCA-45: a lock key that is group readable is refused",
+  posixOnly("mode bits"),
+  async () => {
+    chmodSync(join(world.engine, "lock.key"), 0o644);
+    const result = await world.mca(quiet);
+    assert.equal(result.code, 1);
+    assert.match(result.err, /LOCK_KEY_INVALID/);
+  },
+);
 
 test("MCA-45: doctor reports the signature check", async () => {
   const ok = await world.mca(["doctor"]);

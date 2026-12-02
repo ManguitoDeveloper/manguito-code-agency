@@ -123,7 +123,7 @@ test("a link that is no longer the kit's is not removed", async () => {
   await world.mca(quiet);
   const link = join(world.ws, ".claude", "skills", "agency-plan");
   world.box.write("elsewhere/SKILL.md", "x");
-  rmSync(link);
+  rmSync(link, { recursive: true });
   symlinkSync(world.box.path("elsewhere"), link);
   const result = await world.mca(["uninstall", "--yes"]);
   assert.match(

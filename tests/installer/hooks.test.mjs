@@ -10,6 +10,7 @@ import {
   kitHooks,
   quiet,
 } from "../helpers/config-fixture.mjs";
+import { jsonText, posixOnly } from "../helpers/platform.mjs";
 
 const claudeEvents = [
   "PreToolUse",
@@ -212,7 +213,7 @@ test("the generated Claude exec-form hook denies a recorded force push to main",
   const [group] = world.json(".claude/settings.json").hooks.PreToolUse;
   const payload = fixtureText("claude-pre-tool-force-push.json").replaceAll(
     "__WS__",
-    world.ws,
+    jsonText(world.ws),
   );
   const { command, args } = group.hooks[0];
   const run = runEngine(
@@ -228,21 +229,25 @@ test("the generated Claude exec-form hook denies a recorded force push to main",
   assert.equal(output.hookEventName, "PreToolUse");
 });
 
-test("the generated Antigravity command answers a clean event with an explicit allow", async () => {
-  await world.mca(quiet);
-  const hooks = world.json(".agents/hooks.json");
-  const command = hooks["agency-pre-tool"].PreToolUse[0].hooks[0].command;
-  const payload = fixtureText("antigravity-pre-tool-benign.json").replaceAll(
-    "__WS__",
-    world.ws,
-  );
-  const run = runEngine(["sh", "-c", command], {
-    cwd: join(world.ws, ".agents"),
-    input: payload,
-  });
-  assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout), { decision: "allow" });
-});
+test(
+  "the generated Antigravity command answers a clean event with an explicit allow",
+  posixOnly("the generated command runs under sh"),
+  async () => {
+    await world.mca(quiet);
+    const hooks = world.json(".agents/hooks.json");
+    const command = hooks["agency-pre-tool"].PreToolUse[0].hooks[0].command;
+    const payload = fixtureText("antigravity-pre-tool-benign.json").replaceAll(
+      "__WS__",
+      jsonText(world.ws),
+    );
+    const run = runEngine(["sh", "-c", command], {
+      cwd: join(world.ws, ".agents"),
+      input: payload,
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), { decision: "allow" });
+  },
+);
 
 const userBefore = {
   hooks: [{ type: "command", command: "node ./before.mjs" }],

@@ -1,15 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { repoRoot } from "./helpers/mca-fixture.mjs";
+import { makeTempDir } from "./helpers/temp-dir.mjs";
 
 const script = join(repoRoot, "scripts", "guard-root.mjs");
 
 function guarded(body) {
-  const cwd = mkdtempSync(join(tmpdir(), "mca-guard-root-"));
+  const cwd = makeTempDir("mca-guard-root-");
   try {
     return spawnSync(process.execPath, [script, process.execPath, "-e", body], {
       cwd,

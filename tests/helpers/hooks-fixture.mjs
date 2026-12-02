@@ -1,7 +1,6 @@
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -9,7 +8,6 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -18,6 +16,8 @@ import { ensureLockKey, sealLock } from "../../src/installer/lock-seal.mjs";
 import { runHook } from "../../payload/core/lib/hooks/run.mjs";
 import { folderInputs } from "../../payload/core/lib/workspace-integrity.mjs";
 import { agencyBin, makeWorkspace, realCore } from "./compiler-fixture.mjs";
+import { jsonText } from "./platform.mjs";
+import { makeTempDir } from "./temp-dir.mjs";
 
 export { agencyBin, realCore };
 
@@ -66,15 +66,15 @@ export function registerWorkspace(workspace, engine, core = realCore) {
   const registry = existsSync(registryPath)
     ? JSON.parse(readFileSync(registryPath, "utf8"))
     : { schema: 1, workspaces: [] };
-  registry.workspaces.push({ path: realpathSync(workspace) });
+  registry.workspaces.push({ path: realpathSync.native(workspace) });
   writeFileSync(registryPath, JSON.stringify(registry));
   const link = join(workspace, ".agents", "core");
   if (core !== null && !existsSync(link)) symlinkSync(core, link);
 }
 
 export function makeHookWorld({ kit = {}, files = {} } = {}) {
-  const workspace = realpathSync(makeWorkspace({ kit, files }));
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "mca-hook-home-")));
+  const workspace = realpathSync.native(makeWorkspace({ kit, files }));
+  const home = makeTempDir("mca-hook-home-");
   const engine = join(home, "engine");
   const hooksDir = join(home, "queue");
   mkdirSync(join(workspace, "alpha", ".git"), { recursive: true });
@@ -98,8 +98,8 @@ export function makeHookWorld({ kit = {}, files = {} } = {}) {
         join(fixturesDir, harness, `${name}.json`),
         "utf8",
       )
-        .replaceAll("__WS__", workspace)
-        .replaceAll("__TRANSCRIPT__", this.transcript)
+        .replaceAll("__WS__", jsonText(workspace))
+        .replaceAll("__TRANSCRIPT__", jsonText(this.transcript))
         .replaceAll("{{LINE_COMMENT}}", LINE_COMMENT);
       return JSON.stringify({ ...JSON.parse(text), ...extra });
     },

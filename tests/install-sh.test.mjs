@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { packageVersion, repoRoot } from "./helpers/mca-fixture.mjs";
+import { posixOnly } from "./helpers/platform.mjs";
 import { makeSandbox } from "./helpers/installer-fixture.mjs";
 
 const script = join(repoRoot, "install.sh");
@@ -90,54 +91,48 @@ test("install.sh, INSTALL.md, SETUP.md, README.md and the docs pin the package v
   }
 });
 
-test("installs into the workspace and the engine from a local package", () => {
-  const run = install(["--yes", "--no-third-party"]);
-  assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /installed version/);
-  assert.ok(existsSync(join(ws, ".agents", "kit.json")));
-  assert.ok(existsSync(join(ws, "AGENTS.md")));
-  assert.ok(lstatSync(join(ws, ".agents", "core")).isSymbolicLink());
-  assert.ok(existsSync(join(engine, "current", "payload", "core")));
-});
+test(
+  "installs into the workspace and the engine from a local package",
+  posixOnly("install.sh runs under /bin/sh"),
+  () => {
+    const run = install(["--yes", "--no-third-party"]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /installed version/);
+    assert.ok(existsSync(join(ws, ".agents", "kit.json")));
+    assert.ok(existsSync(join(ws, "AGENTS.md")));
+    assert.ok(lstatSync(join(ws, ".agents", "core")).isSymbolicLink());
+    assert.ok(existsSync(join(engine, "current", "payload", "core")));
+  },
+);
 
-test("flags are passed through to init", () => {
-  const run = install(["--dry-run", "--no-third-party"]);
-  assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /Dry run: nothing was written/);
-  assert.equal(existsSync(join(ws, ".agents")), false);
-  assert.equal(existsSync(join(engine, "current")), false);
-});
+test(
+  "flags are passed through to init",
+  posixOnly("install.sh runs under /bin/sh"),
+  () => {
+    const run = install(["--dry-run", "--no-third-party"]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /Dry run: nothing was written/);
+    assert.equal(existsSync(join(ws, ".agents")), false);
+    assert.equal(existsSync(join(engine, "current")), false);
+  },
+);
 
-test("a second run changes nothing", () => {
-  const args = ["--yes", "--no-third-party"];
-  assert.equal(install(args).status, 0);
-  const again = install(args);
-  assert.equal(again.status, 0, again.stderr);
-  assert.match(again.stdout, /No file changes\./);
-});
+test(
+  "a second run changes nothing",
+  posixOnly("install.sh runs under /bin/sh"),
+  () => {
+    const args = ["--yes", "--no-third-party"];
+    assert.equal(install(args).status, 0);
+    const again = install(args);
+    assert.equal(again.status, 0, again.stderr);
+    assert.match(again.stdout, /No file changes\./);
+  },
+);
 
-test("refuses inside a git work tree with the CLI message", (t) => {
-  const git = spawnSync("git", ["init", "-q", box.path("tree")], {
-    encoding: "utf8",
-  });
-  if (git.error || git.status !== 0) {
-    t.skip("git is not available");
-    return;
-  }
-  box.mkdir("tree", "sub");
-  const run = install(["--yes"], { cwd: box.path("tree", "sub") });
-  assert.equal(run.status, 1);
-  assert.match(run.stderr, /Refusing to install inside the git work tree /);
-  assert.equal(existsSync(join(engine, "current")), false);
-});
-
-const workspaceFlags = [
-  ["--workspace <dir>", (dir) => ["--workspace", dir]],
-  ["--workspace=<dir>", (dir) => [`--workspace=${dir}`]],
-];
-
-for (const [label, flag] of workspaceFlags) {
-  test(`the git check follows ${label}, not the current folder`, (t) => {
+test(
+  "refuses inside a git work tree with the CLI message",
+  posixOnly("install.sh runs under /bin/sh"),
+  (t) => {
     const git = spawnSync("git", ["init", "-q", box.path("tree")], {
       encoding: "utf8",
     });
@@ -146,31 +141,65 @@ for (const [label, flag] of workspaceFlags) {
       return;
     }
     box.mkdir("tree", "sub");
-    const inside = install([...flag(box.path("tree", "sub")), "--yes"]);
-    assert.equal(inside.status, 1);
-    assert.match(
-      inside.stderr,
-      /Refusing to install inside the git work tree /,
-    );
-    const outside = install([...flag(ws), "--yes", "--no-third-party"], {
-      cwd: box.path("tree", "sub"),
-    });
-    assert.equal(outside.status, 0, outside.stderr);
-    assert.ok(existsSync(join(ws, ".agents", "kit.json")));
-  });
+    const run = install(["--yes"], { cwd: box.path("tree", "sub") });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /Refusing to install inside the git work tree /);
+    assert.equal(existsSync(join(engine, "current")), false);
+  },
+);
+
+const workspaceFlags = [
+  ["--workspace <dir>", (dir) => ["--workspace", dir]],
+  ["--workspace=<dir>", (dir) => [`--workspace=${dir}`]],
+];
+
+for (const [label, flag] of workspaceFlags) {
+  test(
+    `the git check follows ${label}, not the current folder`,
+    posixOnly("install.sh runs under /bin/sh"),
+    (t) => {
+      const git = spawnSync("git", ["init", "-q", box.path("tree")], {
+        encoding: "utf8",
+      });
+      if (git.error || git.status !== 0) {
+        t.skip("git is not available");
+        return;
+      }
+      box.mkdir("tree", "sub");
+      const inside = install([...flag(box.path("tree", "sub")), "--yes"]);
+      assert.equal(inside.status, 1);
+      assert.match(
+        inside.stderr,
+        /Refusing to install inside the git work tree /,
+      );
+      const outside = install([...flag(ws), "--yes", "--no-third-party"], {
+        cwd: box.path("tree", "sub"),
+      });
+      assert.equal(outside.status, 0, outside.stderr);
+      assert.ok(existsSync(join(ws, ".agents", "kit.json")));
+    },
+  );
 }
 
-test("a Node older than 22 is refused with a clear message", () => {
-  const bin = fakeNode(20);
-  const run = install(["--yes"], { path: `${bin}:/usr/bin:/bin` });
-  assert.equal(run.status, 1);
-  assert.match(run.stderr, /Node\.js 22 or newer is required \(found v20/);
-  assert.equal(existsSync(join(ws, ".agents")), false);
-});
+test(
+  "a Node older than 22 is refused with a clear message",
+  posixOnly("install.sh runs under /bin/sh"),
+  () => {
+    const bin = fakeNode(20);
+    const run = install(["--yes"], { path: `${bin}:/usr/bin:/bin` });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /Node\.js 22 or newer is required \(found v20/);
+    assert.equal(existsSync(join(ws, ".agents")), false);
+  },
+);
 
-test("a missing Node is refused with a clear message", () => {
-  const empty = box.mkdir("empty-bin");
-  const run = install(["--yes"], { path: empty });
-  assert.equal(run.status, 1);
-  assert.match(run.stderr, /Node\.js 22 or newer is required; install it/);
-});
+test(
+  "a missing Node is refused with a clear message",
+  posixOnly("install.sh runs under /bin/sh"),
+  () => {
+    const empty = box.mkdir("empty-bin");
+    const run = install(["--yes"], { path: empty });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /Node\.js 22 or newer is required; install it/);
+  },
+);

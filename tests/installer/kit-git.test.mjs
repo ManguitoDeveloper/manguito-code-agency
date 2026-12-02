@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import { kitSafetyProblems } from "../../src/installer/kit-safety.mjs";
 import { makeWorld } from "../helpers/mca-fixture.mjs";
 import { quiet } from "../helpers/foreign-core.mjs";
+import { slashPath } from "../helpers/platform.mjs";
 
 let world;
 
@@ -22,7 +23,10 @@ const worktreeCases = [
     () => [["vendor/x/.git/config", config("../../../.agents")]],
   ],
   ["quoted", () => [["vendor/x/.git/config", config('"../../../.claude"')]]],
-  ["absolute", () => [["vendor/x/.git/config", config(`${world.ws}/.agents`)]]],
+  [
+    "absolute",
+    () => [["vendor/x/.git/config", config(`${slashPath(world.ws)}/.agents`)]],
+  ],
   [
     "a parent that holds the kit folders",
     () => [["vendor/x/.git/config", config("../../..")]],

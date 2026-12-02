@@ -10,6 +10,7 @@ import {
 import { join } from "node:path";
 import { currentVersion, versionFolders } from "../../src/installer/engine.mjs";
 import { makeWorld } from "../helpers/mca-fixture.mjs";
+import { posixOnly, escapeRegExp } from "../helpers/platform.mjs";
 
 let world;
 
@@ -58,7 +59,7 @@ test("a fresh install is healthy", async () => {
 test("status summarizes engine, version, harnesses, connectors, links and skills", async () => {
   const result = await world.mca(["status"]);
   assert.equal(result.code, 0);
-  assert.match(result.out, new RegExp(`Engine: ${world.engine}`));
+  assert.match(result.out, new RegExp(`Engine: ${escapeRegExp(world.engine)}`));
   assert.match(result.out, /\(up to date\)/);
   assert.match(result.out, /Harnesses enabled: claude, antigravity/);
   assert.match(result.out, /Connectors: chrome-devtools: off/);
@@ -88,7 +89,9 @@ test("hand edits inside the engine are reported as drift", async () => {
 });
 
 test("a missing link is reported", async () => {
-  rmSync(join(world.ws, ".claude", "skills", "agency-plan"));
+  rmSync(join(world.ws, ".claude", "skills", "agency-plan"), {
+    recursive: true,
+  });
   const result = await doctor();
   assert.equal(result.code, 1);
   assert.match(
@@ -159,12 +162,16 @@ test("user-level connectors are reported, never changed", async () => {
   assert.equal(readFileSync(join(world.home, ".claude.json"), "utf8"), user);
 });
 
-test("a group-writable engine is reported with its code", async () => {
-  chmodSync(world.engine, 0o770);
-  const result = await doctor();
-  assert.equal(result.code, 1);
-  assert.match(result.check("engine").line, /ENGINE_WRITABLE/);
-});
+test(
+  "a group-writable engine is reported with its code",
+  posixOnly("mode bits"),
+  async () => {
+    chmodSync(world.engine, 0o770);
+    const result = await doctor();
+    assert.equal(result.code, 1);
+    assert.match(result.check("engine").line, /ENGINE_WRITABLE/);
+  },
+);
 
 test("an unregistered workspace is flagged", async () => {
   rmSync(join(world.engine, "workspaces.json"));
@@ -172,37 +179,45 @@ test("an unregistered workspace is flagged", async () => {
   assert.equal(result.check("registry").status, "WARN");
 });
 
-test("engine versions stay private to the user under umask 002 and doctor checks them", async () => {
-  const previous = process.umask(0o002);
-  const loose = makeWorld();
-  try {
-    await loose.mca(["init", "--yes", "--no-third-party"]);
-    const folders = versionFolders(loose.engine);
-    assert.equal(folders.length, 2);
-    for (const folder of folders) {
-      assert.equal(statSync(folder).mode & 0o022, 0, folder);
+test(
+  "engine versions stay private to the user under umask 002 and doctor checks them",
+  posixOnly("umask and mode bits"),
+  async () => {
+    const previous = process.umask(0o002);
+    const loose = makeWorld();
+    try {
+      await loose.mca(["init", "--yes", "--no-third-party"]);
+      const folders = versionFolders(loose.engine);
+      assert.equal(folders.length, 2);
+      for (const folder of folders) {
+        assert.equal(statSync(folder).mode & 0o022, 0, folder);
+      }
+      assert.equal((await loose.mca(["doctor"])).code, 0);
+      chmodSync(folders[1], 0o775);
+      const broken = await loose.mca(["doctor"]);
+      assert.equal(broken.code, 1);
+      assert.match(broken.out, /^FAIL engine-permissions:.*ENGINE_WRITABLE/m);
+    } finally {
+      process.umask(previous);
+      chmodSync(loose.engine, 0o700);
+      loose.cleanup();
     }
-    assert.equal((await loose.mca(["doctor"])).code, 0);
-    chmodSync(folders[1], 0o775);
-    const broken = await loose.mca(["doctor"]);
-    assert.equal(broken.code, 1);
-    assert.match(broken.out, /^FAIL engine-permissions:.*ENGINE_WRITABLE/m);
-  } finally {
-    process.umask(previous);
-    chmodSync(loose.engine, 0o700);
-    loose.cleanup();
-  }
-});
+  },
+);
 
 test("MCA-63: a fresh install reports its core as the engine's", async () => {
   const result = await doctor();
   assert.equal(result.check("core").status, "OK");
 });
 
-test("MCA-57: a linked workspace needs no environment variable for its hooks", async () => {
-  const result = await doctor();
-  assert.equal(result.check("hook-trust").line, undefined);
-});
+test(
+  "MCA-57: a linked workspace needs no environment variable for its hooks",
+  posixOnly("Windows copies the core, so hooks need MCA_ENGINE_HOME"),
+  async () => {
+    const result = await doctor();
+    assert.equal(result.check("hook-trust").line, undefined);
+  },
+);
 
 test("MCA-57: a copy-mode workspace on a custom engine warns that hooks run guard-only", async () => {
   await world.mca(["init", "--yes", "--no-third-party", "--copy"]);
