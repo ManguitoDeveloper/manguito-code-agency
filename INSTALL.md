@@ -96,7 +96,7 @@ Tell the user, in plain words, what was installed. Then tell them to open the ne
 - Use the npx line (`$MCA`). `install.sh` needs a POSIX shell, so on Windows paste the INSTALL.md line to your agent instead of using curl.
 - Node 22 or newer; `mca` checks it and stops with a message when it is older.
 - The workspace gets copies, not links, so no Developer Mode or elevated shell is needed. The engine's `current` pointer is a junction. `mca upgrade` refreshes the copies.
-- Third-party skills are written under `.agents/skills/` only. The `.claude/skills/<name>` link needs a link permission Windows does not give by default, so Claude Code does not see them (Antigravity does) and the install report says so. Copies come in v0.1.2.
+- Third-party skills are written under `.agents/skills/` only. The `.claude/skills/<name>` link needs a link permission Windows does not give by default, so Claude Code does not see them (Antigravity does) and the install report says so. Copies come in the next release.
 - Keep the engine under your user profile. `mca doctor` warns when it is outside it, or inside a OneDrive folder. If OneDrive moved your Documents folder, pass `--engine <dir>` with a folder outside OneDrive.
 - Claude Code 2.1.139 or newer is needed for the hooks (`mca doctor` shows `claude-version`). Antigravity on Windows is unverified.
 - Windows is tested in CI, not by hand.
