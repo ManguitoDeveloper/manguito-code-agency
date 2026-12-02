@@ -18,7 +18,11 @@ import {
   verifyVersion,
   vouchedHashes,
 } from "../../src/installer/engine.mjs";
-import { linkTarget } from "../helpers/platform.mjs";
+import {
+  linkTarget,
+  posixOnly,
+  unprivilegedPosixOnly,
+} from "../helpers/platform.mjs";
 
 let world;
 
@@ -103,17 +107,17 @@ const writableCases = [
       mkdirSync(world.box.path("ws", "notes"), { recursive: true });
       linkSync(path, world.box.path("ws", "notes", "helper.mjs"));
     },
-    true,
+    {},
   ],
   [
     "MCA-103: a file anyone could write to",
     (path) => chmodSync(path, 0o644),
-    process.platform !== "win32",
+    posixOnly("a writable mode bit is not a Windows concept"),
   ],
 ];
 
-for (const [label, plant, applies] of writableCases) {
-  test(`${label} is drift, never vouched`, { skip: !applies }, async () => {
+for (const [label, plant, options] of writableCases) {
+  test(`${label} is drift, never vouched`, options, async () => {
     await world.mca(quiet);
     const id = currentVersion(world.engine);
     plant(join(world.engine, "versions", id, ...BIN.split("/")));
@@ -129,7 +133,7 @@ for (const [label, plant, applies] of writableCases) {
 
 test(
   "MCA-102: an unreadable version is a VERSION_CONFLICT, not a raw permission error",
-  { skip: process.platform === "win32" || process.getuid?.() === 0 },
+  unprivilegedPosixOnly("mode 000 is not enforced on Windows or for root"),
   async () => {
     await world.mca(quiet);
     const id = currentVersion(world.engine);

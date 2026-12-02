@@ -60,6 +60,7 @@ Every workspace links to the one engine, so one `mca upgrade` updates them all. 
 
 - macOS, Linux and Windows are tested in CI on every push.
 - Windows uses copies instead of links in the workspace, and the engine's `current` pointer is a junction, so no Developer Mode or elevated shell is needed. The CI runs are the only Windows testing so far; nobody has used it by hand. Antigravity on Windows is unverified.
+- On Windows, third-party skills are not linked into `.claude/skills/`, so Claude Code does not see them; Antigravity does. Copies come in v0.1.2.
 - `install.sh` is POSIX `sh` and needs a POSIX shell. On Windows use the npx line, or paste the INSTALL.md line into an agent.
 - Claude Code 2.1.139 or newer is needed for the hooks the kit writes (`mca doctor` checks it).
 

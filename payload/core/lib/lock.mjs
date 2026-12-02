@@ -152,7 +152,9 @@ export function acquireLock(
   const file = join(dir, name);
   const token = randomBytes(8).toString("hex");
   const deadline = now() + timeoutMs;
+  let lastTransient = null;
   for (;;) {
+    let failedNow = false;
     try {
       const fd = open(file, "wx", 0o600);
       writeSync(
@@ -177,12 +179,18 @@ export function acquireLock(
       };
     } catch (error) {
       if (error.code !== "EEXIST" && !isTransient(error, platform)) throw error;
+      if (error.code !== "EEXIST") {
+        lastTransient = error;
+        failedNow = true;
+      }
     }
-    if (breakStaleLock(file, { staleMs, now, isAlive })) continue;
+    if (breakStaleLock(file, { staleMs, now, isAlive }) && !failedNow) continue;
     if (now() > deadline) {
       throw new LockError(
         "LOCK_TIMEOUT",
-        `Timed out waiting for the lock ${file}`,
+        lastTransient === null
+          ? `Timed out waiting for the lock ${file}`
+          : `Timed out waiting for the lock ${file} (last error: ${lastTransient.code})`,
       );
     }
     sleep(retryMs);

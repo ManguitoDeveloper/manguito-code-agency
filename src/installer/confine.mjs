@@ -28,9 +28,9 @@ export class InstallerError extends Error {
   }
 }
 
-export function linkOrRefuse(target, path) {
+function linkOrRefuse(target, path) {
   try {
-    makeLink(target, path);
+    makeLink(target, path, { hint: "Rerun with --copy" });
   } catch (error) {
     if (error instanceof EngineCurrentError) {
       throw new InstallerError(error.code, error.message);

@@ -15,8 +15,8 @@ import {
   realpathDeep,
 } from "../../src/installer/confine.mjs";
 import { makeSandbox } from "../helpers/installer-fixture.mjs";
+import { posixOnly } from "../helpers/platform.mjs";
 
-const posix = process.platform !== "win32";
 let box;
 let confinement;
 
@@ -295,16 +295,20 @@ const permissionCases = [
 ];
 
 for (const [label, mode, uid, code] of permissionCases) {
-  test(`engine permission check: ${label}`, { skip: !posix }, () => {
-    chmodSync(box.path("engine"), mode);
-    const options = uid ? { uid: uid() } : {};
-    if (code === null) assertEnginePermissions(box.path("engine"), options);
-    else
-      assert.throws(
-        () => assertEnginePermissions(box.path("engine"), options),
-        { code },
-      );
-  });
+  test(
+    `engine permission check: ${label}`,
+    posixOnly("mode bits and owner ids"),
+    () => {
+      chmodSync(box.path("engine"), mode);
+      const options = uid ? { uid: uid() } : {};
+      if (code === null) assertEnginePermissions(box.path("engine"), options);
+      else
+        assert.throws(
+          () => assertEnginePermissions(box.path("engine"), options),
+          { code },
+        );
+    },
+  );
 }
 
 test("engine permission check rejects a missing path and a file", () => {

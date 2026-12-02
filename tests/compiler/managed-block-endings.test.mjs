@@ -54,3 +54,20 @@ for (const [label, eol] of endings) {
     );
   });
 }
+
+const trailingRows = [
+  ["LF with spaces", "\n", "  "],
+  ["LF with a tab", "\n", "\t"],
+  ["CRLF with spaces", "\r\n", "   "],
+];
+
+for (const [label, eol, trailing] of trailingRows) {
+  test(`strip leaves no stray line after an end marker followed by ${label}`, () => {
+    const original = inEnding("# Title\n\ntext\n", eol);
+    const spaced = applyBlock(original, block).replace(
+      "agency:end -->",
+      `agency:end -->${trailing}`,
+    );
+    assert.equal(stripBlock(spaced), original);
+  });
+}

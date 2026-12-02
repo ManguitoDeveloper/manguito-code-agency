@@ -36,9 +36,8 @@ import {
   withLock,
 } from "../../src/installer/engine.mjs";
 import { makeSandbox, writePackage } from "../helpers/installer-fixture.mjs";
-import { linkTarget } from "../helpers/platform.mjs";
+import { linkTarget, posixOnly } from "../helpers/platform.mjs";
 
-const posix = process.platform !== "win32";
 const worker = fileURLToPath(
   new URL("../helpers/engine-worker.mjs", import.meta.url),
 );
@@ -293,7 +292,7 @@ for (const [label, pick, code] of unsafeCases) {
 
 test(
   "a symlink pointing at the home folder is judged by its real path",
-  { skip: !posix },
+  posixOnly("symlinks need a privilege on Windows"),
   () => {
     symlinkSync(home, box.path("sneaky"));
     assert.throws(
@@ -328,7 +327,7 @@ for (const [label, marker, code] of markerCases) {
 
 test(
   "prepareEngine creates a private engine dir with the marker",
-  { skip: !posix },
+  posixOnly("mode bits"),
   () => {
     prepareEngine({ engineHome: engine, homedir: home });
     assert.equal(statSync(engine).mode & 0o777, 0o700);
@@ -342,7 +341,7 @@ test(
   },
 );
 
-test("a group-writable engine dir is refused", { skip: !posix }, () => {
+test("a group-writable engine dir is refused", posixOnly("mode bits"), () => {
   prepareEngine({ engineHome: engine, homedir: home });
   chmodSync(engine, 0o775);
   assert.throws(() => install(pkgWith("a")), { code: "ENGINE_WRITABLE" });
@@ -410,15 +409,19 @@ for (const [label, files, code] of badFilesCases) {
   });
 }
 
-test("package file set skips symlinks and junk", { skip: !posix }, () => {
-  const root = writePackage(box, "p");
-  box.write("p/src/.DS_Store", "x");
-  symlinkSync(box.path("home"), join(root, "src", "link"));
-  assert.deepEqual(
-    listPackageFiles(root).filter((file) => file.startsWith("src/")),
-    ["src/a.mjs"],
-  );
-});
+test(
+  "package file set skips symlinks and junk",
+  posixOnly("symlinks need a privilege on Windows"),
+  () => {
+    const root = writePackage(box, "p");
+    box.write("p/src/.DS_Store", "x");
+    symlinkSync(box.path("home"), join(root, "src", "link"));
+    assert.deepEqual(
+      listPackageFiles(root).filter((file) => file.startsWith("src/")),
+      ["src/a.mjs"],
+    );
+  },
+);
 
 test("install copies the file set with a MANIFEST and flips current", () => {
   const root = pkgWith("a");
@@ -458,7 +461,7 @@ test("install copies the file set with a MANIFEST and flips current", () => {
 
 test(
   "installed files are read-only and keep the executable bit",
-  { skip: !posix },
+  posixOnly("executable bit"),
   () => {
     install(pkgWith("a"), { local: false });
     const version = join(engine, "versions", "1.0.0");
@@ -621,26 +624,22 @@ test("leftover staging folders are cleaned on the next install", () => {
   );
 });
 
-test(
-  "verifyVersion reports hand edits, deletions and extra files",
-  { skip: !posix },
-  () => {
-    const id = install(pkgWith("a"), { local: false }).id;
-    const version = join(engine, "versions", id);
-    chmodSync(join(version, "src", "a.mjs"), 0o644);
-    writeFileSync(join(version, "src", "a.mjs"), "tampered");
-    chmodSync(join(version, "README.md"), 0o644);
-    writeFileSync(join(version, "README.md"), "x");
-    chmodSync(join(version, "src", "a.mjs"), 0o444);
-    chmodSync(join(version, "README.md"), 0o444);
-    writeFileSync(join(version, "extra.txt"), "x");
-    chmodSync(join(version, "extra.txt"), 0o444);
-    const report = verifyVersion(engine, id);
-    assert.deepEqual(report.modified, ["README.md", "src/a.mjs"]);
-    assert.deepEqual(report.extra, ["extra.txt"]);
-    assert.equal(report.clean, false);
-  },
-);
+test("verifyVersion reports hand edits, deletions and extra files", () => {
+  const id = install(pkgWith("a"), { local: false }).id;
+  const version = join(engine, "versions", id);
+  chmodSync(join(version, "src", "a.mjs"), 0o644);
+  writeFileSync(join(version, "src", "a.mjs"), "tampered");
+  chmodSync(join(version, "README.md"), 0o644);
+  writeFileSync(join(version, "README.md"), "x");
+  chmodSync(join(version, "src", "a.mjs"), 0o444);
+  chmodSync(join(version, "README.md"), 0o444);
+  writeFileSync(join(version, "extra.txt"), "x");
+  chmodSync(join(version, "extra.txt"), 0o444);
+  const report = verifyVersion(engine, id);
+  assert.deepEqual(report.modified, ["README.md", "src/a.mjs"]);
+  assert.deepEqual(report.extra, ["extra.txt"]);
+  assert.equal(report.clean, false);
+});
 
 test("verifyVersion reports a missing file", () => {
   const id = install(pkgWith("a"), { local: false }).id;
@@ -658,47 +657,43 @@ test("verifyVersion reports a missing file", () => {
   assert.deepEqual(verifyVersion(engine, id).missing, ["gone.txt"]);
 });
 
-test(
-  "registry stores real, unique, sorted workspace paths",
-  { skip: !posix },
-  () => {
-    install(pkgWith("a"), { local: true });
-    const wsB = box.mkdir("ws-b");
-    const wsA = box.mkdir("ws-a");
-    symlinkSync(wsA, box.path("ws-link"));
-    const options = { engineHome: engine, homedir: home };
-    assert.equal(
-      registerWorkspace({ workspacePath: wsB, ...options }).changed,
-      true,
-    );
-    assert.equal(
-      registerWorkspace({ workspacePath: box.path("ws-link"), ...options })
-        .changed,
-      true,
-    );
-    assert.equal(
-      registerWorkspace({ workspacePath: wsA, ...options }).changed,
-      false,
-    );
-    assert.deepEqual(listWorkspaces(options), [wsA, wsB]);
-    assert.deepEqual(
-      JSON.parse(readFileSync(join(engine, "workspaces.json"), "utf8")),
-      {
-        schema: 1,
-        workspaces: [{ path: wsA }, { path: wsB }],
-      },
-    );
-    assert.equal(
-      unregisterWorkspace({ workspacePath: wsA, ...options }).changed,
-      true,
-    );
-    assert.equal(
-      unregisterWorkspace({ workspacePath: wsA, ...options }).changed,
-      false,
-    );
-    assert.deepEqual(listWorkspaces(options), [wsB]);
-  },
-);
+test("registry stores real, unique, sorted workspace paths", () => {
+  install(pkgWith("a"), { local: true });
+  const wsB = box.mkdir("ws-b");
+  const wsA = box.mkdir("ws-a");
+  symlinkSync(wsA, box.path("ws-link"), "junction");
+  const options = { engineHome: engine, homedir: home };
+  assert.equal(
+    registerWorkspace({ workspacePath: wsB, ...options }).changed,
+    true,
+  );
+  assert.equal(
+    registerWorkspace({ workspacePath: box.path("ws-link"), ...options })
+      .changed,
+    true,
+  );
+  assert.equal(
+    registerWorkspace({ workspacePath: wsA, ...options }).changed,
+    false,
+  );
+  assert.deepEqual(listWorkspaces(options), [wsA, wsB]);
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(engine, "workspaces.json"), "utf8")),
+    {
+      schema: 1,
+      workspaces: [{ path: wsA }, { path: wsB }],
+    },
+  );
+  assert.equal(
+    unregisterWorkspace({ workspacePath: wsA, ...options }).changed,
+    true,
+  );
+  assert.equal(
+    unregisterWorkspace({ workspacePath: wsA, ...options }).changed,
+    false,
+  );
+  assert.deepEqual(listWorkspaces(options), [wsB]);
+});
 
 test("registering an unchanged workspace leaves the registry file untouched", () => {
   install(pkgWith("a"), { local: true });
@@ -897,92 +892,80 @@ test("an install breaks a stale lock left by a crashed run", () => {
   assert.equal(existsSync(join(engine, ".lock")), false);
 });
 
-test(
-  "concurrent flips never expose a broken current",
-  { skip: !posix },
-  async () => {
-    const ids = ["a", "b"].map(
-      (label) => install(pkgWith(label), { local: true }).id,
-    );
-    const flippers = [1, 2, 3].map(() =>
-      run("flip", { engine, ids, rounds: 200 }),
-    );
-    let running = true;
-    const finished = Promise.all(flippers).then(() => {
-      running = false;
-    });
-    const failures = [];
-    let reads = 0;
-    while (running) {
-      try {
-        readlinkSync(join(engine, "current"));
-      } catch (error) {
-        if (error.code !== "EINVAL") failures.push(error.code);
-      }
-      const seen = currentVersion(engine);
-      if (!ids.includes(seen)) failures.push(String(seen));
-      reads += 1;
-      await new Promise((resolve) => setTimeout(resolve, 0));
+test("concurrent flips never expose a broken current", async () => {
+  const ids = ["a", "b"].map(
+    (label) => install(pkgWith(label), { local: true }).id,
+  );
+  const flippers = [1, 2, 3].map(() =>
+    run("flip", { engine, ids, rounds: 200 }),
+  );
+  let running = true;
+  const finished = Promise.all(flippers).then(() => {
+    running = false;
+  });
+  const failures = [];
+  let reads = 0;
+  while (running) {
+    try {
+      readlinkSync(join(engine, "current"));
+    } catch (error) {
+      if (error.code !== "EINVAL") failures.push(error.code);
     }
-    await finished;
-    assert.deepEqual(failures, []);
-    assert.ok(reads > 0);
-    assert.ok(ids.includes(currentVersion(engine)));
-    assert.deepEqual(
-      readdirSync(engine).filter((name) => name.startsWith(".current-")),
-      [],
-    );
-  },
-);
+    const seen = currentVersion(engine);
+    if (!ids.includes(seen)) failures.push(String(seen));
+    reads += 1;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  await finished;
+  assert.deepEqual(failures, []);
+  assert.ok(reads > 0);
+  assert.ok(ids.includes(currentVersion(engine)));
+  assert.deepEqual(
+    readdirSync(engine).filter((name) => name.startsWith(".current-")),
+    [],
+  );
+});
 
-test(
-  "concurrent installs of the same package copy once and agree",
-  { skip: !posix },
-  async () => {
-    const packageRoot = pkgWith("same");
-    prepareEngine({ engineHome: engine, homedir: home });
-    const results = await Promise.all(
-      [1, 2, 3, 4].map(() =>
-        run("install", {
-          engine,
-          packageRoot,
-          homedir: home,
-          local: true,
-          vouched: vouchedBy([packageRoot]),
-        }),
-      ),
-    );
-    assert.equal(new Set(results.map((r) => r.id)).size, 1);
-    assert.equal(results.filter((r) => !r.reused).length, 1);
-    assert.equal(currentVersion(engine), results[0].id);
-    assert.equal(listVersions(engine).length, 1);
-    assert.equal(verifyVersion(engine, results[0].id).clean, true);
-    assert.equal(existsSync(join(engine, ".lock")), false);
-  },
-);
+test("concurrent installs of the same package copy once and agree", async () => {
+  const packageRoot = pkgWith("same");
+  prepareEngine({ engineHome: engine, homedir: home });
+  const results = await Promise.all(
+    [1, 2, 3, 4].map(() =>
+      run("install", {
+        engine,
+        packageRoot,
+        homedir: home,
+        local: true,
+        vouched: vouchedBy([packageRoot]),
+      }),
+    ),
+  );
+  assert.equal(new Set(results.map((r) => r.id)).size, 1);
+  assert.equal(results.filter((r) => !r.reused).length, 1);
+  assert.equal(currentVersion(engine), results[0].id);
+  assert.equal(listVersions(engine).length, 1);
+  assert.equal(verifyVersion(engine, results[0].id).clean, true);
+  assert.equal(existsSync(join(engine, ".lock")), false);
+});
 
-test(
-  "concurrent installs of different packages serialize and keep a valid current",
-  { skip: !posix },
-  async () => {
-    const roots = ["p", "q", "r", "s"].map((label) => pkgWith(label));
-    prepareEngine({ engineHome: engine, homedir: home });
-    const results = await Promise.all(
-      roots.map((packageRoot) =>
-        run("install", {
-          engine,
-          packageRoot,
-          homedir: home,
-          local: true,
-          vouched: vouchedBy(roots),
-        }),
-      ),
-    );
-    assert.equal(new Set(results.map((r) => r.id)).size, 4);
-    const kept = listVersions(engine).map((v) => v.id);
-    assert.equal(kept.length, 3);
-    assert.ok(kept.includes(currentVersion(engine)));
-    for (const id of kept) assert.equal(verifyVersion(engine, id).clean, true);
-    assert.equal(existsSync(join(engine, ".lock")), false);
-  },
-);
+test("concurrent installs of different packages serialize and keep a valid current", async () => {
+  const roots = ["p", "q", "r", "s"].map((label) => pkgWith(label));
+  prepareEngine({ engineHome: engine, homedir: home });
+  const results = await Promise.all(
+    roots.map((packageRoot) =>
+      run("install", {
+        engine,
+        packageRoot,
+        homedir: home,
+        local: true,
+        vouched: vouchedBy(roots),
+      }),
+    ),
+  );
+  assert.equal(new Set(results.map((r) => r.id)).size, 4);
+  const kept = listVersions(engine).map((v) => v.id);
+  assert.equal(kept.length, 3);
+  assert.ok(kept.includes(currentVersion(engine)));
+  for (const id of kept) assert.equal(verifyVersion(engine, id).clean, true);
+  assert.equal(existsSync(join(engine, ".lock")), false);
+});

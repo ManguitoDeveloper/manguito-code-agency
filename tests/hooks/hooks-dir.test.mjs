@@ -17,12 +17,12 @@ import {
   isPrivateDir,
 } from "../../payload/core/lib/hooks/queue.mjs";
 import { runInSlot } from "../../payload/core/lib/hooks/test-slot.mjs";
+import { posixOnly } from "../helpers/platform.mjs";
 import { makeTempDir } from "../helpers/temp-dir.mjs";
 
 const root = makeTempDir("mca-hooks-dir-");
 after(() => rmSync(root, { recursive: true, force: true }));
 const uid = process.getuid?.();
-const posix = uid !== undefined;
 
 let counter = 0;
 function fresh() {
@@ -32,12 +32,16 @@ function fresh() {
   return { tmp, env: { TMPDIR: tmp }, dir: join(tmp, `agency-hooks-${uid}`) };
 }
 
-test("the default folder is per user and private", { skip: !posix }, () => {
-  const { env, dir } = fresh();
-  assert.equal(hooksDir(env), dir);
-  assert.equal(ensureHooksDir(env), dir);
-  assert.equal(lstatSync(dir).mode & 0o077, 0);
-});
+test(
+  "the default folder is per user and private",
+  posixOnly("mode bits and owner ids"),
+  () => {
+    const { env, dir } = fresh();
+    assert.equal(hooksDir(env), dir);
+    assert.equal(ensureHooksDir(env), dir);
+    assert.equal(lstatSync(dir).mode & 0o077, 0);
+  },
+);
 
 const WIN_TEMP = "C:\\Users\\me\\AppData\\Local\\Temp";
 const hooksDirTable = [
@@ -94,19 +98,23 @@ const planters = {
 };
 
 for (const [label, plant] of Object.entries(planters)) {
-  test(`the default folder is refused: ${label}`, { skip: !posix }, () => {
-    const { tmp, env, dir } = fresh();
-    plant(dir, tmp);
-    const asOther = label.includes("someone else") ? uid + 1 : uid;
-    assert.equal(isPrivateDir(dir, { uid: asOther }), false);
-    assert.equal(ensureHooksDir(env, { uid: asOther }), null);
-  });
+  test(
+    `the default folder is refused: ${label}`,
+    posixOnly("mode bits, owner ids and symlinks"),
+    () => {
+      const { tmp, env, dir } = fresh();
+      plant(dir, tmp);
+      const asOther = label.includes("someone else") ? uid + 1 : uid;
+      assert.equal(isPrivateDir(dir, { uid: asOther }), false);
+      assert.equal(ensureHooksDir(env, { uid: asOther }), null);
+    },
+  );
 }
 
 for (const label of Object.keys(planters).slice(1)) {
   test(
     `queue and test slot skip a refused folder: ${label}`,
-    { skip: !posix },
+    posixOnly("mode bits, owner ids and symlinks"),
     async () => {
       const { tmp, env, dir } = fresh();
       planters[label](dir, tmp);

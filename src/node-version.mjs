@@ -1,4 +1,4 @@
-export const MIN_NODE_MAJOR = 22;
+const MIN_NODE_MAJOR = 22;
 
 export function nodeVersionProblem(version = process.versions.node) {
   const major = Number.parseInt(version.split(".")[0], 10);

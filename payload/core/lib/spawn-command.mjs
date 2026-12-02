@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { posix, win32 } from "node:path";
+import { win32 } from "node:path";
 
 const SHIM_EXTENSIONS = new Set([".cmd", ".bat"]);
 const REFUSED = /[%!^"&|<>\r\n\0]/;
@@ -80,7 +80,7 @@ export function planSpawn(
   if (platform !== "win32") return plain;
   const found = resolveOnWindows(program, { env, exists });
   if (found === null) throw new NotFound(program);
-  if (!SHIM_EXTENSIONS.has(posix.extname(found.toLowerCase()))) {
+  if (!SHIM_EXTENSIONS.has(win32.extname(found.toLowerCase()))) {
     return { ...plain, file: found };
   }
   return shimPlan(found, args, env);

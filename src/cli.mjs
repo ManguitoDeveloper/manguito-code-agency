@@ -72,6 +72,10 @@ import {
   trustedEngineDirs,
 } from "../payload/core/lib/workspace-trust.mjs";
 import { canonicalPath } from "../payload/core/lib/canonical-path.mjs";
+import {
+  checkClaudeVersion,
+  detectClaudeVersion,
+} from "../payload/core/lib/doctor/claude-version.mjs";
 
 const defaultPackageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -357,7 +361,16 @@ async function commandInit(opts, ctx, io) {
     : `installed version ${installed.id}`;
   io.out(`Engine ${installed.engine}: ${engineNote}`);
   printReport(io, session.report);
+  warnOldClaude(io, session, pathOptions);
   return session.report.attention ? 1 : 0;
+}
+
+function warnOldClaude(io, session, pathOptions) {
+  const kit = effectiveKit(session.ws, session.payloadRoot);
+  if (kit.harnesses?.claude?.enabled !== true) return;
+  checkClaudeVersion((_id, status, message) => {
+    if (status === "warn") io.out(`Warning: ${message}`);
+  }, detectClaudeVersion(pathOptions));
 }
 
 async function commandUpgrade(opts, ctx, io) {

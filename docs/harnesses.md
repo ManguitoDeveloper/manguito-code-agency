@@ -47,12 +47,12 @@ Antigravity's PostToolUse can only return `{}`, which is why warnings go through
 
 ### Windows
 
-| Part                | Claude Code                                                                                                             | Antigravity                                        |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| Hook command        | Exec form (`command: node`, `args`), no shell, on every OS. Needs Claude Code 2.1.139 or newer; `mca doctor` checks it. | `node ./core/bin/agency.mjs hook ...`              |
-| Shell tools guarded | Bash (Git Bash paths such as `/c/...` are read as `C:/...`), PowerShell and Monitor                                     | Same checker; Antigravity on Windows is unverified |
-| PowerShell guard    | A subset: redirects, write and delete cmdlets, nested shells, `cmd /c`. Anything it cannot read gets `ask`.             | n/a                                                |
-| Skills and `core`   | Copies, refreshed by `mca upgrade`                                                                                      | Copies                                             |
+| Part                | Claude Code                                                                                                                                | Antigravity                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| Hook command        | Exec form (`command: node`, `args`), no shell, on every OS. Needs Claude Code 2.1.139 or newer; `mca doctor` checks it.                    | `node ./core/bin/agency.mjs hook ...`              |
+| Shell tools guarded | Bash (Git Bash paths such as `/c/...` are read as `C:/...`), PowerShell and Monitor                                                        | Same checker; Antigravity on Windows is unverified |
+| PowerShell guard    | A subset: redirects, write and delete cmdlets, nested shells, `cmd /c`. Anything it cannot read gets `ask`.                                | n/a                                                |
+| Skills and `core`   | Copies, refreshed by `mca upgrade`. Third-party skills are not linked on Windows, so Claude Code does not see them; copies come in v0.1.2. | Copies                                             |
 
 ## Later
 

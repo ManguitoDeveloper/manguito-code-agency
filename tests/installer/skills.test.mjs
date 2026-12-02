@@ -191,6 +191,12 @@ test("init prints name, repo and license, then installs matching skills without 
       "../../.agents/skills/gestures",
     );
   }
+  if (onWindows) {
+    assert.match(
+      result.out,
+      /\.claude\/skills\/gestures.*Windows: no link permission/,
+    );
+  }
   const record = world.lock().thirdParty.find((s) => s.name === "gestures");
   assert.equal(record.repo, "emilkowalski/skills");
   assert.equal(record.commit, "cdc447ac47ade70daa931b5134a56f9ba0b26e95");

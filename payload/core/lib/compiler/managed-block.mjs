@@ -51,7 +51,8 @@ export function locateBlock(text) {
   for (const line of lines) {
     const marker = line.trimEnd();
     if (marker === beginMarker) begins.push(offset);
-    if (marker === endMarker) ends.push(offset + marker.length);
+    if (marker === endMarker)
+      ends.push(offset + line.replace(/\r$/, "").length);
     offset += line.length + 1;
   }
   if (begins.length === 0 && ends.length === 0) return null;

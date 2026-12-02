@@ -208,8 +208,7 @@ export function workspaceEngineHome(workspace, kitConfig) {
 
 export function relativeEngineHome(workspace, engineDir, pathModule = path) {
   const rel = pathModule.relative(workspace, engineDir);
-  if (pathModule.isAbsolute(rel)) return engineDir;
-  return rel.replaceAll("\\", "/");
+  return (pathModule.isAbsolute(rel) ? engineDir : rel).replaceAll("\\", "/");
 }
 
 export function isValidWorkspace(workspace, engineDir) {

@@ -5,6 +5,11 @@ export const onWindows = process.platform === "win32";
 export const posixOnly = (reason) =>
   onWindows ? { skip: `POSIX only: ${reason}` } : {};
 
+export const unprivilegedPosixOnly = (reason) =>
+  onWindows || process.getuid?.() === 0
+    ? { skip: `POSIX and not root: ${reason}` }
+    : {};
+
 export const windowsOnly = (reason) =>
   onWindows ? {} : { skip: `Windows only: ${reason}` };
 

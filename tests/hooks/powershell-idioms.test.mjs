@@ -6,7 +6,7 @@ import { splitPowerShell } from "../../payload/core/lib/hooks/powershell.mjs";
 const world = makeHookWorld();
 after(() => world.cleanup());
 const ws = world.workspace;
-const { powershell } = guardDriver(world);
+const { powershell, shell } = guardDriver(world);
 
 const quoting = [
   ["a colon value in quotes", `Set-Content -Path:'${ws}/.agents/kit.json' x`],
@@ -241,6 +241,16 @@ const launchers = [
   ],
   ["iwr without a file", "iwr https://example.invalid/k", "pass"],
   [
+    "a delete whose only value is taken by -Include",
+    `Remove-Item -Include ${ws} -Recurse`,
+    "ask",
+  ],
+  [
+    "a delete with a path after -Include",
+    `Remove-Item -Include x ${ws}/free`,
+    "pass",
+  ],
+  [
     "a static write",
     `[IO.File]::WriteAllText('${ws}/.agents/kit.json','{}')`,
     "ask",
@@ -262,6 +272,29 @@ const rows = [
 for (const [name, command, expected] of rows) {
   test(`powershell idiom: ${name}`, () => {
     assert.equal(powershell(command, ws), expected, command);
+  });
+}
+
+const bashToPowerShell = [
+  ["positional script", `pwsh "Remove-Item -Recurse ${ws}"`, "deny"],
+  [
+    "positional script after flags",
+    `pwsh -NoProfile -ExecutionPolicy Bypass "Remove-Item -Recurse ${ws}"`,
+    "deny",
+  ],
+  ["slash command", `powershell.exe /c "Remove-Item -Recurse ${ws}"`, "deny"],
+  ["-Command", "pwsh -c 'rm -r ~'", "deny"],
+  ["-File", "pwsh -File x.ps1", "ask"],
+  ["-f", "pwsh -f x.ps1", "ask"],
+  ["-CommandWithArgs", "pwsh -CommandWithArgs 'x' y", "ask"],
+  ["-cwa", "pwsh -cwa x y", "ask"],
+  ["-EncodedCommand", "pwsh -ec AAAA", "ask"],
+  ["a harmless script", `pwsh -NoProfile "Get-Date"`, "pass"],
+];
+
+for (const [name, command, expected] of bashToPowerShell) {
+  test(`bash to powershell: ${name}`, () => {
+    assert.equal(shell(command, ws), expected, command);
   });
 }
 

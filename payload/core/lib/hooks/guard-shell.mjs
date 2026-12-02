@@ -4,7 +4,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import {
   ENCODED,
   ENCODED_FLAG,
+  SCRIPT_FILE,
   createPowerShellChecker,
+  scriptStart,
 } from "./guard-powershell.mjs";
 import { normalizeMsysPath } from "./msys-paths.mjs";
 import {
@@ -26,7 +28,6 @@ import {
 const DROP = /\bdrop\s+(?:database|schema)\b/i;
 const SHELLS = new Set(["bash", "sh", "zsh", "dash"]);
 const POWERSHELLS = new Set(["powershell", "pwsh"]);
-const COMMAND_FLAG = /^-c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?$/i;
 const PATH_WRITERS = new Set([
   "rm",
   "mv",
@@ -340,9 +341,12 @@ export function createShellChecker(
     if (args.some((arg) => ENCODED_FLAG.test(arg))) {
       return result("ask", ENCODED);
     }
-    const at = args.findIndex((arg) => COMMAND_FLAG.test(arg));
-    if (at === -1 || at + 1 >= args.length || depth >= MAX_DEPTH) return null;
-    return checkPowerShell(args.slice(at + 1).join(" "), cwd, depth + 1);
+    const start = scriptStart(
+      args.map((text) => ({ text, quoted: false, dynamic: false })),
+    );
+    if (start === -2) return result("ask", SCRIPT_FILE);
+    if (start === -1 || start >= args.length || depth >= MAX_DEPTH) return null;
+    return checkPowerShell(args.slice(start).join(" "), cwd, depth + 1);
   }
 
   function checkSegment(tokens, cwd, depth) {

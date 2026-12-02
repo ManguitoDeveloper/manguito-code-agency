@@ -21,7 +21,11 @@ export function slugify(name) {
 }
 
 export function assertSlug(slug) {
-  if (typeof slug !== "string" || !SLUG.test(slug)) {
+  if (
+    typeof slug !== "string" ||
+    !SLUG.test(slug) ||
+    WINDOWS_RESERVED.test(slug)
+  ) {
     throw new MemoryError(`invalid slug: ${slug}`);
   }
 }

@@ -27,6 +27,9 @@ function waitSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+const ENGINE_LINK_HINT =
+  "Choose an engine folder on a filesystem that allows links (--engine <dir>).";
+
 function suffix() {
   return `${process.pid}-${randomBytes(4).toString("hex")}`;
 }
@@ -47,7 +50,11 @@ function tools({ platform = process.platform, fs = {}, sleep = waitSync }) {
   };
 }
 
-export function makeLink(target, path, { symlink = symlinkSync, type } = {}) {
+export function makeLink(
+  target,
+  path,
+  { symlink = symlinkSync, type, hint = "" } = {},
+) {
   try {
     if (type === undefined) symlink(target, path);
     else symlink(target, path, type);
@@ -55,7 +62,7 @@ export function makeLink(target, path, { symlink = symlinkSync, type } = {}) {
     if (error.code !== "EPERM" && error.code !== "EACCES") throw error;
     throw new EngineCurrentError(
       "SYMLINK_UNAVAILABLE",
-      `Cannot create ${path} here (${error.code}); links are not available. Rerun with --copy`,
+      `Cannot create ${path} here (${error.code}); links are not available.${hint === "" ? "" : ` ${hint}`}`,
     );
   }
 }
@@ -110,7 +117,10 @@ export function flipCurrent(dir, id, options = {}) {
   const retry = { platform, sleep };
   const symlink = io.symlinkSync;
   if (platform !== "win32") {
-    makeLink(posix.join("versions", id), temp, { symlink });
+    makeLink(posix.join("versions", id), temp, {
+      symlink,
+      hint: ENGINE_LINK_HINT,
+    });
     try {
       renameRetry(temp, current, { rename: io.renameSync, ...retry });
     } catch (error) {
@@ -119,7 +129,11 @@ export function flipCurrent(dir, id, options = {}) {
     }
     return;
   }
-  makeLink(join(dir, "versions", id), temp, { symlink, type: "junction" });
+  makeLink(join(dir, "versions", id), temp, {
+    symlink,
+    type: "junction",
+    hint: ENGINE_LINK_HINT,
+  });
   const aside = join(dir, `${ASIDE_PREFIX}${suffix()}`);
   const rename = (from, to) =>
     renameRetry(from, to, { rename: io.renameSync, ...retry });

@@ -359,6 +359,9 @@ function isLink(abs) {
   }
 }
 
+const CLAUDE_LINK_UNAVAILABLE =
+  "Windows: no link permission, so Claude Code does not see this skill; Antigravity does";
+
 export function claudeLinkable(platform = process.platform) {
   return platform !== "win32";
 }
@@ -384,6 +387,9 @@ export function installFetched(session, entry, files) {
   );
   const kit = effectiveKit(ws, session.payloadRoot);
   const claudeOn = kit.harnesses?.claude?.enabled === true;
+  if (claudeOn && !claudeLinkable()) {
+    report.skip(claudeLink(entry.name), CLAUDE_LINK_UNAVAILABLE);
+  }
   if (claudeOn && claudeLinkable()) {
     const link = claudeLink(entry.name);
     if (existsSync(join(ws, link)) || isLink(join(ws, link))) {

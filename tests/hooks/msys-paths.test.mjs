@@ -1,6 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { makeHookWorld, guardDriver } from "../helpers/hooks-fixture.mjs";
+import { onWindows, windowsOnly } from "../helpers/platform.mjs";
 import {
   nativeHome,
   normalizeMsysPath,
@@ -69,7 +70,6 @@ for (const [name, env, platform, expected] of homeTable) {
   });
 }
 
-const onWindows = process.platform === "win32";
 const world = onWindows ? makeHookWorld() : null;
 after(() => world?.cleanup());
 
@@ -81,7 +81,7 @@ function msysForm(path) {
 
 test(
   "a Git Bash redirect into a protected file is denied",
-  { skip: !onWindows },
+  windowsOnly("MSYS path forms exist only under Git Bash"),
   () => {
     const { shell } = guardDriver(world);
     const target = msysForm(world.workspace);

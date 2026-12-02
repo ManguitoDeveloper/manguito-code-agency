@@ -8,6 +8,7 @@ import {
   parseVersion,
 } from "../../payload/core/lib/doctor/claude-version.mjs";
 import { makeWorld } from "../helpers/mca-fixture.mjs";
+import { posixOnly } from "../helpers/platform.mjs";
 
 const parseTable = [
   ["a typical line", "2.1.139 (Claude Code)", "2.1.139"],
@@ -66,7 +67,7 @@ const doctorTable = [
 for (const [name, output, status, message] of doctorTable) {
   test(
     `doctor reports the Claude Code version: ${name}`,
-    { skip: process.platform === "win32" },
+    posixOnly("the fake claude is a shell script"),
     async () => {
       const pathEnv = fakeClaude(output);
       const result = await world.mca(["doctor"], { pathOptions: { pathEnv } });
@@ -77,6 +78,32 @@ for (const [name, output, status, message] of doctorTable) {
       assert.equal(line.slice(0, 4), status);
       assert.match(line, message);
       assert.equal(result.code, 0, result.out);
+    },
+  );
+}
+
+const initTable = [
+  [
+    "an older release",
+    "2.1.100 (Claude Code)",
+    /Warning: Claude Code 2\.1\.100/,
+  ],
+  ["the minimum release", "2.1.139 (Claude Code)", null],
+  ["output that is not a version", "hello", null],
+];
+
+for (const [name, output, warning] of initTable) {
+  test(
+    `init warns about the Claude Code version only when it is too old: ${name}`,
+    posixOnly("the fake claude is a shell script"),
+    async () => {
+      const pathEnv = fakeClaude(output);
+      const result = await world.mca(["init", "--yes", "--no-third-party"], {
+        pathOptions: { pathEnv },
+      });
+      assert.equal(result.code, 0, result.out);
+      if (warning === null) assert.doesNotMatch(result.out, /Warning: Claude/);
+      else assert.match(result.out, warning);
     },
   );
 }

@@ -167,22 +167,18 @@ test("removeTree does not touch attributes on linux and surfaces the error", () 
   );
 });
 
-test(
-  "clearReadOnly makes every file in a tree writable",
-  { skip: process.platform === "win32" },
-  () => {
-    const box = makeSandbox();
-    try {
-      const file = join(box.mkdir("v", "sub"), "f.txt");
-      writeFileSync(file, "x");
-      chmodSync(file, 0o444);
-      clearReadOnly(box.path("v"));
-      writeFileSync(file, "y");
-    } finally {
-      box.cleanup();
-    }
-  },
-);
+test("clearReadOnly makes every file in a tree writable", () => {
+  const box = makeSandbox();
+  try {
+    const file = join(box.mkdir("v", "sub"), "f.txt");
+    writeFileSync(file, "x");
+    chmodSync(file, 0o444);
+    clearReadOnly(box.path("v"));
+    writeFileSync(file, "y");
+  } finally {
+    box.cleanup();
+  }
+});
 
 function linkFs(overrides = {}) {
   const { calls, record, sleep } = recorder();
@@ -213,7 +209,8 @@ test("a failing symlink raises SYMLINK_UNAVAILABLE before anything is written", 
       (error) =>
         error instanceof EngineCurrentError &&
         error.code === "SYMLINK_UNAVAILABLE" &&
-        /--copy/.test(error.message),
+        /--engine/.test(error.message) &&
+        !/--copy/.test(error.message),
     );
     assert.deepEqual(
       calls.map(([name]) => name),
@@ -234,6 +231,22 @@ test("makeLink maps permission failures and passes other errors through", () => 
     },
   );
 });
+
+for (const [label, hint, expected] of [
+  ["without a hint", undefined, /links are not available\.$/],
+  [
+    "with the caller's hint",
+    "Do this.",
+    /links are not available\. Do this\.$/,
+  ],
+]) {
+  test(`makeLink words the permission failure ${label}`, () => {
+    assert.throws(
+      () => makeLink("t", "p", { symlink: failingTimes(1, "EPERM"), hint }),
+      { code: "SYMLINK_UNAVAILABLE", message: expected },
+    );
+  });
+}
 
 test("win32 flips by creating a junction, moving the old one aside and removing it", () => {
   const { calls, fs, sleep } = linkFs();
@@ -398,6 +411,27 @@ test("a lock file held by a pending delete retries on win32 and fails on linux",
     assert.throws(() => acquireLock(dir, { platform: "linux", open }), {
       code: "EPERM",
     });
+  } finally {
+    box.cleanup();
+  }
+});
+
+test("a lasting permission error on the lock shows in the timeout message", () => {
+  const box = makeSandbox();
+  try {
+    const open = () => {
+      throw failure("EACCES");
+    };
+    assert.throws(
+      () =>
+        acquireLock(box.mkdir("lock"), {
+          platform: "win32",
+          open,
+          timeoutMs: 50,
+          retryMs: 5,
+        }),
+      { code: "LOCK_TIMEOUT", message: /last error: EACCES/ },
+    );
   } finally {
     box.cleanup();
   }

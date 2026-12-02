@@ -174,7 +174,7 @@ const engineHomeRows = [
   ["posix sibling", posix, "/w/ws", "/w/engine", "../engine"],
   ["win32 sibling", win32, "C:\\w\\ws", "C:\\w\\engine", "../engine"],
   ["win32 nested", win32, "C:\\w\\ws", "C:\\w\\ws\\e\\x", "e/x"],
-  ["win32 other drive", win32, "C:\\w\\ws", "D:\\engine", "D:\\engine"],
+  ["win32 other drive", win32, "C:\\w\\ws", "D:\\engine", "D:/engine"],
 ];
 
 for (const [name, pathModule, workspace, engine, expected] of engineHomeRows) {

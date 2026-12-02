@@ -12,8 +12,8 @@ import {
   parseHarnessOverride,
 } from "../../src/installer/detect.mjs";
 import { makeSandbox } from "../helpers/installer-fixture.mjs";
+import { posixOnly } from "../helpers/platform.mjs";
 
-const posix = process.platform !== "win32";
 let box;
 
 beforeEach(() => {
@@ -98,7 +98,7 @@ test("findGitRoot walks up and returns null outside a work tree", () => {
 
 test(
   "detectWorkspace resolves symlinked folders to their real path",
-  { skip: !posix },
+  posixOnly("symlinks need a privilege on Windows"),
   () => {
     box.repo("real", "a");
     box.repo("real", "b");
@@ -191,7 +191,7 @@ const harnessCases = [
 ];
 
 for (const [label, files, bins, expected] of harnessCases) {
-  test(`detectHarnesses: ${label}`, { skip: !posix }, () => {
+  test(`detectHarnesses: ${label}`, () => {
     box.mkdir("ws");
     for (const file of files) box.write(`ws/${file}`);
     const pathEnv = binDir(...bins);
@@ -212,6 +212,26 @@ for (const [label, files, bins, expected] of harnessCases) {
   });
 }
 
+const winPathRows = [
+  ["claude", "claude.CMD", ".EXE;.CMD", "claude on PATH"],
+  ["claude", "claude.EXE", ".EXE;.CMD;.BAT", "claude on PATH"],
+  ["antigravity", "agy.CMD", ".COM;.EXE;.CMD", "agy on PATH"],
+];
+
+for (const [harness, file, pathExt, signal] of winPathRows) {
+  test(`detectHarnesses on win32 finds ${file} through PATHEXT ${pathExt}`, () => {
+    box.mkdir("ws");
+    box.write(`bin/${file}`);
+    chmodSync(box.path("bin", file), 0o755);
+    const result = detectHarnesses(box.path("ws"), {
+      pathEnv: box.path("bin"),
+      platform: "win32",
+      pathExt,
+    });
+    assert.deepEqual(result.harnesses[harness].signals, [signal]);
+  });
+}
+
 test("other harness folders are reported as unsupported", () => {
   box.mkdir("ws", ".cursor");
   box.mkdir("ws", ".codex");
@@ -221,7 +241,7 @@ test("other harness folders are reported as unsupported", () => {
 
 test(
   "findOnPath ignores non-executable files and missing names",
-  { skip: !posix },
+  posixOnly("the execute bit"),
   () => {
     box.write("bin/claude", "x");
     chmodSync(box.path("bin", "claude"), 0o644);

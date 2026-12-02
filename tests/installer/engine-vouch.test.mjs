@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { onWindows } from "../helpers/platform.mjs";
+import { onWindows, unprivilegedPosixOnly } from "../helpers/platform.mjs";
 import { copyForgedCore, forgeVersion } from "../helpers/engine-plant.mjs";
 import {
   clonePackage,
@@ -178,9 +178,7 @@ for (const [label, version, expected] of newerRows) {
 
 test(
   "MCA-86: an unreadable version is unvouched; plan and doctor do not crash",
-  {
-    skip: process.platform === "win32" || process.getuid?.() === 0,
-  },
+  unprivilegedPosixOnly("mode 000 is not enforced on Windows or for root"),
   async () => {
     await world.mca(quiet, { packageRoot: release("0.0.5").dir });
     const payload = join(world.engine, "versions", "0.0.5", "payload");

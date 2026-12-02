@@ -108,8 +108,10 @@ const PROVIDER =
   "Guard: this PowerShell path uses a provider or drive the guard does not know. Confirm it by hand.";
 const STATIC =
   "Guard: a .NET static call can write or delete files the guard cannot see. Confirm it by hand.";
-const SCRIPT_FILE =
+export const SCRIPT_FILE =
   "Guard: a PowerShell script file or argument list cannot be read. Confirm it by hand.";
+const NO_PATH =
+  "Guard: this PowerShell delete names no path the guard can read. Name the path or confirm it by hand.";
 const CMD_UNREADABLE =
   "Guard: this cmd.exe command uses syntax the guard cannot read. Confirm it by hand.";
 export const ENCODED =
@@ -286,7 +288,7 @@ function specFor(name, args) {
   return null;
 }
 
-function scriptStart(rest) {
+export function scriptStart(rest) {
   for (let at = 0; at < rest.length; at += 1) {
     const flag = optionName(rest[at]);
     if (flag === null) return at;
@@ -448,6 +450,9 @@ export function createPowerShellChecker(host) {
     const empty = spec.writes.length + spec.removes.length === 0;
     if (segment.piped && empty && !DOWNLOADERS.has(name)) {
       return result("ask", PIPED);
+    }
+    if (REMOVERS.has(name) && spec.removes.length === 0) {
+      return result("ask", NO_PATH);
     }
     return checkSpec(spec, state, segment);
   }

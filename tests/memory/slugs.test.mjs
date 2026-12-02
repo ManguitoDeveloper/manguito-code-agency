@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { slugify } from "../../payload/core/lib/memory/entry.mjs";
+import { assertSlug, slugify } from "../../payload/core/lib/memory/entry.mjs";
 
 const cases = [
   ["con", "con-note"],
@@ -18,5 +18,22 @@ const cases = [
 for (const [name, slug] of cases) {
   test(`slugify ${JSON.stringify(name)} gives ${slug}`, () => {
     assert.equal(slugify(name), slug);
+  });
+}
+
+const slugRows = [
+  ["con", false],
+  ["nul", false],
+  ["com1", false],
+  ["lpt9", false],
+  ["console", true],
+  ["com10", true],
+  ["con-note", true],
+];
+
+for (const [slug, accepted] of slugRows) {
+  test(`assertSlug ${accepted ? "accepts" : "rejects"} ${slug}`, () => {
+    if (accepted) assert.doesNotThrow(() => assertSlug(slug));
+    else assert.throws(() => assertSlug(slug), /invalid slug/);
   });
 }
