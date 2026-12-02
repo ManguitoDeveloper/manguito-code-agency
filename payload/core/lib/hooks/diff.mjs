@@ -22,6 +22,7 @@ function git(repo, args) {
       encoding: "utf8",
       maxBuffer: MAX_BUFFER,
       stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
       env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
     },
   );

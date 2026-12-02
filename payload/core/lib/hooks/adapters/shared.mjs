@@ -6,6 +6,7 @@ export function blankEvent(harness) {
     tool: "",
     paths: [],
     command: "",
+    shellDialect: "bash",
     content: "",
     prompt: "",
     sessionId: "",

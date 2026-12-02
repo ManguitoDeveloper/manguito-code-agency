@@ -8,6 +8,7 @@ import {
   skipVariable,
 } from "./config.mjs";
 import { gates } from "./gates/index.mjs";
+import { nativeHome, normalizeMsysPath } from "./msys-paths.mjs";
 
 const RANK = { pass: 0, warn: 1, ask: 2, block: 3 };
 
@@ -45,7 +46,7 @@ function dispatch({ adapter, eventName, stdin, env }) {
   const normalized = adapter.normalize(stdin, env);
   if (!normalized) return "";
   const event = { ...normalized, event: eventName };
-  const homedir = env.HOME || undefined;
+  const homedir = nativeHome(env);
   const starts = [env.CLAUDE_PROJECT_DIR, ...event.workspaceRoots, event.cwd];
   const { workspace: trusted, reason } = inspectWorkspace(starts, {
     env,
@@ -56,7 +57,7 @@ function dispatch({ adapter, eventName, stdin, env }) {
   if (!kit) return "";
   event.workspaceDir = workspace;
   event.paths = event.paths.map((path) =>
-    resolve(event.cwd || workspace, path),
+    resolve(event.cwd || workspace, normalizeMsysPath(path)),
   );
   const ctx = buildContext({
     workspace,

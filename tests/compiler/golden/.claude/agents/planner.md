@@ -3,7 +3,7 @@ name: planner
 description: "Plans work: steps, owners, tests. Writes plans only."
 model: opus
 effort: high
-tools: Read, Grep, Glob, Write, Bash
+tools: Read, Grep, Glob, Write, Bash, PowerShell
 generated-by: manguito-code-agency
 ---
 

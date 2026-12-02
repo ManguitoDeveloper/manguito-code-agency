@@ -122,7 +122,18 @@ export function isEmptyObject(value) {
 }
 
 function isKitCommand(hook, marker) {
-  return typeof hook?.command === "string" && hook.command.includes(marker);
+  if (
+    typeof hook?.command === "string" &&
+    hook.command.includes(marker.shellForm)
+  ) {
+    return true;
+  }
+  const script = Array.isArray(hook?.args) ? hook.args[0] : undefined;
+  return (
+    typeof script === "string" &&
+    script.endsWith(marker.script) &&
+    hook.args[1] === "hook"
+  );
 }
 
 function holdsKitCommand(group, marker) {

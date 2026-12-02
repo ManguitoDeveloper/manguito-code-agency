@@ -25,6 +25,7 @@ import {
   hasFailure,
   runWorkspaceChecks,
 } from "../../payload/core/lib/doctor/index.mjs";
+import { detectClaudeVersion } from "../../payload/core/lib/doctor/claude-version.mjs";
 import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 
 function checkVouched(add, { dir, id, packageRoot }) {
@@ -242,6 +243,7 @@ export function runDoctor({
         lock,
         homedir,
         currentVersion: engine.id,
+        claudeVersion: () => detectClaudeVersion(pathOptions),
       }),
     );
   }

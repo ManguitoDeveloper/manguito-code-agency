@@ -175,6 +175,14 @@ export function guardDriver(world) {
           tool_input: { command },
         }),
       ),
+    powershell: (command, cwd = world.workspace) =>
+      decide(
+        world.fixture("claude", "pre-tool-bash", {
+          tool_name: "PowerShell",
+          cwd,
+          tool_input: { command },
+        }),
+      ),
     write: (path, content = "x", tool = "Write") =>
       decide(
         world.fixture("claude", "pre-tool-write", {

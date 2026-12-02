@@ -3,7 +3,7 @@ name: builder
 description: "Builds one approved step."
 model: sonnet
 effort: xhigh
-tools: Read, Grep, Glob, Write, Edit, Bash, WebFetch, WebSearch, Agent
+tools: Read, Grep, Glob, Write, Edit, Bash, PowerShell, WebFetch, WebSearch, Agent
 generated-by: manguito-code-agency
 ---
 

@@ -478,7 +478,7 @@ const roleMapCases = [
   [
     "claude lists search tools",
     ".claude/agents/explorer.md",
-    /^tools: Read, Grep, Glob, Bash$/m,
+    /^tools: Read, Grep, Glob, Bash, PowerShell$/m,
     true,
   ],
   [

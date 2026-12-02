@@ -3,7 +3,7 @@ name: explorer
 description: "Cheap read-only code search."
 model: haiku
 effort: low
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, PowerShell
 omitClaudeMd: true
 generated-by: manguito-code-agency
 ---

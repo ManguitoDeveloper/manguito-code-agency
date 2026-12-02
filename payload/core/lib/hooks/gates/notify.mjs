@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
 import { basename } from "node:path";
+import { spawnCommand } from "../../spawn-command.mjs";
 import { tokenize } from "../shell.mjs";
 import {
   firstLine,
@@ -19,7 +19,7 @@ function launch(command, title, line) {
   const [program, ...args] = tokenize(command);
   if (!program) return;
   try {
-    const child = spawn(program, [...args, title, line], {
+    const child = spawnCommand(program, [...args, title, line], {
       detached: true,
       stdio: "ignore",
       env: {

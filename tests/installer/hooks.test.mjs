@@ -7,11 +7,10 @@ import {
   editJson,
   fixtureJson,
   fixtureText,
-  kitCommands,
+  kitHooks,
   quiet,
 } from "../helpers/config-fixture.mjs";
 
-const claudeMarker = '.agents/core/bin/agency.mjs" hook';
 const claudeEvents = [
   "PreToolUse",
   "PostToolUse",
@@ -29,9 +28,7 @@ beforeEach(() => {
 afterEach(() => world.cleanup());
 
 function kitCounts(settings) {
-  return claudeEvents.map(
-    (event) => kitCommands(settings, event, claudeMarker).length,
-  );
+  return claudeEvents.map((event) => kitHooks(settings, event).length);
 }
 
 function runEngine(args, { cwd = world.ws, extraEnv = {}, input } = {}) {
@@ -104,7 +101,7 @@ test("a user entry added after install keeps its place and the kit entry stays s
   await world.mca(quiet);
   const list = world.json(".claude/settings.json").hooks.PreToolUse;
   assert.equal(list.length, 2);
-  assert.match(list[0].hooks[0].command, /--event pre-tool$/);
+  assert.equal(list[0].hooks[0].args.at(-1), "pre-tool");
   assert.equal(list[1].hooks[0].command, "node ./late.mjs");
 });
 
@@ -210,17 +207,21 @@ test("agency.mjs doctor runs from the workspace without mca", async () => {
   assert.match(broken.stdout, /^FAIL hooks-claude:.*SessionStart/m);
 });
 
-test("the generated Claude command denies a recorded force push to main", async () => {
+test("the generated Claude exec-form hook denies a recorded force push to main", async () => {
   await world.mca(quiet);
   const [group] = world.json(".claude/settings.json").hooks.PreToolUse;
   const payload = fixtureText("claude-pre-tool-force-push.json").replaceAll(
     "__WS__",
     world.ws,
   );
-  const run = runEngine(["sh", "-c", group.hooks[0].command], {
-    extraEnv: { CLAUDE_PROJECT_DIR: world.ws },
-    input: payload,
-  });
+  const { command, args } = group.hooks[0];
+  const run = runEngine(
+    [
+      command,
+      ...args.map((arg) => arg.replace("${CLAUDE_PROJECT_DIR}", world.ws)),
+    ],
+    { extraEnv: { CLAUDE_PROJECT_DIR: world.ws }, input: payload },
+  );
   assert.equal(run.status, 0, run.stderr);
   const output = JSON.parse(run.stdout).hookSpecificOutput;
   assert.equal(output.permissionDecision, "deny");
@@ -241,4 +242,70 @@ test("the generated Antigravity command answers a clean event with an explicit a
   });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout), { decision: "allow" });
+});
+
+const userBefore = {
+  hooks: [{ type: "command", command: "node ./before.mjs" }],
+};
+const userAfter = { hooks: [{ type: "command", command: "node ./after.mjs" }] };
+const userInGroup = { type: "command", command: "node ./shared.mjs" };
+
+function zeroOneZeroSettings() {
+  const hooks = fixtureJson("claude-hooks-0.1.0.json");
+  hooks.PreToolUse = [userBefore, ...hooks.PreToolUse, userAfter];
+  hooks.Stop[0].hooks.push(userInGroup);
+  hooks.Notification = [userAfter];
+  return { hooks, model: "opus" };
+}
+
+test("a 0.1.0 settings file is migrated in place: one exec-form entry per event, user hooks untouched", async () => {
+  world.box.write(
+    "ws/.claude/settings.json",
+    JSON.stringify(zeroOneZeroSettings()),
+  );
+  await world.mca(quiet);
+  const merged = world.json(".claude/settings.json");
+  const expected = fixtureJson("claude-hooks.json");
+  assert.deepEqual(kitCounts(merged), [1, 1, 1, 1, 1]);
+  assert.doesNotMatch(
+    JSON.stringify(merged),
+    /CLAUDE_PROJECT_DIR"? hook|node \\"/,
+  );
+  assert.deepEqual(merged.hooks.PreToolUse, [
+    userBefore,
+    ...expected.PreToolUse,
+    userAfter,
+  ]);
+  assert.deepEqual(merged.hooks.Stop, [
+    ...expected.Stop,
+    { hooks: [userInGroup] },
+  ]);
+  assert.deepEqual(merged.hooks.Notification, [userAfter]);
+  assert.equal(merged.model, "opus");
+  const settled = world.read(".claude/settings.json");
+  await world.mca(quiet);
+  assert.equal(world.read(".claude/settings.json"), settled);
+});
+
+test("uninstall removes exec-form and leftover shell-form kit entries and keeps user hooks", async () => {
+  world.box.write(
+    "ws/.claude/settings.json",
+    JSON.stringify(zeroOneZeroSettings()),
+  );
+  await world.mca(quiet);
+  await world.mca(["uninstall", "--yes"]);
+  const left = world.json(".claude/settings.json");
+  assert.deepEqual(kitCounts(left), [0, 0, 0, 0, 0]);
+  assert.deepEqual(left.hooks.PreToolUse, [userBefore, userAfter]);
+  assert.deepEqual(left.hooks.Stop, [{ hooks: [userInGroup] }]);
+});
+
+test("doctor flags a shell-form entry left by 0.1.0 as missing", async () => {
+  await world.mca(quiet);
+  editJson(world, ".claude/settings.json", (settings) => {
+    settings.hooks = fixtureJson("claude-hooks-0.1.0.json");
+  });
+  const broken = await world.mca(["doctor"]);
+  assert.equal(broken.code, 1);
+  assert.match(broken.out, /^FAIL hooks-claude:.*PreToolUse.*run mca init/m);
 });

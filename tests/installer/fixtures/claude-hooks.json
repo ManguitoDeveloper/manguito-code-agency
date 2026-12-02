@@ -1,11 +1,19 @@
 {
   "PreToolUse": [
     {
-      "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|AskUserQuestion|mcp__.*",
+      "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|AskUserQuestion|mcp__.*",
       "hooks": [
         {
           "type": "command",
-          "command": "node \"$CLAUDE_PROJECT_DIR/.agents/core/bin/agency.mjs\" hook --harness claude --event pre-tool",
+          "command": "node",
+          "args": [
+            "${CLAUDE_PROJECT_DIR}/.agents/core/bin/agency.mjs",
+            "hook",
+            "--harness",
+            "claude",
+            "--event",
+            "pre-tool"
+          ],
           "timeout": 5
         }
       ]
@@ -17,7 +25,15 @@
       "hooks": [
         {
           "type": "command",
-          "command": "node \"$CLAUDE_PROJECT_DIR/.agents/core/bin/agency.mjs\" hook --harness claude --event post-tool",
+          "command": "node",
+          "args": [
+            "${CLAUDE_PROJECT_DIR}/.agents/core/bin/agency.mjs",
+            "hook",
+            "--harness",
+            "claude",
+            "--event",
+            "post-tool"
+          ],
           "timeout": 5
         }
       ]
@@ -28,7 +44,15 @@
       "hooks": [
         {
           "type": "command",
-          "command": "node \"$CLAUDE_PROJECT_DIR/.agents/core/bin/agency.mjs\" hook --harness claude --event prompt",
+          "command": "node",
+          "args": [
+            "${CLAUDE_PROJECT_DIR}/.agents/core/bin/agency.mjs",
+            "hook",
+            "--harness",
+            "claude",
+            "--event",
+            "prompt"
+          ],
           "timeout": 5
         }
       ]
@@ -39,7 +63,15 @@
       "hooks": [
         {
           "type": "command",
-          "command": "node \"$CLAUDE_PROJECT_DIR/.agents/core/bin/agency.mjs\" hook --harness claude --event stop",
+          "command": "node",
+          "args": [
+            "${CLAUDE_PROJECT_DIR}/.agents/core/bin/agency.mjs",
+            "hook",
+            "--harness",
+            "claude",
+            "--event",
+            "stop"
+          ],
           "timeout": 5
         }
       ]
@@ -50,7 +82,15 @@
       "hooks": [
         {
           "type": "command",
-          "command": "node \"$CLAUDE_PROJECT_DIR/.agents/core/bin/agency.mjs\" hook --harness claude --event session-start",
+          "command": "node",
+          "args": [
+            "${CLAUDE_PROJECT_DIR}/.agents/core/bin/agency.mjs",
+            "hook",
+            "--harness",
+            "claude",
+            "--event",
+            "session-start"
+          ],
           "timeout": 5
         }
       ]

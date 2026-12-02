@@ -9,6 +9,7 @@ import {
   readConnectors,
 } from "../compiler/settings/connectors.mjs";
 import { parseJsonObject } from "../json-object.mjs";
+import { checkClaudeVersion, detectClaudeVersion } from "./claude-version.mjs";
 
 const ANTIGRAVITY_HOOKS_REL = ".agents/hooks.json";
 
@@ -21,7 +22,8 @@ function readJsonObject(path) {
 function entriesOf(list) {
   return list.flatMap((group) =>
     (group.hooks ?? [group]).map(
-      (hook) => `${group.matcher ?? ""}\u0000${hook.command}`,
+      (hook) =>
+        `${group.matcher ?? ""}\u0000${hook.command}\u0000${(hook.args ?? []).join("\u0000")}`,
     ),
   );
 }
@@ -131,6 +133,7 @@ export function checkClaude(add, ctx) {
   if (ctx.kit.harnesses?.claude?.enabled !== true) return;
   const settings = readJsonObject(join(ctx.ws, claudeSettingsRel));
   checkClaudeHooks(add, settings);
+  checkClaudeVersion(add, (ctx.claudeVersion ?? detectClaudeVersion)());
   checkAutoMemory(add, settings, ctx.kit);
   checkConnectors(add, ctx, settings);
   checkUserConnectors(add, ctx.homedir);

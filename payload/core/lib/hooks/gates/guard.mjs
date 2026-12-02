@@ -148,7 +148,11 @@ export const guard = {
     if (event.tool === "shell") {
       if (event.command === "") return null;
       const check = createShellChecker(ctx, readOnlyReason);
-      return check(event.command, resolve(event.cwd || ctx.workspace));
+      return check(
+        event.command,
+        resolve(event.cwd || ctx.workspace),
+        event.shellDialect,
+      );
     }
     if (event.tool !== "write" && event.tool !== "edit") return null;
     if (oversizedPaths(event.paths)) return tooMany();

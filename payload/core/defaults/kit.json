@@ -30,7 +30,7 @@
       "search": ["Grep", "Glob"],
       "write": ["Write"],
       "edit": ["Edit"],
-      "shell": ["Bash"],
+      "shell": ["Bash", "PowerShell"],
       "web": ["WebFetch", "WebSearch"],
       "agents": ["Agent"]
     },

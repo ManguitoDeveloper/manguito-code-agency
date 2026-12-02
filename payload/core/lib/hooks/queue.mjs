@@ -20,11 +20,14 @@ function currentUid() {
   return process.getuid?.();
 }
 
-export function hooksDir(env = process.env) {
+export function hooksDir(
+  env = process.env,
+  { platform = process.platform, tmp = tmpdir(), uid = currentUid() } = {},
+) {
   if (env.AGENCY_HOOKS_DIR) return env.AGENCY_HOOKS_DIR;
-  const uid = currentUid();
+  if (platform === "win32") return join(tmp, "agency-hooks");
   const name = uid === undefined ? "agency-hooks" : `agency-hooks-${uid}`;
-  return join(env.TMPDIR || tmpdir(), name);
+  return join(env.TMPDIR || tmp, name);
 }
 
 export function isPrivateDir(dir, { uid = currentUid() } = {}) {

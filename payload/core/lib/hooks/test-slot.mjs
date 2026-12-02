@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants as osConstants } from "node:os";
 import {
@@ -13,6 +12,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { clearInterval, setInterval } from "node:timers";
+import { spawnCommand } from "../spawn-command.mjs";
 import { ensureHooksDir, hooksDir } from "./queue.mjs";
 import { realNearest } from "./paths.mjs";
 
@@ -144,12 +144,28 @@ function exitCodeOf(code, signal) {
   return 128 + (osConstants.signals[signal] ?? 0);
 }
 
+function startChild(command, env) {
+  try {
+    return {
+      child: spawnCommand(command[0], command.slice(1), {
+        stdio: "inherit",
+        env,
+      }),
+    };
+  } catch (error) {
+    return { error };
+  }
+}
+
 function runCommand(command, env, stderr) {
   return new Promise((resolve) => {
-    const child = spawn(command[0], command.slice(1), {
-      stdio: "inherit",
-      env,
-    });
+    const started = startChild(command, env);
+    if (started.error) {
+      stderr(`test-slot: cannot run ${command[0]}: ${started.error.message}\n`);
+      resolve(126);
+      return;
+    }
+    const { child } = started;
     const forward = (signal) => () => child.kill(signal);
     process.once("SIGINT", forward("SIGINT"));
     process.once("SIGTERM", forward("SIGTERM"));

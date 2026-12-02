@@ -40,6 +40,40 @@ test("the default folder is per user and private", { skip: !posix }, () => {
   assert.equal(lstatSync(dir).mode & 0o077, 0);
 });
 
+const WIN_TEMP = "C:\\Users\\me\\AppData\\Local\\Temp";
+const hooksDirTable = [
+  [
+    "Windows ignores a TMPDIR inherited from Git Bash",
+    { TMPDIR: "/tmp" },
+    { platform: "win32", tmp: WIN_TEMP },
+    join(WIN_TEMP, "agency-hooks"),
+  ],
+  [
+    "Windows without TMPDIR uses the per-user temp folder",
+    {},
+    { platform: "win32", tmp: WIN_TEMP },
+    join(WIN_TEMP, "agency-hooks"),
+  ],
+  [
+    "Linux keeps honouring TMPDIR",
+    { TMPDIR: "/var/tmp" },
+    { platform: "linux", tmp: "/tmp", uid: 7 },
+    join("/var/tmp", "agency-hooks-7"),
+  ],
+  [
+    "AGENCY_HOOKS_DIR wins on Windows too",
+    { AGENCY_HOOKS_DIR: "D:\\hooks", TMPDIR: "/tmp" },
+    { platform: "win32", tmp: WIN_TEMP },
+    "D:\\hooks",
+  ],
+];
+
+for (const [name, env, options, expected] of hooksDirTable) {
+  test(`hooks folder: ${name}`, () => {
+    assert.equal(hooksDir(env, options), expected);
+  });
+}
+
 test("AGENCY_HOOKS_DIR overrides the default and is used as given", () => {
   const { tmp } = fresh();
   const env = { AGENCY_HOOKS_DIR: join(tmp, "custom") };

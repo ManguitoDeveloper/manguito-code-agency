@@ -2,6 +2,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import {
+  ENCODED,
+  ENCODED_FLAG,
+  createPowerShellChecker,
+} from "./guard-powershell.mjs";
+import { normalizeMsysPath } from "./msys-paths.mjs";
+import {
   MAX_PATH_CHARS,
   createRealResolver,
   isInside,
@@ -16,6 +22,8 @@ import {
 
 const DROP = /\bdrop\s+(?:database|schema)\b/i;
 const SHELLS = new Set(["bash", "sh", "zsh", "dash"]);
+const POWERSHELLS = new Set(["powershell", "pwsh"]);
+const COMMAND_FLAG = /^-c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?$/i;
 const PATH_WRITERS = new Set([
   "rm",
   "mv",
@@ -104,6 +112,7 @@ function headBranch(cwd) {
     encoding: "utf8",
     timeout: 1000,
     stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true,
   });
   const name = run.status === 0 ? run.stdout.trim() : "";
   return name === "" ? null : name;
@@ -128,7 +137,7 @@ function result(action, message) {
 export function createShellChecker(
   ctx,
   readOnlyReason,
-  { deadlineMs = DEADLINE_MS } = {},
+  { deadlineMs = DEADLINE_MS, platform = process.platform } = {},
 ) {
   const config = ctx.config;
   const realNearest = createRealResolver();
@@ -138,10 +147,14 @@ export function createShellChecker(
     if (Date.now() > limits.deadline) throw new TooComplex();
   }
 
+  function native(token) {
+    return normalizeMsysPath(expandHome(token, ctx.homedir), platform);
+  }
+
   function absolute(cwd, token) {
     tick();
     if (token.length > MAX_PATH_CHARS) throw new TooComplex();
-    const abs = resolve(cwd, expandHome(token, ctx.homedir));
+    const abs = resolve(cwd, native(token));
     if (oversizedPaths([abs])) throw new TooComplex();
     return abs;
   }
@@ -225,7 +238,8 @@ export function createShellChecker(
       const arg = args[i];
       if (!afterDashes && arg === "--") afterDashes = true;
       else if (!afterDashes && INIT_VALUE_FLAGS.has(arg)) i += 1;
-      else if (afterDashes || !arg.startsWith("-")) return resolve(cwd, arg);
+      else if (afterDashes || !arg.startsWith("-"))
+        return resolve(cwd, native(arg));
     }
     return cwd;
   }
@@ -240,7 +254,7 @@ export function createShellChecker(
         configRefs.push(...pushConfigRefs(tokens[i + 1]));
         i += 2;
       } else if (token === "-C" && i + 1 < tokens.length) {
-        cwd = resolve(cwd, tokens[i + 1]);
+        cwd = resolve(cwd, native(tokens[i + 1]));
         i += 2;
       } else if (
         GIT_VALUE_FLAGS.has(token) ||
@@ -304,6 +318,17 @@ export function createShellChecker(
     return null;
   }
 
+  function checkNestedPowerShell(name, args, cwd, depth) {
+    const program = name.toLowerCase().replace(/\.exe$/, "");
+    if (!POWERSHELLS.has(program)) return null;
+    if (args.some((arg) => ENCODED_FLAG.test(arg))) {
+      return result("ask", ENCODED);
+    }
+    const at = args.findIndex((arg) => COMMAND_FLAG.test(arg));
+    if (at === -1 || at + 1 >= args.length || depth >= MAX_DEPTH) return null;
+    return checkPowerShell(args.slice(at + 1).join(" "), cwd, depth + 1);
+  }
+
   function checkSegment(tokens, cwd, depth) {
     if (tokens.length === 0) return null;
     const name = basename(tokens[0]);
@@ -312,6 +337,8 @@ export function createShellChecker(
     if (written) return written;
     if (name === "rm") return checkRemove(args, cwd);
     if (name === "git") return checkGit(tokens, cwd);
+    const nested = checkNestedPowerShell(name, args, cwd, depth);
+    if (nested) return nested;
     const script = args[args.indexOf("-c") + 1];
     if (
       SHELLS.has(name) &&
@@ -350,17 +377,39 @@ export function createShellChecker(
         const target = stripped.tokens
           .slice(1)
           .find((t) => t !== "--" && !t.startsWith("-"));
-        if (target) cwd = resolve(cwd, expandHome(target, ctx.homedir));
+        if (target) cwd = resolve(cwd, native(target));
       }
       for (let n = 0; n < closes; n += 1) cwd = stack.pop() ?? cwd;
     }
     return null;
   }
 
-  return (command, startCwd) => {
+  const checkPowerShell = createPowerShellChecker({
+    ctx,
+    result,
+    readOnlyReason,
+    absolute,
+    removalDenied,
+    checkGit,
+    tick,
+    bash: check,
+    count(segments) {
+      limits.segments += segments.length;
+      limits.tokens += segments.reduce(
+        (total, segment) => total + segment.words.length,
+        0,
+      );
+      if (limits.segments > MAX_SEGMENTS || limits.tokens > MAX_TOKENS) {
+        throw new TooComplex();
+      }
+    },
+  });
+
+  return (command, startCwd, dialect = "bash") => {
     limits = { deadline: Date.now() + deadlineMs, segments: 0, tokens: 0 };
     try {
       if (command.length > MAX_COMMAND_LENGTH) throw new TooComplex();
+      if (dialect === "powershell") return checkPowerShell(command, startCwd);
       return check(command, startCwd);
     } catch (error) {
       if (!(error instanceof TooComplex)) throw error;

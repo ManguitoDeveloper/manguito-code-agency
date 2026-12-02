@@ -14,11 +14,19 @@ export function fixtureJson(name) {
   return JSON.parse(fixtureText(name));
 }
 
-export function kitCommands(settings, event, marker) {
+const KIT_SCRIPT = ".agents/core/bin/agency.mjs";
+
+function isKitHook(hook) {
+  const shellForm =
+    typeof hook.command === "string" &&
+    hook.command.includes(`${KIT_SCRIPT}" hook`);
+  return shellForm || hook.args?.[0]?.endsWith(KIT_SCRIPT) === true;
+}
+
+export function kitHooks(settings, event) {
   return (settings.hooks?.[event] ?? [])
     .flatMap((group) => group.hooks)
-    .map((hook) => hook.command)
-    .filter((command) => command.includes(marker));
+    .filter(isKitHook);
 }
 
 export function editJson(world, rel, change) {

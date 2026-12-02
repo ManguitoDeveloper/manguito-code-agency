@@ -12,6 +12,7 @@ export const events = {
 
 const tools = {
   Bash: "shell",
+  PowerShell: "shell",
   Write: "write",
   Edit: "edit",
   MultiEdit: "edit",
@@ -166,6 +167,7 @@ export function normalize(stdin, env = process.env) {
   event.tool = tools[name] ?? name;
   event.paths = file === "" ? [] : [file];
   event.command = text(input.command);
+  event.shellDialect = name === "PowerShell" ? "powershell" : "bash";
   event.content =
     event.tool === "ask" ? questionText(input) : editedContent(input);
   if (name.startsWith("mcp__")) normalizeMcp(name, input, event);

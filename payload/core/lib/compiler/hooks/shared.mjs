@@ -18,3 +18,7 @@ export function matcherFor(adapter, harnessEvent, event) {
 export function commandEntry(command) {
   return { type: "command", command, timeout: HOOK_TIMEOUT_SECONDS };
 }
+
+export function execEntry(command, args) {
+  return { type: "command", command, args, timeout: HOOK_TIMEOUT_SECONDS };
+}
