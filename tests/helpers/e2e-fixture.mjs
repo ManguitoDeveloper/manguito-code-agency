@@ -12,6 +12,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { clonePackage, keptSkip, repoRoot } from "./mca-fixture.mjs";
 import { makeSandbox } from "./installer-fixture.mjs";
+import { jsonText, slashPath } from "./platform.mjs";
 
 export const templatesDir = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -103,7 +104,9 @@ export function makeE2eWorld(template, { workspace = "ws" } = {}) {
     normalize() {
       const id = world.versionId();
       return [
+        [jsonText(box.root), "<TMP>"],
         [box.root, "<TMP>"],
+        [slashPath(box.root), "<TMP>"],
         [/\d{8}T\d{6}Z/g, "<STAMP>"],
         [/"signature": "[0-9a-f]{64}"/g, '"signature": "<SIGNATURE>"'],
         [/"keyId": "[0-9a-f]{16}"/g, '"keyId": "<KEY>"'],

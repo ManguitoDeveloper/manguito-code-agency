@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import {
+  claudeLinkable,
   createGitFetcher,
   detectRepoStacks,
   detectStacks,
@@ -203,6 +204,16 @@ test("init prints name, repo and license, then installs matching skills without 
   );
   assert.equal(record.files.includes(".claude/skills/gestures"), !onWindows);
 });
+
+for (const [platform, expected] of [
+  ["win32", false],
+  ["darwin", true],
+  ["linux", true],
+]) {
+  test(`third-party skills get a claude link only where symlinks are safe: ${platform}`, () => {
+    assert.equal(claudeLinkable(platform), expected);
+  });
+}
 
 test("only skills whose stack matches are installed (a web repo gets the ui and web-ui skills, not the mobile ones)", async () => {
   world.box.write(

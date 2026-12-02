@@ -17,3 +17,6 @@ export const escapeRegExp = (text) =>
   text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export const jsonText = (value) => JSON.stringify(value).slice(1, -1);
+
+export const shellWords = (...words) =>
+  words.map((word) => `"${word}"`).join(" ");

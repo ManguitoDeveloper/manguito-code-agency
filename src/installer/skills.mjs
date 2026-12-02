@@ -359,6 +359,10 @@ function isLink(abs) {
   }
 }
 
+export function claudeLinkable(platform = process.platform) {
+  return platform !== "win32";
+}
+
 export function installFetched(session, entry, files) {
   const { ws, confinement, manifest, report } = session;
   assertFileShape(files);
@@ -380,7 +384,7 @@ export function installFetched(session, entry, files) {
   );
   const kit = effectiveKit(ws, session.payloadRoot);
   const claudeOn = kit.harnesses?.claude?.enabled === true;
-  if (claudeOn) {
+  if (claudeOn && claudeLinkable()) {
     const link = claudeLink(entry.name);
     if (existsSync(join(ws, link)) || isLink(join(ws, link))) {
       report.skip(link, "exists and is not a kit link; left alone");

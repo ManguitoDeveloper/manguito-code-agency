@@ -368,7 +368,7 @@ export function createShellChecker(
       const opens = /^\(+/.exec(segment)?.[0].length ?? 0;
       const closes = /\)+$/.exec(segment)?.[0].length ?? 0;
       for (let n = 0; n < opens; n += 1) stack.push(cwd);
-      const stripped = stripPrefixes(tokenize(segment), cwd);
+      const stripped = stripPrefixes(tokenize(segment, platform), cwd);
       limits.tokens += stripped.tokens.length;
       if (limits.tokens > MAX_TOKENS) throw new TooComplex();
       const verdict = checkSegment(stripped.tokens, stripped.cwd, depth);

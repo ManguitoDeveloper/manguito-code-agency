@@ -2,6 +2,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { onWindows } from "../helpers/platform.mjs";
 import { fixtureText } from "../helpers/config-fixture.mjs";
 import { listWorkspaces } from "../../src/installer/engine.mjs";
 import {
@@ -128,7 +129,9 @@ test("a link that is no longer the kit's is not removed", async () => {
   const result = await world.mca(["uninstall", "--yes"]);
   assert.match(
     result.out,
-    /Skipped \.claude\/skills\/agency-plan: not a kit link/,
+    onWindows
+      ? /Skipped \.claude\/skills\/agency-plan: .*points outside the workspace/
+      : /Skipped \.claude\/skills\/agency-plan: not a kit link/,
   );
   assert.equal(existsSync(join(link, "SKILL.md")), true);
 });

@@ -150,13 +150,13 @@ const resolveCases = [
     "absolute flag",
     { engine: "/abs/engine", env: {} },
     "flag",
-    () => resolve("/abs/engine"),
+    (b) => resolve(b.path("cwd"), "/abs/engine"),
   ],
   [
     "env wins over default",
     { env: { MCA_ENGINE_HOME: "/env/dir" } },
     "env",
-    () => resolve("/env/dir"),
+    (b) => resolve(b.path("cwd"), "/env/dir"),
   ],
   [
     "empty flag and env fall to default",

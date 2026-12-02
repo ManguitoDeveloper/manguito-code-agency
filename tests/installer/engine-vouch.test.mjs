@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { onWindows } from "../helpers/platform.mjs";
 import { copyForgedCore, forgeVersion } from "../helpers/engine-plant.mjs";
 import {
   clonePackage,
@@ -40,7 +41,7 @@ const linkModes = [
 
 function forgeFor(flags, id, workspaces) {
   forgeVersion(world.engine, id);
-  if (!flags.includes("--copy")) return;
+  if (!flags.includes("--copy") && !onWindows) return;
   for (const workspace of workspaces) {
     copyForgedCore(world.engine, id, workspace);
   }

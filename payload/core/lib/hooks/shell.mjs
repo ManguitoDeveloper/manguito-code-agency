@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+const SHELL_ESCAPABLE = /[\s'"$`&;|()<>*?\\]/;
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 export function splitSegments(command) {
@@ -47,7 +48,7 @@ export function splitSegments(command) {
   return segments;
 }
 
-export function tokenize(segment) {
+export function tokenize(segment, platform = process.platform) {
   const text = segment.replace(/^\(+/, "").replace(/\)+$/, "").trim();
   const tokens = [];
   let current = "";
@@ -78,8 +79,12 @@ export function tokenize(segment) {
       inToken = false;
     } else if (ch === "\\" && i + 1 < text.length) {
       inToken = true;
-      current += text[i + 1];
-      i += 1;
+      if (platform === "win32" && !SHELL_ESCAPABLE.test(text[i + 1])) {
+        current += ch;
+      } else {
+        current += text[i + 1];
+        i += 1;
+      }
     } else if (ch === "'" || ch === '"') {
       inToken = true;
       quote = ch;

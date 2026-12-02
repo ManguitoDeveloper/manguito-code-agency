@@ -15,6 +15,7 @@ import {
   parseOut,
   writeSealedLock,
 } from "../helpers/hooks-fixture.mjs";
+import { shellWords } from "../helpers/platform.mjs";
 
 const worlds = [];
 function world(options) {
@@ -373,7 +374,7 @@ test("notify: off by default, fires a detached command on Blocked and on questio
       gates: {
         notify: {
           enabled: true,
-          command: `${process.execPath} ${script} ${marker}`,
+          command: shellWords(process.execPath, script, marker),
           minSeconds: 9999,
         },
       },

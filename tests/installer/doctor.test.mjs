@@ -96,7 +96,7 @@ test("a missing link is reported", async () => {
   assert.equal(result.code, 1);
   assert.match(
     result.check("links").line,
-    /\.claude\/skills\/agency-plan \(broken or missing\)/,
+    /\.claude\/skills\/agency-plan \((?:broken or )?missing\)/,
   );
 });
 

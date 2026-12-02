@@ -16,7 +16,7 @@ import { ensureLockKey, sealLock } from "../../src/installer/lock-seal.mjs";
 import { runHook } from "../../payload/core/lib/hooks/run.mjs";
 import { folderInputs } from "../../payload/core/lib/workspace-integrity.mjs";
 import { agencyBin, makeWorkspace, realCore } from "./compiler-fixture.mjs";
-import { jsonText } from "./platform.mjs";
+import { jsonText, shellWords } from "./platform.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 
 export { agencyBin, realCore };
@@ -54,7 +54,7 @@ export function markerCommand(dir, marker) {
     script,
     'import { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2], "x");\n',
   );
-  return `${process.execPath} ${script} ${marker}`;
+  return shellWords(process.execPath, script, marker);
 }
 
 export function registerWorkspace(workspace, engine, core = realCore) {
