@@ -1,12 +1,5 @@
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-} from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { homedir as osHomedir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -62,6 +55,8 @@ import { readConnectors } from "../../payload/core/lib/compiler/settings/connect
 import { planSync } from "../../payload/core/lib/compiler/sync.mjs";
 import { parseFrontmatter } from "../../payload/core/lib/frontmatter.mjs";
 import { generatedBy } from "../../payload/core/lib/compiler/targets/shared.mjs";
+import { renameRetry } from "../../payload/core/lib/fs-retry.mjs";
+import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 
 export function createReport() {
   const report = {
@@ -101,7 +96,7 @@ export function openSession({
   recoverLock = false,
   vouched,
 }) {
-  const ws = realpathSync(workspace);
+  const ws = canonicalPath(workspace);
   const dir =
     engineDir ?? requireEngine({ engineHome, homedir, workspace: ws });
   const key = readLockKey(dir);
@@ -161,7 +156,7 @@ export function writeKitConfig(session, config) {
 
 function sameRealPath(a, b) {
   try {
-    return realpathSync(a) === realpathSync(b);
+    return canonicalPath(a) === canonicalPath(b);
   } catch {
     return false;
   }
@@ -293,6 +288,7 @@ export function applyLinks(session) {
       manifest.upsert({ path: item.rel, mode: "copied", sha256: null });
     }
   }
+  if (items.some((item) => !item.copy)) session.confinement.probeSymlink();
   journalLock(session);
   for (const item of items) applyLink(session, item, blocked);
   const wanted = new Set(specs.map((spec) => spec.rel));
@@ -603,7 +599,7 @@ function persistLock(session) {
   const tmp = `${LOCK_REL}.tmp`;
   session.confinement.remove(tmp);
   session.confinement.writeFile(tmp, text, { flag: "wx", mode: 0o600 });
-  renameSync(
+  renameRetry(
     session.confinement.check(tmp),
     session.confinement.check(LOCK_REL, { leaf: "self" }),
   );

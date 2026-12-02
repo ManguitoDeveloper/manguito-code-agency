@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir as osHomedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { currentId } from "../engine-current.mjs";
 import { defaultKitPath, loadKit } from "../compiler/kit.mjs";
 import { inspectWorkspaceFrom } from "../workspace-root.mjs";
 import { trustedEngineDirs } from "../workspace-trust.mjs";
@@ -51,7 +52,7 @@ export function skipVariable(key) {
 
 export function currentEngineVersion(home) {
   try {
-    return basename(readlinkSync(join(home, "current")));
+    return currentId(home);
   } catch {
     return null;
   }

@@ -3,11 +3,11 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  renameSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { renameRetry } from "../fs-retry.mjs";
 import { withLock } from "../lock.mjs";
 import {
   assertSlug,
@@ -97,7 +97,7 @@ function replaceEntry(paths, slug, data, body) {
   const file = entryFile(paths, slug);
   const temp = `${file}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
   writeFileSync(temp, buildEntry(data, body));
-  renameSync(temp, file);
+  renameRetry(temp, file);
 }
 
 function journalRecord(op, slug, rev, meta, extra = {}) {

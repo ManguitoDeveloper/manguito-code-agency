@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import {
   basename,
   dirname,
@@ -8,6 +8,7 @@ import {
   resolve,
   sep,
 } from "node:path";
+import { canonicalPath } from "./canonical-path.mjs";
 
 export const ENGINE_KIT = "manguito-code-agency";
 export const DEFAULT_ENGINE_SEGMENTS = [
@@ -18,7 +19,7 @@ export const DEFAULT_ENGINE_SEGMENTS = [
 
 function realOrNull(path) {
   try {
-    return realpathSync(path);
+    return canonicalPath(path);
   } catch {
     return null;
   }

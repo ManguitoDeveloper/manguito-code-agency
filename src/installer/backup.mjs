@@ -3,10 +3,10 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmdirSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { renameRetry } from "../../payload/core/lib/fs-retry.mjs";
 import { BLOCK_FILES } from "./manifest.mjs";
 import { isBlockOnly, withoutBlock } from "./md-block.mjs";
 
@@ -56,7 +56,7 @@ export function moveAside(session, rel, name = rel) {
   const target = confinement.check(dest);
   mkdirSync(dirname(target), { recursive: true });
   const source = confinement.check(rel, { leaf: "self" });
-  renameSync(source, target);
+  renameRetry(source, target);
   for (let dir = dirname(source); dir !== confinement.workspaceRoot;) {
     if (readdirSync(dir).length > 0) break;
     rmdirSync(dir);

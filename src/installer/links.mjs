@@ -102,8 +102,16 @@ export function listSkillNames(payloadRoot) {
   }
 }
 
-export function linkSpecs({ workspace, engineRoot, skillNames, kit, copy }) {
-  const globalCopy = copy === true || kit.links?.mode === "copy";
+export function linkSpecs({
+  workspace,
+  engineRoot,
+  skillNames,
+  kit,
+  copy,
+  platform = process.platform,
+}) {
+  const globalCopy =
+    copy === true || kit.links?.mode === "copy" || platform === "win32";
   const copyFor = kit.links?.copyFor ?? [];
   const agentsCopy = globalCopy || copyFor.includes("antigravity");
   const claudeCopy = globalCopy || copyFor.includes("claude");

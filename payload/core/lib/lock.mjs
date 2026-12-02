@@ -4,13 +4,12 @@ import {
   linkSync,
   openSync,
   readFileSync,
-  renameSync,
   statSync,
-  unlinkSync,
   writeSync,
 } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { isTransient, renameRetry, unlinkRetry } from "./fs-retry.mjs";
 
 export class LockError extends Error {
   constructor(code, message) {
@@ -80,7 +79,7 @@ export function lockState(
 function takeStaleLock(file, content) {
   const moved = `${file}.stale-${process.pid}-${randomBytes(4).toString("hex")}`;
   try {
-    renameSync(file, moved);
+    renameRetry(file, moved);
   } catch (error) {
     if (error.code === "ENOENT") return;
     throw error;
@@ -92,7 +91,7 @@ function takeStaleLock(file, content) {
       if (error.code !== "EEXIST") throw error;
     }
   }
-  unlinkSync(moved);
+  unlinkRetry(moved);
 }
 
 function holdBreakGuard(guard, { staleMs, now }) {
@@ -103,7 +102,7 @@ function holdBreakGuard(guard, { staleMs, now }) {
     if (error.code !== "EEXIST") throw error;
   }
   try {
-    if (now() - statSync(guard).mtimeMs > staleMs) unlinkSync(guard);
+    if (now() - statSync(guard).mtimeMs > staleMs) unlinkRetry(guard);
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
@@ -112,7 +111,7 @@ function holdBreakGuard(guard, { staleMs, now }) {
 
 function releaseGuard(guard) {
   try {
-    unlinkSync(guard);
+    unlinkRetry(guard);
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
@@ -146,6 +145,8 @@ export function acquireLock(
     retryMs = 20,
     now = Date.now,
     isAlive = pidAlive,
+    open = openSync,
+    platform = process.platform,
   } = {},
 ) {
   const file = join(dir, name);
@@ -153,7 +154,7 @@ export function acquireLock(
   const deadline = now() + timeoutMs;
   for (;;) {
     try {
-      const fd = openSync(file, "wx", 0o600);
+      const fd = open(file, "wx", 0o600);
       writeSync(
         fd,
         JSON.stringify({
@@ -172,10 +173,10 @@ export function acquireLock(
           if (error.code === "ENOENT") return;
           throw error;
         }
-        if (parseLock(content)?.token === token) unlinkSync(file);
+        if (parseLock(content)?.token === token) unlinkRetry(file);
       };
     } catch (error) {
-      if (error.code !== "EEXIST") throw error;
+      if (error.code !== "EEXIST" && !isTransient(error, platform)) throw error;
     }
     if (breakStaleLock(file, { staleMs, now, isAlive })) continue;
     if (now() > deadline) {

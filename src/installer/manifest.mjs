@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { InstallerError, requirePlain } from "./confine.mjs";
 import { INPUT_KIT, assertValidLock } from "./lock-guard.mjs";
@@ -13,6 +13,7 @@ import {
   findForbiddenKey,
   mergeKit,
 } from "../../payload/core/lib/compiler/kit.mjs";
+import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 
 export const LOCK_SCHEMA = 1;
 export const LOCK_REL = ".agents/kit.lock.json";
@@ -220,7 +221,7 @@ export function isValidWorkspace(workspace, engineDir) {
   const home = workspaceEngineHome(workspace, kit);
   if (home === null) return false;
   try {
-    return realpathSync(home) === realpathSync(engineDir);
+    return canonicalPath(home) === canonicalPath(engineDir);
   } catch {
     return false;
   }

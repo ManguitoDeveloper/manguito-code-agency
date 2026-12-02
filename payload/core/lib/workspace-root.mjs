@@ -1,8 +1,9 @@
-import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isPlainFile, INPUT_KIT } from "./safe-path.mjs";
 import { isRegisteredWorkspace } from "./workspace-trust.mjs";
 import { CORE_REL, integrityProblem } from "./workspace-integrity.mjs";
+import { canonicalPath } from "./canonical-path.mjs";
 
 export function findGitRoot(dir) {
   let current = dir;
@@ -60,7 +61,7 @@ export function findKitGit(dir) {
 
 function realOrNull(path) {
   try {
-    return realpathSync(path);
+    return canonicalPath(path);
   } catch {
     return null;
   }

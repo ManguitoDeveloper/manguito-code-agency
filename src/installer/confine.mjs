@@ -1,12 +1,4 @@
-import {
-  lstatSync,
-  mkdirSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { lstatSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import {
   basename,
   dirname,
@@ -17,17 +9,33 @@ import {
   sep,
 } from "node:path";
 import {
+  EngineCurrentError,
+  makeLink,
+} from "../../payload/core/lib/engine-current.mjs";
+import {
   assertPlain,
   isKitOwnedPath,
   resolveInWorkspace,
   SafePathError,
 } from "../../payload/core/lib/safe-path.mjs";
+import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 
 export class InstallerError extends Error {
   constructor(code, message) {
     super(message);
     this.name = "InstallerError";
     this.code = code;
+  }
+}
+
+export function linkOrRefuse(target, path) {
+  try {
+    makeLink(target, path);
+  } catch (error) {
+    if (error instanceof EngineCurrentError) {
+      throw new InstallerError(error.code, error.message);
+    }
+    throw error;
   }
 }
 
@@ -56,7 +64,7 @@ export function realpathDeep(target) {
   let current = start;
   for (;;) {
     try {
-      return join(realpathSync(current), ...tail.toReversed());
+      return join(canonicalPath(current), ...tail.toReversed());
     } catch (error) {
       if (!isMissing(error)) throw error;
     }
@@ -122,7 +130,7 @@ export function createConfinement({ workspace, engine, childRepos }) {
       "childRepos must be provided as an array",
     );
   }
-  const workspaceRoot = realpathSync(workspace);
+  const workspaceRoot = canonicalPath(workspace);
   const engineRoot = realpathDeep(engine);
   if (
     isInside(engineRoot, workspaceRoot) ||
@@ -219,8 +227,18 @@ export function createConfinement({ workspace, engine, childRepos }) {
       symlink(linkTarget, linkPath) {
         const real = check(linkPath, { leaf: "self" });
         mkdirSync(dirname(real), { recursive: true });
-        symlinkSync(linkTarget, real);
+        linkOrRefuse(linkTarget, real);
         return real;
+      },
+      probeSymlink() {
+        const probe = `.agents/.link-probe-${process.pid}`;
+        const real = check(probe, { leaf: "self" });
+        mkdirSync(dirname(real), { recursive: true });
+        try {
+          linkOrRefuse(".", real);
+        } finally {
+          rmSync(real, { force: true });
+        }
       },
       remove(target) {
         const real = check(target, { leaf: "self" });

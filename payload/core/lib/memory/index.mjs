@@ -1,12 +1,7 @@
 import { randomBytes } from "node:crypto";
-import {
-  readdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { renameRetry } from "../fs-retry.mjs";
 import { parseEntry } from "./entry.mjs";
 
 export const MAX_INDEX_LINES = 200;
@@ -69,7 +64,7 @@ export function writeIndex(paths) {
   const { text, count } = renderIndex(paths);
   const temp = `${paths.index}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
   writeFileSync(temp, text);
-  renameSync(temp, paths.index);
+  renameRetry(temp, paths.index);
   return count;
 }
 

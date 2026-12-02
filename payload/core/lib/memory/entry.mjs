@@ -8,14 +8,16 @@ const MAX_NAME = 80;
 const MAX_DESCRIPTION = 200;
 const MAX_SLUG = 60;
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 
 export function slugify(name) {
-  return name
+  const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, MAX_SLUG)
     .replace(/-+$/, "");
+  return WINDOWS_RESERVED.test(slug) ? `${slug}-note` : slug;
 }
 
 export function assertSlug(slug) {

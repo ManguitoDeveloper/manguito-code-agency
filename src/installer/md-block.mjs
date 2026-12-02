@@ -2,6 +2,7 @@ import {
   applyBlock,
   extractBlock,
   hasLine,
+  lineEnding,
   locateBlock,
 } from "../../payload/core/lib/compiler/managed-block.mjs";
 
@@ -12,8 +13,11 @@ export function stripBlock(text) {
   if (found === null) return text;
   let before = text.slice(0, found.start);
   let after = text.slice(found.end);
-  if (after.startsWith("\n")) after = after.slice(1);
-  if (after === "" && before.endsWith("\n\n")) before = before.slice(0, -1);
+  const eol = lineEnding(text);
+  if (after.startsWith(eol)) after = after.slice(eol.length);
+  if (after === "" && before.endsWith(eol + eol)) {
+    before = before.slice(0, -eol.length);
+  }
   return before + after;
 }
 

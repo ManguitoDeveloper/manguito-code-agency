@@ -1,4 +1,11 @@
 #!/usr/bin/env node
-import { run } from "../src/cli.mjs";
+import { nodeVersionProblem } from "../src/node-version.mjs";
 
-process.exitCode = await run(process.argv.slice(2));
+const problem = nodeVersionProblem();
+if (problem === null) {
+  const { run } = await import("../src/cli.mjs");
+  process.exitCode = await run(process.argv.slice(2));
+} else {
+  process.stderr.write(`${problem}\n`);
+  process.exitCode = 1;
+}

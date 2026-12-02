@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { assertEnginePermissions } from "./confine.mjs";
 import { detectHarnesses, findGitRoot } from "./detect.mjs";
@@ -12,6 +12,7 @@ import {
   versionFolders,
   vouchedHashes,
 } from "./engine.mjs";
+import { engineLocationWarnings } from "./engine-location.mjs";
 import { CORE_REL, copyIsClean, matchesPayload } from "./links.mjs";
 import { readLockKey } from "../../payload/core/lib/lock-verify.mjs";
 import { LOCK_REL, effectiveKit, emptyLock, readLock } from "./manifest.mjs";
@@ -24,6 +25,7 @@ import {
   hasFailure,
   runWorkspaceChecks,
 } from "../../payload/core/lib/doctor/index.mjs";
+import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 
 function checkVouched(add, { dir, id, packageRoot }) {
   if (isVouched(dir, id, vouchedHashes(packageRoot))) {
@@ -55,6 +57,9 @@ function checkEngine(add, { engineHome, homedir, packageRoot }) {
     return null;
   }
   add("engine", "ok", `${dir} version ${id}`);
+  for (const warning of engineLocationWarnings(dir, { homedir })) {
+    add("engine-location", "warn", warning);
+  }
   try {
     assertEnginePermissions(dir);
     for (const folder of versionFolders(dir)) assertEnginePermissions(folder);
@@ -132,7 +137,7 @@ function checkInputs(add, ws, lock) {
 
 function realOrNull(path) {
   try {
-    return realpathSync(path);
+    return canonicalPath(path);
   } catch {
     return null;
   }
@@ -184,7 +189,7 @@ export function runDoctor({
 }) {
   const checks = [];
   const add = (id, status, message) => checks.push({ id, status, message });
-  const ws = realpathSync(workspace);
+  const ws = canonicalPath(workspace);
   for (const problem of kitSafetyProblems(ws)) {
     add(
       problem.id,
@@ -252,7 +257,7 @@ export function runDoctor({
 }
 
 export function runStatus({ workspace, engineHome, homedir }) {
-  const ws = realpathSync(workspace);
+  const ws = canonicalPath(workspace);
   let lock = emptyLock();
   const status = {
     workspace: ws,

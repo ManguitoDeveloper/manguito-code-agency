@@ -1,4 +1,3 @@
-import { realpathSync } from "node:fs";
 import { homedir as osHomedir } from "node:os";
 import { InstallerError, isInside } from "./confine.mjs";
 import {
@@ -11,6 +10,7 @@ import {
 } from "./engine.mjs";
 import { convergeBase, openSession, writeLock } from "./apply.mjs";
 import { isValidWorkspace } from "./manifest.mjs";
+import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 
 function syncWorkspace({ path, engineDir, homedir, now, vouched }) {
   if (!isValidWorkspace(path, engineDir)) {
@@ -76,7 +76,7 @@ export function runUpgrade({
       from: installed.previous,
       to: installed.id,
       upToDate: installed.reused && installed.previous === installed.id,
-      fromEngineCopy: isInside(realpathSync(packageRoot), installed.engine),
+      fromEngineCopy: isInside(canonicalPath(packageRoot), installed.engine),
       rotated: installed.rotated,
     };
   }

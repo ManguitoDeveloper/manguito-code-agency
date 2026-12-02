@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { linkSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { renameRetry } from "../../payload/core/lib/fs-retry.mjs";
 import {
   LOCK_KEY_BYTES,
   LOCK_KEY_FILE,
@@ -29,7 +30,7 @@ export function rotateLockKey(engineDir) {
   const path = join(engineDir, LOCK_KEY_FILE);
   const temp = `${path}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
   writeFileSync(temp, randomBytes(LOCK_KEY_BYTES), { flag: "wx", mode: 0o600 });
-  renameSync(temp, path);
+  renameRetry(temp, path);
   return readLockKey(engineDir);
 }
 

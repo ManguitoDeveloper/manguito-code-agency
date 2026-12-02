@@ -1,11 +1,6 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { canonicalPath } from "../canonical-path.mjs";
 import { parseFrontmatter } from "../frontmatter.mjs";
 import { resolveInWorkspace, SafePathError } from "../safe-path.mjs";
 import { compileAgentsBlock } from "./agents-md.mjs";
@@ -29,7 +24,7 @@ function isGenerated(text) {
 
 function confined(root, target) {
   try {
-    resolveInWorkspace(realpathSync(root), relative(root, target));
+    resolveInWorkspace(canonicalPath(root), relative(root, target));
     return true;
   } catch (error) {
     if (error instanceof SafePathError) return false;

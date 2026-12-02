@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { canonicalPath } from "./canonical-path.mjs";
 
 export const LOCK_KEY_FILE = "lock.key";
 export const LOCK_KEY_BYTES = 32;
@@ -53,9 +54,9 @@ function canonical(value) {
   return JSON.stringify(value);
 }
 
-export function lockMac(body, key, workspace) {
+export function lockMac(body, key, workspace, canonicalize = canonicalPath) {
   return createHmac("sha256", key)
-    .update(`${DOMAIN}\0${realpathSync(workspace)}\0${canonical(body)}`)
+    .update(`${DOMAIN}\0${canonicalize(workspace)}\0${canonical(body)}`)
     .digest("hex");
 }
 

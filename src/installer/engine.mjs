@@ -6,44 +6,40 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
-  realpathSync,
-  renameSync,
-  rmSync,
   statSync,
-  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { homedir as osHomedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import {
-  dirname,
-  isAbsolute,
-  join,
-  parse,
-  posix,
-  resolve,
-  sep,
-} from "node:path";
+import { dirname, isAbsolute, join, parse, posix, resolve } from "node:path";
 import {
   assertEnginePermissions,
   InstallerError,
   isInside,
   realpathDeep,
 } from "./confine.mjs";
+import { missingParentHint } from "./engine-location.mjs";
 import { findGitRoot } from "./detect.mjs";
 import { ensureLockKey, rotateLockKey } from "./lock-seal.mjs";
 import { filesHash, readReleases } from "./vouch.mjs";
 import {
   acquireLock as acquireSharedLock,
   LockError,
-  sleep,
 } from "../../payload/core/lib/lock.mjs";
+import {
+  currentId,
+  EngineCurrentError,
+  flipCurrent as flipCurrentLink,
+  pointsAt,
+  recoverCurrent,
+} from "../../payload/core/lib/engine-current.mjs";
+import { removeTree, renameRetry } from "../../payload/core/lib/fs-retry.mjs";
 import {
   DEFAULT_ENGINE_SEGMENTS,
   ENGINE_KIT,
 } from "../../payload/core/lib/workspace-trust.mjs";
+import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 
 export const ENGINE_SCHEMA = 1;
 export const KEEP_VERSIONS = 3;
@@ -98,7 +94,7 @@ function readJson(file, code) {
 function writeJsonAtomic(file, value) {
   const temp = `${file}.tmp-${randomSuffix()}`;
   writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`);
-  renameSync(temp, file);
+  renameRetry(temp, file);
 }
 
 export function resolveEngineHome({
@@ -114,7 +110,7 @@ export function resolveEngineHome({
   if (!isDirectory(dirname(path))) {
     throw new InstallerError(
       "ENGINE_DEFAULT_PARENT_MISSING",
-      `The default engine parent folder ${dirname(path)} does not exist. Pass --engine <dir> or set MCA_ENGINE_HOME.`,
+      missingParentHint(dirname(path)),
     );
   }
   return { path, source: "default" };
@@ -249,7 +245,7 @@ export function prepareEngine({
     }
     mkdirSync(target, { mode: 0o700 });
   }
-  const dir = realpathSync(target);
+  const dir = canonicalPath(target);
   assertEnginePermissions(dir);
   if (existsSync(join(dir, "engine.json"))) {
     readEngineMarker(dir);
@@ -276,7 +272,7 @@ export function requireEngine({
       `No engine installed at ${target}`,
     );
   }
-  const dir = realpathSync(target);
+  const dir = canonicalPath(target);
   assertEnginePermissions(dir);
   readEngineMarker(dir);
   return dir;
@@ -423,23 +419,9 @@ export function listVersions(dir) {
     .sort((a, b) => a.mtimeMs - b.mtimeMs || byName(a.id, b.id));
 }
 
-function readCurrentLink(dir) {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      return readlinkSync(join(dir, "current"));
-    } catch (error) {
-      if (error.code === "ENOENT") return null;
-      if (error.code !== "EINVAL") throw error;
-      if (attempt >= 5) return null;
-      sleep(2);
-    }
-  }
-}
-
 export function currentVersion(dir) {
-  const target = readCurrentLink(dir);
-  if (target === null) return null;
-  const id = posix.basename(target.split(sep).join("/"));
+  const id = currentId(dir);
+  if (id === null) return null;
   return isDirectory(join(versionsDir(dir), id)) ? id : null;
 }
 
@@ -451,12 +433,12 @@ export function flipCurrent(dir, id) {
       `Version ${id} is not installed`,
     );
   }
-  const temp = join(dir, `.current-${randomSuffix()}`);
-  symlinkSync(posix.join("versions", id), temp);
   try {
-    renameSync(temp, join(dir, "current"));
+    flipCurrentLink(dir, id);
   } catch (error) {
-    rmSync(temp, { force: true });
+    if (error instanceof EngineCurrentError) {
+      throw new InstallerError(error.code, error.message);
+    }
     throw error;
   }
 }
@@ -470,11 +452,10 @@ export function pruneVersions(dir, { keep = KEEP_VERSIONS } = {}) {
     kept.add(id);
   }
   const removed = ordered.filter((id) => !kept.has(id));
-  for (const id of removed)
-    rmSync(join(versionsDir(dir), id), { recursive: true, force: true });
+  for (const id of removed) removeTree(join(versionsDir(dir), id));
   for (const entry of readdirSync(versionsDir(dir))) {
     if (entry.startsWith(".staging-"))
-      rmSync(join(versionsDir(dir), entry), { recursive: true, force: true });
+      removeTree(join(versionsDir(dir), entry));
   }
   return removed;
 }
@@ -497,7 +478,7 @@ function stageVersion(dir, id, snapshot) {
     chmodSync(manifest, 0o444);
     return stage;
   } catch (error) {
-    rmSync(stage, { recursive: true, force: true });
+    removeTree(stage);
     throw error;
   }
 }
@@ -639,9 +620,8 @@ export function assertVersionIntact(dir, id) {
 }
 
 export function assertCurrentIntact(dir) {
-  const link = readCurrentLink(dir);
   const id = currentVersion(dir);
-  if (link === null || id === null || link !== posix.join("versions", id)) {
+  if (id === null || !pointsAt(dir, id)) {
     throw new InstallerError(
       "VERSION_CONFLICT",
       `The current link of ${dir} does not point at an installed version`,
@@ -712,9 +692,9 @@ function quarantine(dir, ids) {
   ensureSharedDir(quarantineDir(dir));
   for (const id of ids) {
     const target = join(quarantineDir(dir), id);
-    rmSync(target, { recursive: true, force: true });
+    removeTree(target);
     try {
-      renameSync(join(versionsDir(dir), id), target);
+      renameRetry(join(versionsDir(dir), id), target);
     } catch (error) {
       throw new InstallerError(
         "QUARANTINE_FAILED",
@@ -731,7 +711,7 @@ function pruneQuarantine(dir, { keep = KEEP_VERSIONS } = {}) {
     .map((id) => ({ id, mtimeMs: lstatSync(join(root, id)).mtimeMs }))
     .sort((a, b) => b.mtimeMs - a.mtimeMs || byName(b.id, a.id));
   for (const { id } of ordered.slice(keep)) {
-    rmSync(join(root, id), { recursive: true, force: true });
+    removeTree(join(root, id));
   }
 }
 
@@ -796,6 +776,7 @@ export function installVersion({
   return withLock(
     dir,
     () => {
+      recoverCurrent(dir);
       const target = join(versionsDir(dir), id);
       const previous = currentVersion(dir);
       let reused = false;
@@ -809,14 +790,14 @@ export function installVersion({
         }
         reused = true;
       } else {
-        renameSync(stageVersion(dir, id, snapshot), target);
+        renameRetry(stageVersion(dir, id, snapshot), target);
       }
       const unvouched = unvouchedIds(
         dir,
         vouched ?? installHashes(packageRoot, snapshot),
       ).filter((other) => other !== id);
       const rotated = unvouched.length === 0 ? null : rotateKey(dir, unvouched);
-      const linked = readCurrentLink(dir) === posix.join("versions", id);
+      const linked = pointsAt(dir, id);
       if (!(reused && linked)) activate(dir, id, now);
       quarantine(dir, unvouched);
       pruneQuarantine(dir);
@@ -879,6 +860,7 @@ export function rollback({
   return withLock(
     dir,
     () => {
+      recoverCurrent(dir);
       const target = rollbackTarget(dir, packageRoot);
       if (expect !== undefined && target.to !== expect) {
         throw new InstallerError(
@@ -944,7 +926,7 @@ function updateRegistry({ engineHome, homedir = osHomedir(), lock }, change) {
 }
 
 export function registerWorkspace({ workspacePath, ...options }) {
-  const path = realpathSync(workspacePath);
+  const path = canonicalPath(workspacePath);
   return updateRegistry(options, (paths) => {
     for (const known of paths) {
       if (lstatSync(known, { throwIfNoEntry: false }) === undefined) {

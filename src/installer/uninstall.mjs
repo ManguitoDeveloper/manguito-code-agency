@@ -1,12 +1,7 @@
-import {
-  existsSync,
-  lstatSync,
-  readFileSync,
-  readlinkSync,
-  rmSync,
-} from "node:fs";
+import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { removeTree } from "../../payload/core/lib/fs-retry.mjs";
 import { isGeneratedText, pruneEmpty, writeLock } from "./apply.mjs";
 import { moveAside } from "./backup.mjs";
 import { InstallerError, isInside } from "./confine.mjs";
@@ -305,7 +300,7 @@ export function removeEngine({ engineHome, homedir }) {
         `Workspaces still use this engine: ${remaining.join(", ")}`,
       );
     }
-    rmSync(dir, { recursive: true, force: true });
+    removeTree(dir);
     return { engine: dir };
   });
 }

@@ -3,11 +3,11 @@ import {
   constants,
   existsSync,
   readdirSync,
-  realpathSync,
   statSync,
 } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { findGitRoot } from "../../payload/core/lib/workspace-root.mjs";
+import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 
 export { findGitRoot };
 
@@ -133,7 +133,7 @@ export function parseHarnessOverride(value) {
 }
 
 export function detectWorkspace(dir, pathOptions = {}) {
-  const real = realpathSync(dir);
+  const real = canonicalPath(dir);
   if (!isDirectory(real)) throw new Error(`Not a directory: ${dir}`);
   const gitRoot = findGitRoot(real);
   const { harnesses, unsupported } = detectHarnesses(real, pathOptions);

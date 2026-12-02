@@ -1,8 +1,9 @@
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { InstallerError, isInside } from "./confine.mjs";
 import { kitOwnedProblems } from "../../payload/core/lib/safe-path.mjs";
+import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 
 const KIT_ROOTS = [".agents", ".claude"];
 const DEEP_KIT_FOLDERS = [
@@ -212,7 +213,7 @@ function configuredWorktrees(gitDir) {
 
 function realOr(path) {
   try {
-    return realpathSync(path);
+    return canonicalPath(path);
   } catch {
     return path;
   }

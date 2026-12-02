@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir as osHomedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -71,6 +71,7 @@ import {
   isRegisteredWorkspace,
   trustedEngineDirs,
 } from "../payload/core/lib/workspace-trust.mjs";
+import { canonicalPath } from "../payload/core/lib/canonical-path.mjs";
 
 const defaultPackageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -192,7 +193,7 @@ function engineFor({ opts, env, homedir, cwd, ws }) {
 
 function findWorkspace(opts, cwd) {
   try {
-    return realpathSync(resolveWorkspace({ workspace: opts.workspace, cwd }));
+    return canonicalPath(resolveWorkspace({ workspace: opts.workspace, cwd }));
   } catch (error) {
     throw new InstallerError("NOT_A_WORKSPACE", error.message);
   }
