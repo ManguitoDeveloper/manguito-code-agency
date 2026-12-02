@@ -29,11 +29,33 @@ export function linkTarget(linkAbs, targetAbs) {
   return relative(dirname(linkAbs), targetAbs);
 }
 
-export function payloadSource(engineRoot, rel) {
-  const payload = join(engineRoot, "current", "payload");
+function payloadIn(root, rel) {
+  const payload = join(root, "payload");
   return rel === ".agents/core"
     ? join(payload, "core")
     : join(payload, "skills", posix.basename(rel));
+}
+
+export function payloadSource(engineRoot, rel) {
+  return payloadIn(join(engineRoot, "current"), rel);
+}
+
+function listIds(folder) {
+  try {
+    return readdirSync(folder, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+      .map((entry) => join(folder, entry.name));
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+function matchesEngineVersion(abs, engineRoot, rel) {
+  return [
+    ...listIds(join(engineRoot, "versions")),
+    ...listIds(join(engineRoot, "quarantine")),
+  ].some((root) => matchesPayload(abs, payloadIn(root, rel)));
 }
 
 export function matchesPayload(abs, source) {
@@ -61,7 +83,14 @@ function endsInKitPayload(target) {
   return KIT_LINK_TAIL.test(target.split("\\").join("/"));
 }
 
-export function classifyLink({ abs, expected, engineRoot, entry, source }) {
+export function classifyLink({
+  abs,
+  rel,
+  expected,
+  engineRoot,
+  entry,
+  source,
+}) {
   let stat;
   try {
     stat = lstatSync(abs);
@@ -82,7 +111,10 @@ export function classifyLink({ abs, expected, engineRoot, entry, source }) {
     if (!copyIsClean(abs, entry, source)) return { state: "copy-edited" };
     return { state: entry.sha256 === null ? "copy-unverified" : "copy-clean" };
   }
-  if (stat.isDirectory() && matchesPayload(abs, source)) {
+  if (
+    stat.isDirectory() &&
+    (matchesPayload(abs, source) || matchesEngineVersion(abs, engineRoot, rel))
+  ) {
     return { state: "copy-unverified" };
   }
   return { state: "foreign" };
@@ -149,6 +181,7 @@ export function inspectSpecs(specs, { workspace, engineRoot, manifest }) {
     const expected = linkTarget(abs, spec.target);
     const found = classifyLink({
       abs,
+      rel: spec.rel,
       expected,
       engineRoot,
       entry: manifest.get(spec.rel),

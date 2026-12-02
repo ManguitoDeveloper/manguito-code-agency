@@ -299,6 +299,7 @@ export function applyLinks(session) {
     if (!retired) continue;
     const found = classifyLink({
       abs: join(ws, entry.path),
+      rel: entry.path,
       expected: entry.target ?? "",
       engineRoot,
       entry,

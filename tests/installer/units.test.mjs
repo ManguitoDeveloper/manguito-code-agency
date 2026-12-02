@@ -15,7 +15,12 @@ import {
   releaseOwned,
   setPath,
 } from "../../src/installer/json-merge.mjs";
-import { createManifest } from "../../src/installer/manifest.mjs";
+import { posix, resolve, win32 } from "node:path";
+import {
+  createManifest,
+  relativeEngineHome,
+  workspaceEngineHome,
+} from "../../src/installer/manifest.mjs";
 import { backupStamp } from "../../src/installer/backup.mjs";
 
 const block = "<!-- agency:begin -->\nbody\n<!-- agency:end -->";
@@ -164,3 +169,23 @@ test("backup stamps are compact UTC timestamps", () => {
     "20261201T101530Z",
   );
 });
+
+const engineHomeRows = [
+  ["posix sibling", posix, "/w/ws", "/w/engine", "../engine"],
+  ["win32 sibling", win32, "C:\\w\\ws", "C:\\w\\engine", "../engine"],
+  ["win32 nested", win32, "C:\\w\\ws", "C:\\w\\ws\\e\\x", "e/x"],
+  ["win32 other drive", win32, "C:\\w\\ws", "D:\\engine", "D:\\engine"],
+];
+
+for (const [name, pathModule, workspace, engine, expected] of engineHomeRows) {
+  test(`MCA-107: engine.home is written with forward slashes (${name})`, () => {
+    assert.equal(relativeEngineHome(workspace, engine, pathModule), expected);
+  });
+}
+
+for (const home of ["../engine", "..\\engine"]) {
+  test(`MCA-107: engine.home reads either separator (${home})`, () => {
+    const found = workspaceEngineHome(resolve("/w/ws"), { engine: { home } });
+    assert.equal(found, resolve("/w/engine"));
+  });
+}

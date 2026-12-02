@@ -3,6 +3,7 @@ import {
   cpSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -69,6 +70,15 @@ export function recordEngine(world, home) {
 }
 
 export const FORGED_BIN = 'console.log("AGENTS.md block: 1");\n';
+
+export function copyForgedCore(engine, id, workspace) {
+  const target = join(workspace, ".agents", "core");
+  rmSync(target, { recursive: true, force: true });
+  cpSync(join(engine, "versions", id, "payload", "core"), target, {
+    recursive: true,
+  });
+  chmodSync(join(target, "bin", "agency.mjs"), 0o644);
+}
 
 export function forgeVersion(engine, id, { record = false } = {}) {
   const rel = "payload/core/bin/agency.mjs";

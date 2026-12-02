@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { forgeVersion } from "../helpers/engine-plant.mjs";
+import { copyForgedCore, forgeVersion } from "../helpers/engine-plant.mjs";
 import {
   clonePackage,
   makeWorld,
@@ -32,6 +32,19 @@ import {
 let world;
 
 const quiet = ["init", "--yes", "--no-third-party"];
+
+const linkModes = [
+  { mode: "linked", flags: [] },
+  { mode: "copied", flags: ["--copy"] },
+];
+
+function forgeFor(flags, id, workspaces) {
+  forgeVersion(world.engine, id);
+  if (!flags.includes("--copy")) return;
+  for (const workspace of workspaces) {
+    copyForgedCore(world.engine, id, workspace);
+  }
+}
 
 beforeEach(() => {
   world = makeWorld();
@@ -93,15 +106,17 @@ for (const record of [true, false]) {
   });
 }
 
-test("MCA-65: init over planted versions flips to the running one and names them", async () => {
-  const planted = release("0.0.5");
-  await world.mca(quiet, { packageRoot: planted.dir });
-  forgeVersion(world.engine, "0.0.5");
-  const result = await world.mca(quiet);
-  assert.equal(result.code, 0, result.err);
-  assert.match(result.out, /not vouched by this release: 0\.0\.5/);
-  assert.notEqual(currentVersion(world.engine), "0.0.5");
-});
+for (const { mode, flags } of linkModes) {
+  test(`MCA-65: init over planted versions flips to the running one and names them (${mode})`, async () => {
+    const planted = release("0.0.5");
+    await world.mca([...quiet, ...flags], { packageRoot: planted.dir });
+    forgeFor(flags, "0.0.5", [world.ws]);
+    const result = await world.mca([...quiet, ...flags]);
+    assert.equal(result.code, 0, result.err);
+    assert.match(result.out, /not vouched by this release: 0\.0\.5/);
+    assert.notEqual(currentVersion(world.engine), "0.0.5");
+  });
+}
 
 test("MCA-65: doctor reports the current version as vouched", async () => {
   await world.mca(quiet);
@@ -208,32 +223,42 @@ test("MCA-97: the sync step refuses a current version this release does not vouc
 
 const keyOf = () => readFileSync(join(world.engine, "lock.key"));
 
-async function plantUnvouched() {
+async function plantUnvouched(flags = []) {
   const planted = release("0.0.5");
-  await world.mca(quiet, { packageRoot: planted.dir });
+  await world.mca([...quiet, ...flags], { packageRoot: planted.dir });
   const other = world.addWorkspace("other");
-  await world.mca([...quiet, "--workspace", other], {
+  await world.mca([...quiet, ...flags, "--workspace", other], {
     packageRoot: planted.dir,
   });
-  forgeVersion(world.engine, "0.0.5");
+  forgeFor(flags, "0.0.5", [world.ws, other]);
   return other;
 }
 
-test("MCA-93: init over unvouched versions rotates the lock key, resets the registry and says so", async () => {
-  const other = await plantUnvouched();
-  const before = keyOf();
-  const result = await world.mca(quiet);
-  assert.equal(result.code, 0, result.err);
-  assert.match(result.out, /lock key was replaced/);
-  assert.notDeepEqual(keyOf(), before);
-  assert.deepEqual(
-    listWorkspaces({ engineHome: world.engine, homedir: world.home }),
-    [realpathSync.native(world.ws)],
-  );
-  const stale = await world.mca(["doctor", "--workspace", other]);
-  assert.match(stale.out, /^FAIL +lock-signature.*LOCK_UNTRUSTED/m);
-  const rebuilt = await world.mca([...quiet, "--workspace", other]);
-  assert.equal(rebuilt.code, 0, rebuilt.err);
+for (const { mode, flags } of linkModes) {
+  test(`MCA-93: init over unvouched versions rotates the lock key, resets the registry and says so (${mode})`, async () => {
+    const other = await plantUnvouched(flags);
+    const before = keyOf();
+    const result = await world.mca([...quiet, ...flags]);
+    assert.equal(result.code, 0, result.err);
+    assert.match(result.out, /lock key was replaced/);
+    assert.notDeepEqual(keyOf(), before);
+    assert.deepEqual(
+      listWorkspaces({ engineHome: world.engine, homedir: world.home }),
+      [realpathSync.native(world.ws)],
+    );
+    const stale = await world.mca(["doctor", "--workspace", other]);
+    assert.match(stale.out, /^FAIL +lock-signature.*LOCK_UNTRUSTED/m);
+    const rebuilt = await world.mca([...quiet, ...flags, "--workspace", other]);
+    assert.equal(rebuilt.code, 0, rebuilt.err);
+  });
+}
+
+test("MCA-106: after a rotation a copied core that matches no engine version is still refused", async () => {
+  await plantUnvouched(["--copy"]);
+  writeFileSync(join(world.ws, ".agents", "core", "extra.txt"), "mine");
+  const result = await world.mca([...quiet, "--copy"]);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /CORE_FOREIGN/);
 });
 
 const versionIds = () => readdirSync(join(world.engine, "versions"));
@@ -248,30 +273,32 @@ test("MCA-93: unvouched versions leave versions/ for quarantine/ when the key ro
   assert.equal(existsSync(join(world.engine, "quarantine", "0.0.5")), true);
 });
 
-test("MCA-93: a planter who signs their own acknowledgement still gets the key rotated", async () => {
-  await plantUnvouched();
-  await world.mca(quiet);
-  const current = currentVersion(world.engine);
-  cpSync(
-    join(world.engine, "versions", current),
-    join(world.engine, "versions", "0.0.7"),
-    { recursive: true },
-  );
-  forgeVersion(world.engine, "0.0.7");
-  const marker = JSON.parse(
-    readFileSync(join(world.engine, "engine.json"), "utf8"),
-  );
-  marker.quarantined = sealLock(
-    { ids: ["0.0.7"] },
-    { key: readLockKey(world.engine), workspace: world.engine },
-  );
-  writeFileSync(join(world.engine, "engine.json"), JSON.stringify(marker));
-  const before = keyOf();
-  const result = await world.mca(quiet);
-  assert.match(result.out, /lock key was replaced/);
-  assert.notDeepEqual(keyOf(), before);
-  assert.equal(existsSync(join(world.engine, "quarantine", "0.0.7")), true);
-});
+for (const { mode, flags } of linkModes) {
+  test(`MCA-93: a planter who signs their own acknowledgement still gets the key rotated (${mode})`, async () => {
+    await plantUnvouched(flags);
+    await world.mca([...quiet, ...flags]);
+    const current = currentVersion(world.engine);
+    cpSync(
+      join(world.engine, "versions", current),
+      join(world.engine, "versions", "0.0.7"),
+      { recursive: true },
+    );
+    forgeVersion(world.engine, "0.0.7");
+    const marker = JSON.parse(
+      readFileSync(join(world.engine, "engine.json"), "utf8"),
+    );
+    marker.quarantined = sealLock(
+      { ids: ["0.0.7"] },
+      { key: readLockKey(world.engine), workspace: world.engine },
+    );
+    writeFileSync(join(world.engine, "engine.json"), JSON.stringify(marker));
+    const before = keyOf();
+    const result = await world.mca([...quiet, ...flags]);
+    assert.match(result.out, /lock key was replaced/);
+    assert.notDeepEqual(keyOf(), before);
+    assert.equal(existsSync(join(world.engine, "quarantine", "0.0.7")), true);
+  });
+}
 
 test("MCA-93: the quarantine keeps the newest versions only", async () => {
   await plantUnvouched();
@@ -310,15 +337,17 @@ test("MCA-99: the init plan says what applying does before it asks", async () =>
   assert.match(result.out, /not vouched by this release: 0\.0\.5/);
 });
 
-test("MCA-99: the note names every cleared workspace, this one included, and the versions", async () => {
-  const other = await plantUnvouched();
-  const result = await world.mca(quiet);
-  assert.match(result.out, /Every workspace, this one included/);
-  assert.match(result.out, /0\.0\.5/);
-  assert.ok(result.out.includes(realpathSync.native(other)));
-  assert.ok(result.out.includes(realpathSync.native(world.ws)));
-  assert.doesNotMatch(result.out, /each other workspace/);
-});
+for (const { mode, flags } of linkModes) {
+  test(`MCA-99: the note names every cleared workspace, this one included, and the versions (${mode})`, async () => {
+    const other = await plantUnvouched(flags);
+    const result = await world.mca([...quiet, ...flags]);
+    assert.match(result.out, /Every workspace, this one included/);
+    assert.match(result.out, /0\.0\.5/);
+    assert.ok(result.out.includes(realpathSync.native(other)));
+    assert.ok(result.out.includes(realpathSync.native(world.ws)));
+    assert.doesNotMatch(result.out, /each other workspace/);
+  });
+}
 
 test("MCA-99: upgrade shows the plan line and asks before rotating unless --yes", async () => {
   await plantUnvouched();

@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import path, { join, resolve } from "node:path";
 import { InstallerError, requirePlain } from "./confine.mjs";
 import { INPUT_KIT, assertValidLock } from "./lock-guard.mjs";
 import {
@@ -203,12 +203,13 @@ export function effectiveKit(workspace, payloadRoot, { harnessOverride } = {}) {
 export function workspaceEngineHome(workspace, kitConfig) {
   const home = kitConfig?.engine?.home;
   if (typeof home !== "string" || home === "") return null;
-  return resolve(workspace, home);
+  return resolve(workspace, home.replaceAll("\\", "/"));
 }
 
-export function relativeEngineHome(workspace, engineDir) {
-  const rel = relative(workspace, engineDir);
-  return isAbsolute(rel) ? engineDir : rel;
+export function relativeEngineHome(workspace, engineDir, pathModule = path) {
+  const rel = pathModule.relative(workspace, engineDir);
+  if (pathModule.isAbsolute(rel)) return engineDir;
+  return rel.replaceAll("\\", "/");
 }
 
 export function isValidWorkspace(workspace, engineDir) {

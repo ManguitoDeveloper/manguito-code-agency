@@ -2,7 +2,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
-import { nativePath, onWindows } from "../helpers/platform.mjs";
+import { onWindows } from "../helpers/platform.mjs";
 import { listWorkspaces } from "../../src/installer/engine.mjs";
 import {
   makeWorld,
@@ -25,7 +25,7 @@ test("init lays out the workspace and registers it", async () => {
   assert.equal(code, 0, out);
   const kit = world.json(".agents/kit.json");
   assert.deepEqual(kit.workspace.repos, ["alpha", "beta"]);
-  assert.equal(kit.engine.home, nativePath("../engine"));
+  assert.equal(kit.engine.home, "../engine");
   const core = join(world.ws, ".agents", "core");
   if (!onWindows) {
     assert.equal(lstatSync(core).isSymbolicLink(), true);
@@ -102,7 +102,7 @@ test("an existing kit.json is never overwritten, only engine.home is filled", as
   const kit = world.json(".agents/kit.json");
   assert.equal(kit.budget.alwaysOnBytes, 15000);
   assert.equal(kit.custom, true);
-  assert.equal(kit.engine.home, nativePath("../engine"));
+  assert.equal(kit.engine.home, "../engine");
   assert.equal(kit.workspace, undefined);
 });
 
