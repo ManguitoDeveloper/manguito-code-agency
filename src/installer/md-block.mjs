@@ -17,13 +17,30 @@ export function stripBlock(text) {
   return before + after;
 }
 
+export function withoutBlock(text) {
+  try {
+    return stripBlock(text);
+  } catch {
+    return text;
+  }
+}
+
 export function restoreMarkdown({ current, backup }) {
   const block = extractBlock(current);
+  const original = backup === null ? null : withoutBlock(backup);
   if (
-    backup !== null &&
+    original !== null &&
     block !== null &&
-    applyBlock(backup, block) === current
+    applyBlock(original, block) === current
   )
-    return backup;
+    return original;
   return stripBlock(current);
+}
+
+export function isBlockOnly(text) {
+  try {
+    return locateBlock(text) !== null && stripBlock(text).trim() === "";
+  } catch {
+    return false;
+  }
 }

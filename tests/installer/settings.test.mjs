@@ -25,7 +25,6 @@ test("prior values of kit-owned keys go to the lock and come back byte for byte 
   await world.mca(quiet);
   assert.deepEqual(world.entry(".claude/settings.json").prior, {
     autoMemoryEnabled: true,
-    enableAllProjectMcpServers: true,
     enabledMcpjsonServers: ["mine"],
   });
   const settings = world.json(".claude/settings.json");
@@ -47,13 +46,13 @@ test("prior values are restored in place when the user edited the file after ins
   await world.mca(["uninstall", "--yes"]);
   const restored = world.json(".claude/settings.json");
   assert.equal(restored.autoMemoryEnabled, true);
-  assert.equal(restored.enableAllProjectMcpServers, true);
+  assert.equal(restored.enableAllProjectMcpServers, undefined);
   assert.deepEqual(restored.enabledMcpjsonServers, ["mine"]);
   assert.equal(restored.model, "sonnet");
   assert.equal(restored.hooks.PreToolUse.length, 1);
 });
 
-test("switching memory.claudeAutoMemory to on releases the key and restores the prior value", async () => {
+test("switching memory.claudeAutoMemory to on releases the key and prints the prior value for hand restore", async () => {
   world.box.write(
     "ws/.claude/settings.json",
     fixtureText("user-settings.json"),
@@ -62,8 +61,13 @@ test("switching memory.claudeAutoMemory to on releases the key and restores the 
   editJson(world, ".agents/kit.json", (kit) => {
     kit.memory = { claudeAutoMemory: "on" };
   });
-  await world.mca(quiet);
-  assert.equal(world.json(".claude/settings.json").autoMemoryEnabled, true);
+  const switched = await world.mca(quiet);
+  assert.equal(
+    world.json(".claude/settings.json").autoMemoryEnabled,
+    undefined,
+  );
+  assert.match(switched.out, /Add this to \.claude\/settings\.json by hand/);
+  assert.match(switched.out, /"autoMemoryEnabled": true/);
   const doctor = await world.mca(["doctor"]);
   assert.doesNotMatch(doctor.out, /auto-memory/);
 });

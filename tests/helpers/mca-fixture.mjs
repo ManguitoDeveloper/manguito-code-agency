@@ -20,6 +20,10 @@ export const repoRoot = join(
   "..",
 );
 
+export const packageVersion = JSON.parse(
+  readFileSync(join(repoRoot, "package.json"), "utf8"),
+).version;
+
 export function makeWorld({
   repos = ["alpha", "beta"],
   workspace = "ws",

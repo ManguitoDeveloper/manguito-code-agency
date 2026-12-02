@@ -115,7 +115,7 @@ test("same-name agents and skills that are not the kit's are skipped and reporte
   world.box.mkdir("ws", ".agents", "skills", "agency-test");
   world.box.write("ws/.agents/skills/agency-test/SKILL.md", "mine too");
   const result = await world.mca(quiet);
-  assert.equal(result.code, 0, result.err);
+  assert.equal(result.code, 1);
   assert.equal(
     world.read(".claude/agents/explorer.md"),
     "---\nname: explorer\n---\nmine\n",
@@ -150,7 +150,7 @@ test("same-name agents and skills that are not the kit's are skipped and reporte
     readlinkSync(join(world.ws, ".claude", "skills", "agency-memory")),
     "../../.agents/skills/agency-memory",
   );
-  assert.equal(result.code, 0);
+  assert.equal(result.code, 1);
 });
 
 test("unbalanced markers refuse the file, exit 1, and the rest still installs", async () => {

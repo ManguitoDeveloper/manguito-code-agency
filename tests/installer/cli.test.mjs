@@ -2,7 +2,11 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync } from "node:fs";
-import { makeWorld, repoRoot } from "../helpers/mca-fixture.mjs";
+import {
+  makeWorld,
+  packageVersion,
+  repoRoot,
+} from "../helpers/mca-fixture.mjs";
 
 let world;
 
@@ -71,7 +75,7 @@ for (const [label, argv, code] of usage) {
 
 test("--version prints the package version", async () => {
   const result = await world.mca(["--version"]);
-  assert.equal(result.out, "0.0.0");
+  assert.equal(result.out, packageVersion);
 });
 
 test("status and doctor outside a workspace report it", async () => {
@@ -94,4 +98,42 @@ test("the bin shim runs end to end as a real process", () => {
   );
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /Dry run: nothing was written\./);
+});
+
+const strays = [
+  ["init", "extra"],
+  ["upgrade", "extra"],
+  ["uninstall", "extra"],
+  ["status", "extra"],
+  ["doctor", "extra"],
+  ["uninstall", "--engine"],
+];
+
+for (const argv of strays) {
+  test(`cli refuses stray input with usage: ${argv.join(" ")}`, async () => {
+    const result = await world.mca(argv);
+    assert.equal(result.code, 2);
+    assert.match(result.err, /Usage: mca <command>/);
+  });
+}
+
+const usageLines = [
+  ["uninstall", /--remove-engine/],
+  ["upgrade", /\[--workspace <dir>\]/],
+  ["status", /status \| doctor \[--workspace <dir>\] \[--engine <dir>\]/],
+  ["connectors", /connectors .*\[--engine <dir>\]/],
+  ["skills", /\[--yes\] \[--force\] \[--workspace <dir>\] \[--engine <dir>\]/],
+];
+
+for (const [command, pattern] of usageLines) {
+  test(`usage documents the ${command} options`, async () => {
+    const result = await world.mca(["help"]);
+    assert.match(result.out, pattern);
+  });
+}
+
+test("skills and connectors still take their positional words", async () => {
+  await world.mca(quiet);
+  assert.equal((await world.mca(["connectors", "list"])).code, 0);
+  assert.equal((await world.mca(["skills", "list"])).code, 0);
 });

@@ -1,5 +1,6 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -28,8 +29,16 @@ function isGenerated(text) {
 
 function confined(root, target) {
   let probe = target;
-  while (!existsSync(probe)) probe = dirname(probe);
-  const rel = relative(realpathSync(root), realpathSync(probe));
+  while (lstatSync(probe, { throwIfNoEntry: false }) === undefined) {
+    probe = dirname(probe);
+  }
+  let real;
+  try {
+    real = realpathSync(probe);
+  } catch {
+    return false;
+  }
+  const rel = relative(realpathSync(root), real);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 

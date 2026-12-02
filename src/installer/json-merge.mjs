@@ -14,17 +14,27 @@ export function renderJson(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+const UNSAFE_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
+
+function splitPath(dotted) {
+  const keys = dotted.split(".");
+  if (keys.some((key) => key === "" || UNSAFE_SEGMENTS.has(key))) {
+    throw new Error(`unsafe key path: ${dotted}`);
+  }
+  return keys;
+}
+
 export function getPath(root, dotted) {
   let node = root;
-  for (const key of dotted.split(".")) {
-    if (!isObject(node) || !(key in node)) return { found: false };
+  for (const key of splitPath(dotted)) {
+    if (!isObject(node) || !Object.hasOwn(node, key)) return { found: false };
     node = node[key];
   }
   return { found: true, value: node };
 }
 
 export function setPath(root, dotted, value) {
-  const keys = dotted.split(".");
+  const keys = splitPath(dotted);
   let node = root;
   for (const key of keys.slice(0, -1)) {
     if (!isObject(node[key])) node[key] = {};
@@ -34,7 +44,7 @@ export function setPath(root, dotted, value) {
 }
 
 export function deletePath(root, dotted) {
-  const keys = dotted.split(".");
+  const keys = splitPath(dotted);
   const chain = [root];
   for (const key of keys.slice(0, -1)) {
     const next = chain.at(-1)?.[key];
@@ -48,12 +58,24 @@ export function deletePath(root, dotted) {
   }
 }
 
-export function mergeOwned(current, desired, previous = {}) {
+export function manualSnippet(manual) {
+  const root = {};
+  for (const [key, value] of manual) setPath(root, key, clone(value));
+  return renderJson(root);
+}
+
+export function mergeOwned(
+  current,
+  desired,
+  previous = {},
+  { restorable = () => false } = {},
+) {
   const keys = previous.keys ?? [];
   const prior = previous.prior ?? {};
   const value = clone(current);
   const nextPrior = {};
   const owned = [];
+  const manual = [];
   for (const [key, wanted] of desired) {
     const existing = getPath(value, key);
     if (keys.includes(key)) {
@@ -72,18 +94,27 @@ export function mergeOwned(current, desired, previous = {}) {
   }
   for (const key of keys) {
     if (owned.includes(key)) continue;
-    if (key in prior) setPath(value, key, clone(prior[key]));
-    else deletePath(value, key);
+    const found = getPath(value, key);
+    const back =
+      key in prior &&
+      restorable(key, prior[key], found.found ? found.value : undefined);
+    if (back) setPath(value, key, clone(prior[key]));
+    else {
+      deletePath(value, key);
+      if (key in prior) manual.push([key, prior[key]]);
+    }
   }
   return {
     value,
     keys: owned,
     prior: Object.keys(nextPrior).length > 0 ? nextPrior : null,
+    manual,
   };
 }
 
-export function releaseOwned(current, previous) {
-  return mergeOwned(current, [], previous).value;
+export function releaseOwned(current, previous, restorable) {
+  const { value, manual } = mergeOwned(current, [], previous, { restorable });
+  return { value, manual };
 }
 
 export function isEmptyObject(value) {

@@ -15,7 +15,7 @@ Read only your brief and this role. You are the **code reviewer**: you judge a c
 1. Read the target repo's `AGENTS.md` / `CLAUDE.md` and its rules. The diff must follow them; the repo's own conventions win on specifics.
 2. Inspect the change with `git diff`, `git status` and a short `git log`. Read the code around each hunk, not only the hunk.
 3. Check it against the plan the brief names: does it do what the plan says?
-4. Run the workspace comment gate (`agency.mjs gate comments`) if it exists; whatever it lists is Hygiene.
+4. Run `agency.mjs gate comments --diff <repo>`; whatever it lists is Hygiene.
 
 ## Rounds
 

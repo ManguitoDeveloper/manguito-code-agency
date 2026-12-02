@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { clearInterval, setInterval } from "node:timers";
-import { hooksDir } from "./queue.mjs";
+import { ensureHooksDir, hooksDir } from "./queue.mjs";
 import { realNearest } from "./paths.mjs";
 
 const DEFAULT_TIMEOUT_MS = 30 * 60_000;
@@ -53,7 +53,7 @@ function ageMs(path) {
 
 function tryAcquire(path, holder) {
   const temp = `${path}.${process.pid}.${holder.token}.tmp`;
-  writeFileSync(temp, JSON.stringify(holder));
+  writeFileSync(temp, JSON.stringify(holder), { flag: "wx", mode: 0o600 });
   try {
     linkSync(temp, path);
     return true;
@@ -144,6 +144,23 @@ function exitCodeOf(code, signal) {
   return 128 + (osConstants.signals[signal] ?? 0);
 }
 
+function runCommand(command, env, stderr) {
+  return new Promise((resolve) => {
+    const child = spawn(command[0], command.slice(1), {
+      stdio: "inherit",
+      env,
+    });
+    const forward = (signal) => () => child.kill(signal);
+    process.once("SIGINT", forward("SIGINT"));
+    process.once("SIGTERM", forward("SIGTERM"));
+    child.on("error", (error) => {
+      stderr(`test-slot: cannot run ${command[0]}: ${error.message}\n`);
+      resolve(error.code === "ENOENT" ? 127 : 126);
+    });
+    child.on("close", (code, signal) => resolve(exitCodeOf(code, signal)));
+  });
+}
+
 export async function runInSlot({
   workspace,
   command,
@@ -152,6 +169,12 @@ export async function runInSlot({
   staleMs = DEFAULT_STALE_MS,
   stderr = (text) => process.stderr.write(text),
 }) {
+  if (ensureHooksDir(env) === null) {
+    stderr(
+      "test-slot: the shared hooks folder is not private to this user; running without the slot\n",
+    );
+    return runCommand(command, env, stderr);
+  }
   const path = slotPath(workspace, env);
   const holder = await acquireSlot({
     path,
@@ -180,20 +203,7 @@ export async function runInSlot({
   );
   beat.unref();
   try {
-    return await new Promise((resolve) => {
-      const child = spawn(command[0], command.slice(1), {
-        stdio: "inherit",
-        env,
-      });
-      const forward = (signal) => () => child.kill(signal);
-      process.once("SIGINT", forward("SIGINT"));
-      process.once("SIGTERM", forward("SIGTERM"));
-      child.on("error", (error) => {
-        stderr(`test-slot: cannot run ${command[0]}: ${error.message}\n`);
-        resolve(error.code === "ENOENT" ? 127 : 126);
-      });
-      child.on("close", (code, signal) => resolve(exitCodeOf(code, signal)));
-    });
+    return await runCommand(command, env, stderr);
   } finally {
     clearInterval(beat);
     release(path, holder.token);

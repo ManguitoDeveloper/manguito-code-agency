@@ -140,3 +140,24 @@ test("copy-mode links are refreshed on upgrade", async () => {
   );
   assert.equal(world.entry(".agents/core").mode, "copied");
 });
+
+test("copy mode: a retired skill copy is removed when clean and kept with a conflict when edited", async () => {
+  await world.mca([...quiet, "--copy"]);
+  const edited = ".agents/skills/agency-plan";
+  const clean = ".agents/skills/agency-ship";
+  world.box.write(
+    `ws/${edited}/SKILL.md`,
+    `${world.read(`${edited}/SKILL.md`)}\nmy tweak\n`,
+  );
+  const pkg = clonePackage(world.box, { version: "9.9.9" });
+  rmSync(`${pkg}/payload/skills/agency-plan`, { recursive: true });
+  rmSync(`${pkg}/payload/skills/agency-ship`, { recursive: true });
+  const result = await world.mca(["upgrade"], { packageRoot: pkg });
+  assert.equal(result.code, 0, result.err);
+  assert.match(world.read(`${edited}/SKILL.md`), /my tweak/);
+  assert.equal(world.exists(clean), false);
+  assert.match(
+    result.out,
+    /Conflict \.agents\/skills\/agency-plan: edited locally and no longer shipped/,
+  );
+});

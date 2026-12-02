@@ -101,6 +101,40 @@ test("without --diff the repository of the current folder is scanned", () => {
   assert.match(result.stdout, /^gate comments: clean/);
 });
 
+const oddNames = ["my file.mjs", "caf\u00e9.mjs", 'quo"te.mjs'];
+
+test("tracked and new files with spaces, accents or quotes are scanned", () => {
+  for (const name of oddNames) {
+    writeFileSync(join(repo, "src", name), "export const a = 1;\n");
+  }
+  git("add", "-A");
+  git("commit", "-q", "-m", "odd names");
+  for (const name of oddNames) {
+    writeFileSync(
+      join(repo, "src", name),
+      `export const a = 1;\n${SL} tracked note\n`,
+    );
+  }
+  writeFileSync(
+    join(repo, "src", "new caf\u00e9.mjs"),
+    `${SL} untracked note\n`,
+  );
+  const result = gate(["--diff", "beta"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /4 comment\(s\)/);
+  for (const name of [...oddNames, "new caf\u00e9.mjs"]) {
+    assert.ok(result.stdout.includes(`src/${name}:`), name);
+  }
+});
+
+test("a bare run from a non-git folder prints one line naming --diff <repo>", () => {
+  const result = gate([]);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert.equal(result.stderr.trim().split("\n").length, 1);
+  assert.match(result.stderr, /not a git repository; run .*--diff <repo>/);
+});
+
 test("bad input exits 2", () => {
   assert.equal(gate([]).status, 2);
   assert.equal(gate(["beta"]).status, 2);

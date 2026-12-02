@@ -26,6 +26,117 @@ const tools = {
   AskUserQuestion: "ask",
 };
 
+export const matcherExtras = { "pre-tool": ["mcp__.*"] };
+
+const MCP_PATH_KEY = /path|file|dir|dest|target|source|src|uri/i;
+const MCP_CONTENT_KEYS = ["content", "text", "contents", "new_string"];
+const MCP_DESTINATION_KEY =
+  /dest|output|save|target|write|to_path|to_file|(?:^|[^a-z])out(?:[^a-z]|$)/i;
+const MCP_READ_VERBS = new Set([
+  "read",
+  "get",
+  "list",
+  "search",
+  "find",
+  "view",
+  "stat",
+  "describe",
+  "fetch",
+  "show",
+  "query",
+]);
+const MCP_JOINERS = new Set(["and", "or", "then", "with", "into", "as"]);
+const MCP_WRITE_WORDS = new Set([
+  "write",
+  "edit",
+  "delete",
+  "remove",
+  "create",
+  "move",
+  "update",
+  "patch",
+  "set",
+  "save",
+  "put",
+  "insert",
+  "replace",
+  "rename",
+  "copy",
+  "append",
+  "upload",
+  "download",
+  "apply",
+  "commit",
+  "exec",
+  "run",
+  "install",
+  "mkdir",
+  "mk",
+  "make",
+  "store",
+  "overwrite",
+  "truncate",
+  "import",
+  "export",
+]);
+
+function writesByName(words) {
+  return (
+    words.some((word) => MCP_WRITE_WORDS.has(word)) ||
+    words.some((word, at) => word === "to" && words[at + 1] === "file")
+  );
+}
+
+function mcpPaths(input) {
+  return Object.entries(input)
+    .filter(
+      ([key, value]) =>
+        (MCP_PATH_KEY.test(key) || MCP_DESTINATION_KEY.test(key)) &&
+        value !== "",
+    )
+    .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+    .filter((value) => typeof value === "string" && value !== "");
+}
+
+function filled(value) {
+  if (Array.isArray(value)) return value.length > 0;
+  return value !== null && value !== undefined && value !== "";
+}
+
+function carriesPayload(input) {
+  return (
+    MCP_CONTENT_KEYS.some((key) => filled(input[key])) ||
+    Object.entries(input).some(
+      ([key, value]) => MCP_DESTINATION_KEY.test(key) && filled(value),
+    )
+  );
+}
+
+function mcpKind(name, input, event) {
+  const tool = name.split("__").pop();
+  const words = tool
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  const readLike =
+    MCP_READ_VERBS.has(words[0]) &&
+    !words.some((word) => MCP_JOINERS.has(word)) &&
+    !writesByName(words) &&
+    !carriesPayload(input);
+  if (event.command !== "") return "shell";
+  return readLike ? "read" : "write";
+}
+
+function normalizeMcp(name, input, event) {
+  event.paths = mcpPaths(input);
+  event.command = text(input.command);
+  event.content = MCP_CONTENT_KEYS.map((key) => text(input[key]))
+    .filter((part) => part !== "")
+    .join("\n");
+  event.tool = mcpKind(name, input, event);
+}
+
 export function toolsFor(kinds) {
   return Object.keys(tools).filter((name) => kinds.includes(tools[name]));
 }
@@ -57,6 +168,7 @@ export function normalize(stdin, env = process.env) {
   event.command = text(input.command);
   event.content =
     event.tool === "ask" ? questionText(input) : editedContent(input);
+  if (name.startsWith("mcp__")) normalizeMcp(name, input, event);
   event.prompt = text(payload.prompt);
   event.sessionId = text(payload.session_id);
   event.cwd = text(payload.cwd) || text(env.CLAUDE_PROJECT_DIR);
@@ -90,7 +202,10 @@ export function emit(result, event) {
       },
     });
   }
-  if (event.event === "prompt" && result.action === "block") {
+  if (
+    (event.event === "prompt" || event.event === "stop") &&
+    result.action === "block"
+  ) {
     return json({ decision: "block", reason: message });
   }
   if (event.event === "stop") return json({ systemMessage: message });

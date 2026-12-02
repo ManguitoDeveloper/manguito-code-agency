@@ -9,7 +9,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { makeHookWorld, parseOut } from "../helpers/hooks-fixture.mjs";
+import { memory } from "../../payload/core/lib/hooks/gates/memory.mjs";
+import {
+  makeHookWorld,
+  parseOut,
+  writeSealedLock,
+} from "../helpers/hooks-fixture.mjs";
 
 const worlds = [];
 function world(options) {
@@ -266,20 +271,27 @@ function installEngineVersion(w, id) {
 test("memory: one line when the lock's engine version differs from current", () => {
   const w = world();
   installEngineVersion(w, "0.2.0");
-  writeFileSync(
-    join(w.workspace, ".agents/kit.lock.json"),
-    JSON.stringify({ schema: 1, engineVersion: "0.1.0" }),
-  );
+  writeSealedLock(w, { schema: 1, engineVersion: "0.1.0" });
   const message = context(
     w.run("claude", "session-start", w.fixture("claude", "session-start")),
   );
   assert.equal(
     message,
-    "Engine 0.2.0 is installed but this workspace was synced with 0.1.0: run `mca sync`.",
+    "Engine 0.2.0 is installed but this workspace was synced with 0.1.0: run `mca upgrade`.",
   );
+  writeSealedLock(w, { schema: 1, engineVersion: "0.2.0" });
+  assert.equal(
+    w.run("claude", "session-start", w.fixture("claude", "session-start")),
+    "",
+  );
+});
+
+test("memory: an unsigned lock is treated as absent", () => {
+  const w = world();
+  installEngineVersion(w, "0.2.0");
   writeFileSync(
     join(w.workspace, ".agents/kit.lock.json"),
-    JSON.stringify({ schema: 1, engineVersion: "0.2.0" }),
+    JSON.stringify({ schema: 1, engineVersion: "0.1.0" }),
   );
   assert.equal(
     w.run("claude", "session-start", w.fixture("claude", "session-start")),
@@ -293,7 +305,9 @@ test("memory: a corrected turn nudges once, a normal turn and a continuation do 
     `${JSON.stringify({ type: "user", message: { role: "user", content: text } })}\n`;
   writeFileSync(w.transcript, entry("No, that is not what I asked"));
   const nudged = parseOut(w.run("claude", "stop", w.fixture("claude", "stop")));
-  assert.match(nudged.systemMessage, /agency-memory/);
+  assert.equal(nudged.decision, "block");
+  assert.match(nudged.reason, /agency-memory/);
+  assert.equal(nudged.systemMessage, undefined);
   assert.equal(
     w.run(
       "claude",
@@ -304,6 +318,30 @@ test("memory: a corrected turn nudges once, a normal turn and a continuation do 
   );
   writeFileSync(w.transcript, entry("please continue"));
   assert.equal(w.run("claude", "stop", w.fixture("claude", "stop")), "");
+});
+
+test("memory: the correction nudge stays a warning on antigravity", () => {
+  const w = world();
+  writeFileSync(
+    w.transcript,
+    `${JSON.stringify({ type: "user", message: { role: "user", content: "No, that is wrong" } })}\n`,
+  );
+  const base = {
+    event: "stop",
+    transcriptPath: w.transcript,
+    continuation: false,
+    subagent: false,
+  };
+  const ctx = { kit: {}, workspace: w.workspace, engineDirs: [] };
+  assert.equal(memory.run({ ...base, harness: "claude" }, ctx).action, "block");
+  assert.equal(
+    memory.run({ ...base, harness: "antigravity" }, ctx).action,
+    "warn",
+  );
+  assert.equal(
+    memory.run({ ...base, harness: "claude", continuation: true }, ctx),
+    null,
+  );
 });
 
 async function waitForFile(path) {

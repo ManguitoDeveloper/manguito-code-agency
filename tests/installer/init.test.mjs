@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import { existsSync, lstatSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { listWorkspaces } from "../../src/installer/engine.mjs";
-import { makeWorld, snapshotTree } from "../helpers/mca-fixture.mjs";
+import {
+  makeWorld,
+  packageVersion,
+  snapshotTree,
+} from "../helpers/mca-fixture.mjs";
 
 let world;
 
@@ -46,7 +50,10 @@ test("init lays out the workspace and registers it", async () => {
   );
   const lock = world.lock();
   assert.equal(lock.schema, 1);
-  assert.match(lock.engineVersion, /^0\.0\.0\+[0-9a-f]{8}$/);
+  assert.match(
+    lock.engineVersion,
+    new RegExp(`^${packageVersion}\\+[0-9a-f]{8}$`),
+  );
   const modes = Object.fromEntries(lock.entries.map((e) => [e.path, e.mode]));
   assert.equal(modes[".agents/core"], "linked");
   assert.equal(modes[".claude/agents/planner.md"], "created");
@@ -218,3 +225,50 @@ test("an unusable engine path is reported with its code", async () => {
   assert.equal(result.code, 1);
   assert.match(result.err, /ENGINE_OVERLAPS_WORKSPACE/);
 });
+
+const parityPaths = [
+  "CLAUDE.md",
+  ".claude/agents/",
+  ".claude/settings.json",
+  ".agents/agents/",
+  ".agents/hooks.json",
+  ".mcp.json",
+];
+
+const parityCases = [
+  ["claude", [".claude/agents/", "CLAUDE.md"], [".agents/agents/"]],
+  [
+    "antigravity",
+    [".agents/agents/", ".agents/hooks.json"],
+    [".claude/agents/", "CLAUDE.md"],
+  ],
+  ["claude,antigravity", [".claude/agents/", ".agents/agents/"], []],
+];
+
+function plannedPaths(out) {
+  return out
+    .split("\n")
+    .map((line) => /^\s+(?:create|merge|link|copy|update)\s+(\S+)/.exec(line))
+    .filter(Boolean)
+    .map((match) => match[1]);
+}
+
+for (const [harness, planned, unplanned] of parityCases) {
+  test(`dry-run and apply agree on the files for --harness ${harness}`, async () => {
+    const args = ["--no-third-party", "--harness", harness];
+    const dry = await world.mca(["init", "--dry-run", ...args]);
+    const listed = plannedPaths(dry.out);
+    const mentioned = (path) =>
+      listed.some((item) => item === path || path.startsWith(item));
+    await world.mca(["init", "--yes", ...args]);
+    for (const path of parityPaths) {
+      assert.equal(
+        mentioned(path),
+        world.exists(path.replace(/\/$/, "")),
+        path,
+      );
+    }
+    for (const path of planned) assert.equal(mentioned(path), true, path);
+    for (const path of unplanned) assert.equal(mentioned(path), false, path);
+  });
+}

@@ -1,4 +1,5 @@
 import {
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -15,8 +16,41 @@ const WARNING_SUFFIX = ".warn";
 const STATE_SUFFIX = ".state.json";
 const CLAIM_SUFFIX = ".claimed";
 
+function currentUid() {
+  return process.getuid?.();
+}
+
 export function hooksDir(env = process.env) {
-  return env.AGENCY_HOOKS_DIR || join(tmpdir(), "agency-hooks");
+  if (env.AGENCY_HOOKS_DIR) return env.AGENCY_HOOKS_DIR;
+  const uid = currentUid();
+  const name = uid === undefined ? "agency-hooks" : `agency-hooks-${uid}`;
+  return join(env.TMPDIR || tmpdir(), name);
+}
+
+export function isPrivateDir(dir, { uid = currentUid() } = {}) {
+  let stat;
+  try {
+    stat = lstatSync(dir);
+  } catch {
+    return false;
+  }
+  if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
+  if (uid === undefined) return true;
+  return stat.uid === uid && (stat.mode & 0o077) === 0;
+}
+
+export function ensureHooksDir(env = process.env, { uid } = {}) {
+  const dir = hooksDir(env);
+  try {
+    if (env.AGENCY_HOOKS_DIR) {
+      mkdirSync(dir, { recursive: true });
+      return dir;
+    }
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+  } catch {
+    return null;
+  }
+  return isPrivateDir(dir, { uid }) ? dir : null;
 }
 
 export function safeId(id) {
@@ -38,7 +72,7 @@ function readJson(path) {
 
 function writeAtomic(path, text) {
   const temp = `${path}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(temp, text);
+  writeFileSync(temp, text, { flag: "wx", mode: 0o600 });
   renameSync(temp, path);
 }
 
@@ -67,7 +101,6 @@ export function pruneStale(dir, now = Date.now()) {
 }
 
 export function enqueueWarnings(session, warnings, env = process.env) {
-  const dir = hooksDir(env);
   const id = safeId(session);
   const fresh = [
     ...new Set(
@@ -77,7 +110,8 @@ export function enqueueWarnings(session, warnings, env = process.env) {
     ),
   ];
   if (fresh.length === 0) return;
-  mkdirSync(dir, { recursive: true });
+  const dir = ensureHooksDir(env);
+  if (dir === null) return;
   pruneStale(dir);
   const pending = new Set(readPending(dir, id).map((item) => item.text));
   let sequence = 0;
@@ -105,9 +139,10 @@ function readPending(dir, id) {
 }
 
 export function drainWarnings(session, env = process.env) {
-  const dir = hooksDir(env);
+  const dir = ensureHooksDir(env);
   const id = safeId(session);
   const warnings = [];
+  if (dir === null) return warnings;
   for (const name of listFiles(dir)
     .filter(
       (entry) => entry.startsWith(`${id}~`) && entry.endsWith(WARNING_SUFFIX),
@@ -126,14 +161,14 @@ export function drainWarnings(session, env = process.env) {
 }
 
 export function readState(session, name, env = process.env) {
-  return readJson(
-    join(hooksDir(env), `${safeId(session)}.${name}${STATE_SUFFIX}`),
-  );
+  const dir = ensureHooksDir(env);
+  if (dir === null) return null;
+  return readJson(join(dir, `${safeId(session)}.${name}${STATE_SUFFIX}`));
 }
 
 export function writeState(session, name, value, env = process.env) {
-  const dir = hooksDir(env);
-  mkdirSync(dir, { recursive: true });
+  const dir = ensureHooksDir(env);
+  if (dir === null) return;
   writeAtomic(
     join(dir, `${safeId(session)}.${name}${STATE_SUFFIX}`),
     JSON.stringify(value),

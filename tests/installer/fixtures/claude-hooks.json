@@ -1,7 +1,7 @@
 {
   "PreToolUse": [
     {
-      "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|AskUserQuestion",
+      "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|AskUserQuestion|mcp__.*",
       "hooks": [
         {
           "type": "command",

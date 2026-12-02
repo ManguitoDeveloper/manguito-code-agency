@@ -7,6 +7,9 @@ import {
   statSync,
 } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
+import { findGitRoot } from "../../payload/core/lib/workspace-root.mjs";
+
+export { findGitRoot };
 
 const SKIPPED_CHILDREN = new Set(["node_modules"]);
 
@@ -42,16 +45,6 @@ function isFile(path) {
     return statSync(path).isFile();
   } catch {
     return false;
-  }
-}
-
-export function findGitRoot(dir) {
-  let current = dir;
-  for (;;) {
-    if (existsSync(join(current, ".git"))) return current;
-    const parent = dirname(current);
-    if (parent === current) return null;
-    current = parent;
   }
 }
 

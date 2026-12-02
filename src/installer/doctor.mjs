@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { assertEnginePermissions } from "./confine.mjs";
 import { detectHarnesses, findGitRoot } from "./detect.mjs";
@@ -7,8 +7,13 @@ import {
   listWorkspaces,
   requireEngine,
   verifyVersion,
+  versionFolders,
 } from "./engine.mjs";
-import { effectiveKit, readLock } from "./manifest.mjs";
+import { CORE_REL, copyIsClean, matchesPayload } from "./links.mjs";
+import { readLockKey } from "../../payload/core/lib/lock-verify.mjs";
+import { LOCK_REL, effectiveKit, emptyLock, readLock } from "./manifest.mjs";
+import { trustedEngineDirs } from "../../payload/core/lib/workspace-trust.mjs";
+import { isTrustedWorkspace } from "../../payload/core/lib/workspace-root.mjs";
 import { readConnectors } from "../../payload/core/lib/compiler/settings/connectors.mjs";
 import {
   hasFailure,
@@ -31,10 +36,11 @@ function checkEngine(add, { engineHome, homedir }) {
   add("engine", "ok", `${dir} version ${id}`);
   try {
     assertEnginePermissions(dir);
+    for (const folder of versionFolders(dir)) assertEnginePermissions(folder);
     add(
       "engine-permissions",
       "ok",
-      "owned by you, not group or world writable",
+      "engine and versions owned by you, not group or world writable",
     );
   } catch (error) {
     add("engine-permissions", "fail", `${error.message} [${error.code}]`);
@@ -56,6 +62,70 @@ function checkEngine(add, { engineHome, homedir }) {
   return { dir, id };
 }
 
+function checkLock(add, ws, dir) {
+  try {
+    const lock = readLock(ws, { key: dir === null ? null : readLockKey(dir) });
+    const present = existsSync(join(ws, LOCK_REL));
+    add(
+      "lock-signature",
+      "ok",
+      present
+        ? "install record signed by this engine's key"
+        : "no install record yet",
+    );
+    return lock;
+  } catch (error) {
+    const known = ["LOCK_UNTRUSTED", "LOCK_KEY_INVALID", "LOCK_SYMLINK"];
+    if (!known.includes(error.code)) throw error;
+    add("lock-signature", "fail", `${error.message} [${error.code}]`);
+    return emptyLock();
+  }
+}
+
+function realOrNull(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+}
+
+function checkCore(add, ws, engine, lock) {
+  const abs = join(ws, CORE_REL);
+  const expected = join(engine.dir, "current", "payload", "core");
+  const stat = lstatSync(abs, { throwIfNoEntry: false });
+  if (stat === undefined) {
+    add("core", "fail", `${CORE_REL} is missing; run mca init`);
+    return;
+  }
+  const recorded = lock.entries.find((entry) => entry.path === CORE_REL);
+  const genuine = stat.isSymbolicLink()
+    ? realOrNull(abs) === realOrNull(expected)
+    : stat.isDirectory() &&
+      (matchesPayload(abs, expected) ||
+        (recorded?.mode === "copied" && copyIsClean(abs, recorded, expected)));
+  if (genuine) {
+    add("core", "ok", `${CORE_REL} is this engine's core`);
+    return;
+  }
+  add(
+    "core",
+    "fail",
+    `${CORE_REL} is not this engine's core and hooks would run it; remove it and run mca init --force`,
+  );
+}
+
+function checkHookTrust(add, ws, homedir) {
+  const core = join(ws, CORE_REL);
+  const engineDirs = trustedEngineDirs({ env: {}, homedir, coreDir: core });
+  if (isTrustedWorkspace(ws, { coreDir: core, engineDirs })) return;
+  add(
+    "hook-trust",
+    "warn",
+    "hooks run guard-only here; set MCA_ENGINE_HOME in your harness's environment",
+  );
+}
+
 export function runDoctor({
   workspace,
   engineHome,
@@ -66,7 +136,7 @@ export function runDoctor({
   const add = (id, status, message) => checks.push({ id, status, message });
   const ws = realpathSync(workspace);
   const engine = checkEngine(add, { engineHome, homedir });
-  const lock = readLock(ws);
+  const lock = checkLock(add, ws, engine ? engine.dir : null);
   const root = engine ? join(engine.dir, "current", "payload") : null;
   if (engine) {
     const registered = listWorkspaces({ engineHome: engine.dir, homedir });
@@ -77,7 +147,9 @@ export function runDoctor({
         ? "registered with the engine"
         : "not registered; run mca init",
     );
+    if (registered.includes(ws)) checkHookTrust(add, ws, homedir);
   }
+  if (engine) checkCore(add, ws, engine, lock);
   const gitRoot = findGitRoot(ws);
   if (gitRoot === null)
     add("git", "ok", "workspace is outside any git work tree");
@@ -121,17 +193,19 @@ export function runDoctor({
 
 export function runStatus({ workspace, engineHome, homedir }) {
   const ws = realpathSync(workspace);
-  const lock = readLock(ws);
+  let lock = emptyLock();
   const status = {
     workspace: ws,
     engine: null,
     version: null,
-    installed: lock.engineVersion,
+    installed: null,
   };
   try {
     const dir = requireEngine({ engineHome, homedir });
     status.engine = dir;
     status.version = currentVersion(dir);
+    lock = readLock(ws, { key: readLockKey(dir) });
+    status.installed = lock.engineVersion;
     const kit = effectiveKit(ws, join(dir, "current", "payload"));
     status.harnesses = Object.entries(kit.harnesses ?? {})
       .filter(([, h]) => h.enabled === true)

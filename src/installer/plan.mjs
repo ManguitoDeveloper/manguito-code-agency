@@ -2,17 +2,24 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { configDocuments, isEmptyDocument, mergeDocument } from "./config.mjs";
 import { currentVersion } from "./engine.mjs";
-import { inspectSpecs, linkSpecs, listSkillNames } from "./links.mjs";
+import {
+  CORE_REL,
+  assertCoreOwned,
+  inspectSpecs,
+  linkSpecs,
+  listSkillNames,
+} from "./links.mjs";
 import {
   KIT_REL,
   createManifest,
   effectiveKit,
-  readLock,
+  loadDefaults,
+  readInitLock,
 } from "./manifest.mjs";
 import { locateBlock } from "./md-block.mjs";
 import { parseJsonObject } from "./json-merge.mjs";
 import {
-  enabledNames,
+  isShippedConnector,
   readConnectors,
 } from "../../payload/core/lib/compiler/settings/connectors.mjs";
 import { planSync } from "../../payload/core/lib/compiler/sync.mjs";
@@ -75,6 +82,47 @@ function describeKit(workspace) {
   };
 }
 
+function quoteWord(word) {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : JSON.stringify(word);
+}
+
+function describeConnector(item) {
+  return {
+    name: item.name,
+    line: [item.command, ...item.args].map(quoteWord).join(" "),
+    shipped: isShippedConnector(item),
+  };
+}
+
+function gatesTurnedOff(kit, defaults) {
+  return Object.entries(kit.gates ?? {})
+    .filter(
+      ([name, gate]) =>
+        gate?.enabled === false && defaults.gates?.[name]?.enabled === true,
+    )
+    .map(([name]) => name);
+}
+
+export function describeKitSurface(kit, defaults) {
+  const connectors = readConnectors(kit)
+    .filter((item) => item.enabled)
+    .map(describeConnector);
+  const notify = kit.gates?.notify;
+  const notifyCommand =
+    typeof notify?.command === "string" ? notify.command : "";
+  return {
+    connectors,
+    notifyCommand,
+    gatesOff: gatesTurnedOff(kit, defaults),
+    skillSources: (kit.skills?.thirdParty?.entries ?? []).map(
+      (entry) => `${entry.name}  ${entry.repo}`,
+    ),
+    custom:
+      connectors.some((item) => !item.shipped) ||
+      (notify?.enabled === true && notifyCommand !== ""),
+  };
+}
+
 export function buildPlan({
   workspace,
   detection,
@@ -84,10 +132,13 @@ export function buildPlan({
   engineRoot,
   options = {},
   thirdParty = [],
+  harnessOverride,
 }) {
   const payloadRoot = join(packageRoot, "payload");
-  const kit = effectiveKit(workspace, payloadRoot);
-  const manifest = createManifest(readLock(workspace));
+  const kit = effectiveKit(workspace, payloadRoot, { harnessOverride });
+  const manifest = createManifest(
+    readInitLock(workspace, engineRoot ?? engine.path),
+  );
   const specs = linkSpecs({
     workspace,
     engineRoot: engineRoot ?? engine.path,
@@ -95,17 +146,25 @@ export function buildPlan({
     kit,
     copy: options.copy,
   });
-  const links = inspectSpecs(specs, {
+  const inspected = inspectSpecs(specs, {
     workspace,
     engineRoot: engineRoot ?? engine.path,
     manifest,
-  }).map((spec) => {
+  });
+  assertCoreOwned(inspected, options);
+  const links = inspected.map((spec) => {
     if (spec.state === "foreign") {
-      return {
-        action: "skip",
-        path: spec.rel,
-        detail: "exists and is not a kit link; left alone",
-      };
+      return spec.rel === CORE_REL
+        ? {
+            action: "move",
+            path: spec.rel,
+            detail: "moved to .agents/.removed, then linked",
+          }
+        : {
+            action: "skip",
+            path: spec.rel,
+            detail: "exists and is not a kit link; left alone",
+          };
     }
     const verb = spec.copy ? "copy" : "link";
     return spec.state === "ok" || spec.state === "copy-clean"
@@ -117,7 +176,6 @@ export function buildPlan({
     coreDir: join(payloadRoot, "core"),
     kit,
   }).entries.map(describeFile);
-  const enabled = enabledNames(readConnectors(kit));
   const json = configDocuments(kit)
     .map((document) =>
       describeJson(workspace, document, manifest.get(document.rel)),
@@ -134,7 +192,8 @@ export function buildPlan({
     harnesses: detection.harnesses,
     unsupported: detection.unsupported,
     items: [describeKit(workspace), ...links, ...generated, ...json],
-    connectorsEnabled: enabled,
+    kitExisted: existsSync(join(workspace, KIT_REL)),
+    surface: describeKitSurface(kit, loadDefaults(payloadRoot)),
     thirdParty,
   };
 }
@@ -168,6 +227,23 @@ export function summarizeItems(items) {
   return lines;
 }
 
+function formatSurface(surface) {
+  const lines = surface.connectors.map(
+    (item) =>
+      `Connector ${item.name} runs: ${item.line}${item.shipped ? "" : "  (not in the shipped catalog; the harness will ask before enabling it)"}`,
+  );
+  if (surface.notifyCommand !== "") {
+    lines.push(`Notify command: ${surface.notifyCommand}`);
+  }
+  if (surface.gatesOff.length > 0) {
+    lines.push(`Gates turned off: ${surface.gatesOff.join(", ")}`);
+  }
+  for (const source of surface.skillSources) {
+    lines.push(`Third-party skill source in kit.json: ${source}`);
+  }
+  return lines;
+}
+
 export function formatPlan(plan) {
   const repoText =
     plan.repos.length === 0
@@ -191,9 +267,7 @@ export function formatPlan(plan) {
     "Plan:",
     ...summarizeItems(plan.items),
   );
-  if (plan.connectorsEnabled.length > 0) {
-    lines.push(`Connectors enabled: ${plan.connectorsEnabled.join(", ")}`);
-  }
+  lines.push(...formatSurface(plan.surface));
   if (plan.thirdParty.length > 0) {
     lines.push("Third-party skills to install:");
     for (const skill of plan.thirdParty) {

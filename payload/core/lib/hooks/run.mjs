@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { adapters } from "./adapters/index.mjs";
 import {
   buildContext,
+  fallbackKit,
   findWorkspace,
   loadKitSafe,
   skipVariable,
@@ -44,9 +45,11 @@ function dispatch({ adapter, eventName, stdin, env }) {
   const normalized = adapter.normalize(stdin, env);
   if (!normalized) return "";
   const event = { ...normalized, event: eventName };
-  const workspace = findWorkspace([event.cwd, env.CLAUDE_PROJECT_DIR]);
-  if (!workspace) return "";
-  const kit = loadKitSafe(workspace);
+  const homedir = env.HOME || undefined;
+  const starts = [env.CLAUDE_PROJECT_DIR, ...event.workspaceRoots, event.cwd];
+  const trusted = findWorkspace(starts, { env, homedir });
+  const workspace = trusted ?? resolve(starts.find(Boolean) ?? process.cwd());
+  const kit = trusted ? loadKitSafe(trusted) : fallbackKit();
   if (!kit) return "";
   event.workspaceDir = workspace;
   event.paths = event.paths.map((path) =>
@@ -56,7 +59,7 @@ function dispatch({ adapter, eventName, stdin, env }) {
     workspace,
     kit,
     env,
-    homedir: env.HOME || undefined,
+    homedir,
   });
   return adapter.emit(runGates(event, ctx), event, env);
 }

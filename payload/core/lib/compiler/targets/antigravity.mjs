@@ -12,6 +12,10 @@ export const id = "antigravity";
 const preamble =
   "Harness: Antigravity. Spawn a specialist with `invoke_subagent` (`TypeName` is the role name) and a complete, self-contained brief; coordinate with `send_message` and `manage_task`. Search by running `rg`, `find` or `git grep` through `run_command`. Use only the tools this file lists.";
 
+export function rolePath(name) {
+  return `.agents/agents/${name}/agent.md`;
+}
+
 export function renderRole(role, config) {
   const { data } = role;
   const model = mapTier(config, id, data.tier);
@@ -24,7 +28,7 @@ export function renderRole(role, config) {
   entries.tools = mapTools(config, id, data.tools, role.name);
   entries["generated-by"] = generatedBy;
   return {
-    path: `.agents/agents/${role.name}/agent.md`,
+    path: rolePath(role.name),
     content: assemble(entries, preamble, role),
   };
 }

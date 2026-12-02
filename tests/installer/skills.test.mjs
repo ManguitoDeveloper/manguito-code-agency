@@ -429,6 +429,10 @@ test("skills update shows the upstream change summary, asks, then updates", asyn
     declined.out,
     /gestures: cdc447ac -> bbbbbbbb \(1 added, 1 changed, 1 removed\)/,
   );
+  assert.match(
+    declined.out,
+    /compare: https:\/\/github\.com\/emilkowalski\/skills\/compare\/cdc447ac47ade70daa931b5134a56f9ba0b26e95\.\.\.b{40}$/m,
+  );
   assert.match(declined.out, /\+ added\.md/);
   assert.match(declined.out, /~ SKILL\.md/);
   assert.match(declined.out, /- notes\/extra\.md/);
@@ -622,3 +626,56 @@ test(
     assert.equal(existsSync(join(world.box.path("tmp"), "mca-fetch-x")), false);
   },
 );
+
+const gesturesSkill = ".agents/skills/gestures/SKILL.md";
+
+async function installEdited() {
+  writeExpoApp(world.box);
+  await world.mca(quiet, { fetcher: fakeFetcher({ files: catalogFiles() }) });
+  world.box.write(`ws/${gesturesSkill}`, "my local rewrite\n");
+  return fakeFetcher({
+    files: catalogFiles("v2"),
+    heads: { "emilkowalski/skills": SHA_B },
+  });
+}
+
+const editedCases = [
+  ["update", ["skills", "update", "gestures", "--yes"]],
+  ["remove", ["skills", "remove", "gestures"]],
+  ["uninstall", ["uninstall", "--yes"]],
+];
+
+for (const [label, argv] of editedCases) {
+  test(`${label} keeps a locally edited third-party skill unless --force`, async () => {
+    const fetcher = await installEdited();
+    const kept = await world.mca(argv, { fetcher });
+    assert.match(kept.out, /edited locally .*use --force/);
+    assert.equal(world.read(gesturesSkill), "my local rewrite\n");
+    const forced = await world.mca([...argv, "--force"], { fetcher });
+    assert.doesNotMatch(forced.out, /edited locally/);
+    assert.notEqual(
+      world.exists(gesturesSkill) ? world.read(gesturesSkill) : null,
+      "my local rewrite\n",
+    );
+  });
+}
+
+test("a clean third-party skill updates without --force and records file hashes", async () => {
+  writeExpoApp(world.box);
+  await world.mca(quiet, { fetcher: fakeFetcher({ files: catalogFiles() }) });
+  const hashes = world
+    .lock()
+    .thirdParty.find((s) => s.name === "gestures").hashes;
+  assert.deepEqual(Object.keys(hashes).sort(), [
+    ".agents/skills/gestures/SKILL.md",
+    ".agents/skills/gestures/notes/extra.md",
+  ]);
+  const result = await world.mca(["skills", "update", "gestures", "--yes"], {
+    fetcher: fakeFetcher({
+      files: catalogFiles("v2"),
+      heads: { "emilkowalski/skills": SHA_B },
+    }),
+  });
+  assert.doesNotMatch(result.out, /edited locally/);
+  assert.match(world.read(gesturesSkill), /v2/);
+});

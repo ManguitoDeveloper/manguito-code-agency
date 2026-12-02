@@ -19,7 +19,7 @@ The owner has tested the change and asks to commit, push or open a PR. Never ear
    - `noAiAttribution`: no co-author trailers, no "generated with" lines in commits, PR titles or PR bodies.
 2. Confirm the work is on the task branch of the target repo and not on a protected branch.
 3. Run the repo's own gate (`agency-test`). Stop on a failure.
-4. Commit only what the plan covers. Check the diff for comments and casts first (`agency.mjs gate comments` when present).
+4. Commit only what the plan covers. Check the diff for comments and casts first (`agency.mjs gate comments --diff <repo>`).
 5. Push only when asked. Open a PR only when asked, with a body that states what changed, how it was tested and what is deferred.
 6. Update the plan status and `CHECKLIST.md` in the same turn.
 

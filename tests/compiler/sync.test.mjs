@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   statSync,
+  symlinkSync,
 } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -576,4 +577,39 @@ test("kit.json antigravity tool names are the verified set", () => {
   for (const names of Object.values(kit.tools.antigravity)) {
     for (const name of names) assert.ok(verified.has(name), name);
   }
+});
+
+const escapes = [
+  ["a dangling AGENTS.md link", "AGENTS.md", "../outside.md"],
+  ["a dangling CLAUDE.md link", "CLAUDE.md", "../outside-claude.md"],
+  ["a dangling agents folder link", ".claude/agents", "../outside-dir"],
+];
+
+for (const [label, path, target] of escapes) {
+  test(`sync refuses to write through ${label}`, () => {
+    const workspace = makeWorkspace();
+    mkdirSync(join(workspace, ".claude"), { recursive: true });
+    symlinkSync(target, join(workspace, path));
+    const result = run(workspace);
+    assert.ok(result.skipped.some((item) => item.refused));
+    assert.equal(existsSync(join(workspace, target)), false);
+    const cli = spawnSync(process.execPath, [agencyBin, "sync"], {
+      cwd: workspace,
+      encoding: "utf8",
+    });
+    assert.equal(cli.status, 1);
+    assert.equal(existsSync(join(workspace, target)), false);
+  });
+}
+
+test("sync still writes through a link that stays inside the workspace", () => {
+  const workspace = makeWorkspace();
+  put(workspace, "docs/real.md", "mine\n");
+  symlinkSync("docs/real.md", join(workspace, "CLAUDE.md"));
+  const result = run(workspace);
+  assert.equal(
+    result.skipped.filter((item) => item.path === "CLAUDE.md").length,
+    0,
+  );
+  assert.match(read(workspace, "docs/real.md"), /agency:begin/);
 });

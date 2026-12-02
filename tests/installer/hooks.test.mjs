@@ -154,6 +154,17 @@ test("doctor flags a missing kit hook entry in each harness config", async () =>
   );
 });
 
+test("doctor flags a pre-tool matcher that lacks the mcp tools", async () => {
+  await world.mca(quiet);
+  editJson(world, ".claude/settings.json", (settings) => {
+    const group = settings.hooks.PreToolUse[0];
+    group.matcher = group.matcher.replace("|mcp__.*", "");
+  });
+  const broken = await world.mca(["doctor"]);
+  assert.equal(broken.code, 1);
+  assert.match(broken.out, /^FAIL hooks-claude:.*PreToolUse/m);
+});
+
 test("doctor flags a stale memory lock and an index older than its entries", async () => {
   await world.mca(quiet);
   world.box.write(

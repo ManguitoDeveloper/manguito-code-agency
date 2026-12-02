@@ -48,7 +48,7 @@ function readBody(values) {
 
 function resolveWorkspaceDir(values, env) {
   if (values.workspace !== undefined) return resolve(values.workspace);
-  const found = findWorkspace([process.cwd(), env.CLAUDE_PROJECT_DIR]);
+  const found = findWorkspace([env.CLAUDE_PROJECT_DIR, process.cwd()]);
   if (found === null) {
     throw new MemoryError(
       "no .agents/kit.json found from here upward; pass --workspace <dir>",

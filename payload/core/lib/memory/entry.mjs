@@ -1,5 +1,5 @@
 import { parseFrontmatter, stringifyFrontmatter } from "../frontmatter.mjs";
-import { findSecret } from "../hooks/secrets.mjs";
+import { findMemorySecret } from "../hooks/secrets.mjs";
 import { MemoryError } from "./errors.mjs";
 
 export const TYPES = ["rule", "fact", "decision", "gotcha", "preference"];
@@ -50,7 +50,7 @@ export function checkContent({ name, description, body }) {
   if (Buffer.byteLength(raw) > MAX_RAW_BYTES) {
     throw new MemoryError(`content is over ${MAX_RAW_BYTES} bytes`);
   }
-  const secret = findSecret(raw);
+  const secret = findMemorySecret(raw);
   if (secret !== null)
     throw new MemoryError(`refused: content has a ${secret}`);
 }

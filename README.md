@@ -9,9 +9,9 @@ You open a session from a workspace folder (a plain folder that holds your repos
 - **15 roles.** 7 are the core crew: `planner`, `explorer`, `feature-engineer`, `devops-engineer`, `qa-engineer`, `code-reviewer`, `security-auditor`. 8 are add-ons the planner assigns only when a plan step needs them: `web-checker`, `device-checker`, `api-engineer`, `db-engineer`, `ui-design-specialist`, `data-engineer`, `motion-reviewer`, `data-ops-engineer`.
 - **13 skills**, all prefixed `agency-`: `plan`, `review`, `review-motion`, `test`, `explore`, `ship`, `memory`, `human-plan`, `markup`, `accessibility`, `visual-qa`, `setup`, `doctor`.
 - **Rules** compiled into one stable `AGENTS.md` block, under a 12,000 byte budget: workflow, coding standards, git, reply shape, memory.
-- **Hooks** that enforce the hard rules (plan gate, comment gate, guard, idle-chat guard). Coming in v0.1.0.
-- **Shared markdown memory** per workspace, no services. Coming in v0.1.0.
-- **Idle-chat guard**: holds one prompt when a long chat has been idle past the cache window, so you choose between sending it, compacting, or a new chat. Coming in v0.1.0.
+- **Hooks** that enforce the hard rules (plan gate, comment gate, guard, idle-chat guard).
+- **Shared markdown memory** per workspace, no services.
+- **Idle-chat guard**: holds one prompt when a long chat has been idle past the cache window, so you choose between sending it, compacting, or a new chat.
 - **Token-lean design**: a stable always-on file, read-only roles that skip it, short skill descriptions, silent hooks, connectors off by default.
 
 v1 targets Claude Code and Antigravity. See [docs/harnesses.md](docs/harnesses.md).
@@ -54,7 +54,7 @@ The engine holds the roles, rules, skills and compiler. It lives once per machin
 | 2     | env `MCA_ENGINE_HOME`                        |
 | 3     | `~/Documents/Projects/.manguito-code-agency` |
 
-If the default's parent folder does not exist, the installer stops and asks for `--engine` or `MCA_ENGINE_HOME`. It never creates home folders. The engine keeps the last 3 versions for rollback.
+`kit.json` alone never selects an engine other than the default: a custom engine must come from `--engine` or `MCA_ENGINE_HOME`, otherwise the command stops with `ENGINE_UNTRUSTED`. If the default's parent folder does not exist, the installer stops and asks for `--engine` or `MCA_ENGINE_HOME`. It never creates home folders. The engine keeps the last 3 versions for rollback.
 
 ## Workspace layout
 
@@ -69,7 +69,7 @@ my-workspace/                 (not a git repo)
     skills/agency-*/          links to the engine
     overlay/rules/  overlay/roles/   your additions
     agents/                   generated Antigravity agents
-    memory/                   shared notes (coming in v0.1.0)
+    memory/                   shared notes
     state/
       plans/  plans/reference/
       human-plan/<topic>/
@@ -107,23 +107,26 @@ To change a role or a rule for one workspace, put a file in `.agents/overlay/rol
 
 `mca` is the installer CLI. Run it with npx, or with `node <engine>/current/bin/mca.mjs`.
 
-| Command                                 | Does                                                                                                                                                     |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mca init`                              | Install or refresh the workspace. Flags: `--dry-run`, `--yes`, `--copy`, `--harness`, `--engine`, `--workspace`, `--allow-few-repos`, `--no-third-party` |
-| `mca upgrade [--rollback]`              | Move the engine to this release and re-sync workspaces                                                                                                   |
-| `mca uninstall`                         | Remove the kit from the workspace. Flags: `--yes`, `--force`, `--purge`, `--engine`, `--engine-dir`                                                      |
-| `mca status`                            | Workspace, engine, version, harnesses, links                                                                                                             |
-| `mca doctor`                            | Health checks, one line each                                                                                                                             |
-| `mca connectors [list\|on\|off <name>]` | Toggle MCP connectors                                                                                                                                    |
-| `mca skills list\|add\|update\|remove`  | Manage third-party skills                                                                                                                                |
+| Command                                 | Does                                                                                                                                                                                    |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mca init`                              | Install or refresh the workspace. Flags: `--dry-run`, `--yes`, `--copy`, `--harness`, `--engine`, `--workspace`, `--allow-few-repos`, `--no-third-party`, `--force`, `--trust-kit-json` |
+| `mca upgrade [--rollback [--yes]]`      | Move the engine to this release and re-sync workspaces; `--rollback` names the target version and asks first                                                                            |
+| `mca uninstall`                         | Remove the kit from the workspace. Flags: `--yes`, `--force`, `--purge`, `--remove-engine`, `--engine`                                                                                  |
+| `mca status`                            | Workspace, engine, version, harnesses, links                                                                                                                                            |
+| `mca doctor`                            | Health checks, one line each                                                                                                                                                            |
+| `mca connectors [list\|on\|off <name>]` | Toggle MCP connectors                                                                                                                                                                   |
+| `mca skills list\|add\|update\|remove`  | Manage third-party skills. Flags: `--yes`, `--force` (overwrite local edits)                                                                                                            |
 
-`node .agents/core/bin/agency.mjs` is the in-workspace tool. Any other `mca` command is forwarded to it.
+`node .agents/core/bin/agency.mjs` is the in-workspace tool. Any other `mca` command is forwarded to the engine's current copy of it, never to the workspace path. The push guard reads the command line only: it does not follow git aliases or a persistent `git config remote.<name>.push`.
 
-| Command                                          | Does                                                                           |
-| ------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `agency.mjs sync`                                | Compile roles and rules into `AGENTS.md`, `CLAUDE.md` and the generated agents |
-| `agency.mjs doctor`                              | Workspace health checks, same lines as `mca doctor` minus the engine-only ones |
-| `agency.mjs hook`, `gate`, `memory`, `test-slot` | Coming in v0.1.0                                                               |
+| Command                                                   | Does                                                                           |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `agency.mjs sync`                                         | Compile roles and rules into `AGENTS.md`, `CLAUDE.md` and the generated agents |
+| `agency.mjs doctor`                                       | Workspace health checks, same lines as `mca doctor` minus the engine-only ones |
+| `agency.mjs hook --harness <id> --event <name>`           | Run the hook gates for one harness event (wired into the generated settings)   |
+| `agency.mjs gate comments --diff <repo> [base]`           | List the comments and casts a branch adds in `<repo>`                          |
+| `agency.mjs memory add\|update\|supersede\|list\|rebuild` | Read and write the shared notes in `.agents/memory/`                           |
+| `agency.mjs test-slot -- <command...>`                    | Run one test command at a time per workspace across sessions                   |
 
 ## Third-party skills
 
@@ -144,7 +147,7 @@ Thanks to their authors. Each skill keeps its own license.
 npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.0 uninstall
 ```
 
-It removes links, generated agents and the kit's blocks and keys, and restores what it replaced. Edited files, `kit.json`, `overlay/`, `state/` and `memory/` stay. `--purge` removes `state/` and `memory/` too. `--engine` removes the shared engine.
+It removes links, generated agents and the kit's blocks and keys, and restores what it replaced. Edited files, `kit.json`, `overlay/`, `state/` and `memory/` stay. `--purge` removes `state/` and `memory/` too. `--remove-engine` removes the shared engine.
 
 ## Develop
 
@@ -154,6 +157,10 @@ pnpm validate
 ```
 
 See [AGENTS.md](AGENTS.md). Coming from a hand-made `.claude/` setup: [docs/UPGRADING-FROM-CLAUDE-AGENTS-SETUP.md](docs/UPGRADING-FROM-CLAUDE-AGENTS-SETUP.md).
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability and the known limitations.
 
 ## License
 

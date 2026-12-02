@@ -5,6 +5,7 @@ import { claudeHooks } from "../compiler/hooks/claude.mjs";
 import { claudeSettingsRel, mcpRel } from "../compiler/settings/claude.mjs";
 import {
   enabledNames,
+  isShippedConnector,
   readConnectors,
 } from "../compiler/settings/connectors.mjs";
 import { parseJsonObject } from "../json-object.mjs";
@@ -17,15 +18,19 @@ function readJsonObject(path) {
   return parsed.ok ? parsed.value : undefined;
 }
 
-function commandsOf(list) {
-  return list.flatMap((group) => group.hooks ?? [group]).map((h) => h.command);
+function entriesOf(list) {
+  return list.flatMap((group) =>
+    (group.hooks ?? [group]).map(
+      (hook) => `${group.matcher ?? ""}\u0000${hook.command}`,
+    ),
+  );
 }
 
 function missingEvents(expected, actualFor) {
   return Object.entries(expected)
     .filter(([event, list]) => {
-      const present = commandsOf(actualFor(event) ?? []);
-      return !commandsOf(list).every((command) => present.includes(command));
+      const present = entriesOf(actualFor(event) ?? []);
+      return !entriesOf(list).every((command) => present.includes(command));
     })
     .map(([event]) => event);
 }
@@ -79,8 +84,12 @@ function checkConnectors(add, { ws, kit }, settings) {
   const listed = Array.isArray(settings?.enabledMcpjsonServers)
     ? settings.enabledMcpjsonServers
     : [];
+  const shipped = new Set(
+    connectors.filter(isShippedConnector).map((item) => item.name),
+  );
   const unwired = enabled.filter(
-    (name) => !mcp?.mcpServers?.[name] || !listed.includes(name),
+    (name) =>
+      !mcp?.mcpServers?.[name] || (shipped.has(name) && !listed.includes(name)),
   );
   const leaked = connectors
     .filter((item) => !item.enabled && listed.includes(item.name))

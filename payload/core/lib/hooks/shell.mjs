@@ -35,6 +35,8 @@ export function splitSegments(command) {
     ) {
       flush();
       i += 1;
+    } else if (ch === "|" && command[i - 1] === ">") {
+      current += ch;
     } else if (ch === ";" || ch === "|" || ch === "\n") {
       flush();
     } else {
@@ -132,10 +134,10 @@ export function redirectTargets(tokens) {
   const targets = [];
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i];
-    if (/^\d*>>?$/.test(token)) {
+    if (/^(?:\d*>[>|]?|&>>?)$/.test(token)) {
       if (i + 1 < tokens.length) targets.push(tokens[i + 1]);
     } else {
-      const inline = /^\d*>>?([^&>].*)$/.exec(token);
+      const inline = /^(?:\d*>[>|]?|&>>?)([^&>|].*)$/.exec(token);
       if (inline) targets.push(inline[1]);
     }
   }

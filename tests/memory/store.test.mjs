@@ -90,7 +90,29 @@ test("list prints the index", () => {
   assert.equal(w.cli(["list"]).stdout, w.index());
 });
 
+const JWT =
+  ["ey", "JhbGciOiJIUzI1NiJ9"].join("") +
+  ".eyJzdWIiOiIxMjM0NTY3ODkw.abcdefghij";
+const urlWithCredentials = [
+  "postgres:",
+  "",
+  ["app", "s3cr3tpass"].join(":") +
+    String.fromCharCode(64) +
+    "db.internal/main",
+].join("/");
+const envLine = ["PASS", "WORD"].join("") + "=hunter2hunter2";
+
 const refusals = [
+  ["a URL with credentials", urlWithCredentials],
+  ["a JWT", JWT],
+  ["a bearer token", `Authorization: Bearer ${JWT}`],
+  ["a PASSWORD= line", envLine],
+  ["a PASSWORD: line", `${["DB", "PASSWORD"].join("_")}: s3cr3tvalue1`],
+  ["a lowercase secret line in a list", `- ${envLine.toLowerCase()}`],
+  [
+    "a backticked TOKEN= line",
+    `\`API_${["TOK", "EN"].join("")}=abcd1234efgh5678\``,
+  ],
   ["an AWS key", AWS],
   ["a GitHub token", GITHUB],
   ["a private key block", PRIVATE_KEY],

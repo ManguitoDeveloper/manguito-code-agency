@@ -2,14 +2,15 @@
 
 ## Layout
 
-| Path         | Purpose                                                                                                                                                              |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `install.sh` | POSIX installer; runs `npx` at the pinned tag (`MCA_INSTALL_SPEC` overrides the package spec)                                                                        |
-| `bin/`       | CLI shim (`mca.mjs`); commands live in `src/cli.mjs`                                                                                                                 |
-| `src/`       | `cli.mjs` and `installer/` modules (engine, detect, confine, plan, apply, manifest, backup, md-block, json-merge, config, links, uninstall, upgrade, doctor, skills) |
-| `scripts/`   | Maintenance scripts (`genericity-history.mjs`)                                                                                                                       |
-| `payload/`   | Engine content: `core/` (roles, rules, `lib/compiler`, `bin/agency.mjs`), `workspace/` seeds                                                                         |
-| `tests/`     | `node:test` suites, `helpers/`, fixtures                                                                                                                             |
+| Path         | Purpose                                                                                                                                                                                                                           |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `install.sh` | POSIX installer; runs `npx` at the pinned tag (`MCA_INSTALL_SPEC` overrides the package spec)                                                                                                                                     |
+| `bin/`       | CLI shim (`mca.mjs`); commands live in `src/cli.mjs`                                                                                                                                                                              |
+| `src/`       | `cli.mjs` and `installer/` modules (engine, detect, confine, plan, apply, manifest, lock-guard, lock-seal, prior-policy, backup, md-block, json-merge, config, links, uninstall, upgrade, doctor, skills)                         |
+| `docs/`      | Contracts, harness notes and the upgrade guide from a hand-made setup                                                                                                                                                             |
+| `scripts/`   | Maintenance scripts (`genericity-history.mjs`; `guard-root.mjs` wraps the test run and fails if it leaves new entries in the repo root)                                                                                           |
+| `payload/`   | Engine content: `core/` (roles, rules, `bin/agency.mjs`, `lib/compiler`, `lib/hooks`, `lib/memory`, `lib/doctor`, `lib/workspace-root.mjs`, `lib/lock.mjs`, `lib/lock-verify.mjs`, `lib/workspace-trust.mjs`), `workspace/` seeds |
+| `tests/`     | `node:test` suites, `helpers/`, fixtures                                                                                                                                                                                          |
 
 ## Rules
 

@@ -1,11 +1,84 @@
-import { resolve } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { ENGINE_KIT } from "../../workspace-trust.mjs";
 import { matchesAny } from "../glob.mjs";
 import { createShellChecker } from "../guard-shell.mjs";
-import { isInside, realNearest, relativePosix } from "../paths.mjs";
+import {
+  createRealResolver,
+  foldCase,
+  isInside,
+  oversizedPaths,
+  relativePosix,
+} from "../paths.mjs";
 import { findSecret } from "../secrets.mjs";
 
+export const BUILT_IN_READ_ONLY = [
+  ".agents/core/**",
+  ".agents/skills/agency-*/**",
+  ".agents/kit.json",
+  ".agents/kit.lock.json",
+  ".agents/hooks.json",
+  ".agents/.backup/**",
+  ".agents/.removed/**",
+  ".mcp.json",
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+];
+
+const KIT_MANAGED = new Set([
+  ".mcp.json",
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+  ".agents/kit.json",
+  ".agents/hooks.json",
+]);
+const ENGINE_FILES = new Set(["engine.json", "workspaces.json"]);
+const KIT_MESSAGE =
+  "The kit manages this file. Change connectors with `mca connectors on|off`, or edit it yourself outside the agent session.";
+const ENGINE_MESSAGE =
+  "Change the overlay or run an upgrade instead of editing the engine copy.";
+
+function isDirectory(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function holdsEngineMarker(dir) {
+  try {
+    return (
+      JSON.parse(readFileSync(join(dir, "engine.json"), "utf8")).kit ===
+      ENGINE_KIT
+    );
+  } catch {
+    return false;
+  }
+}
+
+function engineShaped(dir) {
+  return isDirectory(join(dir, "versions")) || holdsEngineMarker(dir);
+}
+
+function kitTerritory(rels, name) {
+  return rels.some((rel) => rel === name || rel === `.agents/${name}`);
+}
+
+function engineFileReason(abs, rels) {
+  const name = foldCase(basename(abs));
+  if (!ENGINE_FILES.has(name)) return false;
+  return kitTerritory(rels, name) || engineShaped(dirname(abs));
+}
+
 function readOnlyChecker(ctx) {
-  const globs = ctx.config.readOnlyPaths ?? [];
+  const extra = Array.isArray(ctx.config.readOnlyPaths)
+    ? ctx.config.readOnlyPaths
+    : [];
+  const globs = [...new Set([...BUILT_IN_READ_ONLY, ...extra])].map((glob) =>
+    typeof glob === "string" ? foldCase(glob) : glob,
+  );
+  const realNearest = createRealResolver();
   const realWorkspace = realNearest(ctx.workspace);
   const engines = ctx.engineDirs.map(realNearest);
   return (abs) => {
@@ -13,10 +86,15 @@ function readOnlyChecker(ctx) {
     const lexical = relativePosix(ctx.workspace, abs);
     const resolved = relativePosix(realWorkspace, real);
     const listed = [lexical, resolved].some(
-      (rel) => rel !== null && matchesAny(globs, rel),
+      (rel) => rel !== null && matchesAny(globs, foldCase(rel)),
     );
-    if (listed) {
-      return `Guard: ${lexical ?? resolved} is read-only. Change the overlay or run an upgrade instead of editing the engine copy.`;
+    const shown = lexical ?? resolved;
+    const rels = [lexical, resolved]
+      .filter((rel) => rel !== null)
+      .map(foldCase);
+    if (listed || engineFileReason(real, rels)) {
+      const managed = rels.some((rel) => KIT_MANAGED.has(rel));
+      return `Guard: ${shown} is read-only. ${managed ? KIT_MESSAGE : ENGINE_MESSAGE}`;
     }
     if (engines.some((dir) => isInside(real, dir))) {
       return "Guard: the shared engine directory is read-only. Change the overlay or run an upgrade instead.";
@@ -27,6 +105,39 @@ function readOnlyChecker(ctx) {
 
 function block(message) {
   return { action: "block", message };
+}
+
+function secretVerdict(event) {
+  const targets = event.paths.length === 0 ? [""] : event.paths;
+  for (const path of targets) {
+    const secret = findSecret(event.content, path);
+    if (secret) {
+      return block(
+        `Guard: the content written${path === "" ? "" : ` to ${path}`} contains a secret (${secret}). Use an environment variable and an example file instead.`,
+      );
+    }
+  }
+  return null;
+}
+
+function markerVerdict(event) {
+  const planting = event.paths.some(
+    (path) => foldCase(basename(path)) === "engine.json",
+  );
+  if (!planting || !event.content.includes(ENGINE_KIT)) return null;
+  return block(
+    "Guard: an engine marker cannot be written from an agent session.",
+  );
+}
+
+const PATH_BUDGET_MS = 1500;
+
+function tooMany() {
+  return {
+    action: "ask",
+    message:
+      "Guard: this call names too many or too long paths to check safely. Confirm it by hand or split it up.",
+  };
 }
 
 export const guard = {
@@ -40,16 +151,13 @@ export const guard = {
       return check(event.command, resolve(event.cwd || ctx.workspace));
     }
     if (event.tool !== "write" && event.tool !== "edit") return null;
+    if (oversizedPaths(event.paths)) return tooMany();
+    const deadline = Date.now() + PATH_BUDGET_MS;
     for (const path of event.paths) {
+      if (Date.now() > deadline) return tooMany();
       const reason = readOnlyReason(path);
       if (reason) return block(reason);
-      const secret = findSecret(event.content, path);
-      if (secret) {
-        return block(
-          `Guard: the content written to ${path} contains a secret (${secret}). Use an environment variable and an example file instead.`,
-        );
-      }
     }
-    return null;
+    return markerVerdict(event) ?? secretVerdict(event);
   },
 };

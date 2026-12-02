@@ -15,12 +15,16 @@ const BASE_CANDIDATES = [
 ];
 
 function git(repo, args) {
-  return execFileSync("git", ["-C", repo, ...args], {
-    encoding: "utf8",
-    maxBuffer: MAX_BUFFER,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
-  });
+  return execFileSync(
+    "git",
+    ["-C", repo, "-c", "core.quotepath=false", ...args],
+    {
+      encoding: "utf8",
+      maxBuffer: MAX_BUFFER,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+    },
+  );
 }
 
 function defaultBase(repo) {
@@ -32,6 +36,35 @@ function defaultBase(repo) {
     }
   }
   return "HEAD";
+}
+
+const ESCAPES = { n: "\n", t: "\t", r: "\r", '"': '"', "\\": "\\" };
+
+function unquote(quoted) {
+  const bytes = [];
+  const body = quoted.slice(1, -1);
+  for (let i = 0; i < body.length; i += 1) {
+    const char = body[i];
+    const octal = /^[0-7]{3}/.exec(body.slice(i + 1, i + 4));
+    if (char !== "\\") {
+      bytes.push(...Buffer.from(char));
+    } else if (octal) {
+      bytes.push(Number.parseInt(octal[0], 8));
+      i += 3;
+    } else {
+      bytes.push(...Buffer.from(ESCAPES[body[i + 1]] ?? body[i + 1]));
+      i += 1;
+    }
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+function targetFile(raw) {
+  const rest = raw.slice(4);
+  const path = rest.startsWith('"')
+    ? unquote(rest.trimEnd())
+    : rest.replace(/\t$/, "");
+  return path.startsWith("b/") ? path.slice(2) : null;
 }
 
 export function addedLines(diffText) {
@@ -48,7 +81,7 @@ export function addedLines(diffText) {
       line = match ? Number(match[1]) : 0;
       inHunk = true;
     } else if (!inHunk && raw.startsWith("+++ ")) {
-      file = raw.startsWith("+++ b/") ? raw.slice(6) : null;
+      file = targetFile(raw);
       if (file && !byFile.has(file)) byFile.set(file, new Set());
     } else if (inHunk && file && raw.startsWith("+")) {
       byFile.get(file).add(line);
@@ -71,7 +104,7 @@ export function diffComments({ repo, base, cwd = process.cwd() }) {
   } catch {
     return {
       code: 2,
-      out: `gate comments: ${repoDir} is not a git repository\n`,
+      out: `gate comments: ${repoDir} is not a git repository; run \`agency.mjs gate comments --diff <repo>\`\n`,
     };
   }
   const workspace = findWorkspace([top, cwd]);
@@ -89,8 +122,13 @@ export function diffComments({ repo, base, cwd = process.cwd() }) {
       .split("\n")[0];
     return { code: 2, out: `gate comments: ${reason}\n` };
   }
-  for (const file of git(top, ["ls-files", "--others", "--exclude-standard"])
-    .split("\n")
+  for (const file of git(top, [
+    "ls-files",
+    "-z",
+    "--others",
+    "--exclude-standard",
+  ])
+    .split("\0")
     .filter(Boolean)) {
     changed.set(file, null);
   }

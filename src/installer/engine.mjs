@@ -32,20 +32,19 @@ import {
   realpathDeep,
 } from "./confine.mjs";
 import { findGitRoot } from "./detect.mjs";
+import { ensureLockKey } from "./lock-seal.mjs";
 import {
   acquireLock as acquireSharedLock,
   LockError,
   sleep,
 } from "../../payload/core/lib/lock.mjs";
+import {
+  DEFAULT_ENGINE_SEGMENTS,
+  ENGINE_KIT,
+} from "../../payload/core/lib/workspace-trust.mjs";
 
-export const ENGINE_KIT = "manguito-code-agency";
 export const ENGINE_SCHEMA = 1;
 export const KEEP_VERSIONS = 3;
-export const DEFAULT_ENGINE_SEGMENTS = [
-  "Documents",
-  "Projects",
-  ".manguito-code-agency",
-];
 
 const HARNESS_HOME_FOLDERS = [".claude", ".gemini", ".codex"];
 const SKIPPED_NAMES = new Set(["node_modules", ".git", ".DS_Store"]);
@@ -112,6 +111,20 @@ export function resolveEngineHome({
     );
   }
   return { path, source: "default" };
+}
+
+export function assertRecordedEngineTrusted({ path, homedir = osHomedir() }) {
+  const fallback = join(homedir, ...DEFAULT_ENGINE_SEGMENTS);
+  const named = realpathDeep(path);
+  const standard = realpathDeep(fallback);
+  if (named === standard) return;
+  const caseOnly = named.toLowerCase() === standard.toLowerCase();
+  throw new InstallerError(
+    "ENGINE_UNTRUSTED",
+    caseOnly
+      ? `${path}, named by .agents/kit.json, differs from the default engine ${standard} only by letter case; fix the casing there, or pass --engine <dir> or set MCA_ENGINE_HOME`
+      : `${path}, named by .agents/kit.json, is not the default engine; pass --engine <dir> or set MCA_ENGINE_HOME to use it`,
+  );
 }
 
 export function assertSafeEngineDir(
@@ -206,6 +219,14 @@ function readEngineMarker(dir) {
   return marker;
 }
 
+const DIR_MODE = 0o755;
+
+function ensureSharedDir(path) {
+  mkdirSync(path, { recursive: true, mode: DIR_MODE });
+  const { mode } = statSync(path);
+  if ((mode & 0o022) !== 0) chmodSync(path, mode & ~0o022);
+}
+
 export function prepareEngine({
   engineHome,
   homedir = osHomedir(),
@@ -231,7 +252,8 @@ export function prepareEngine({
       engineSchema: ENGINE_SCHEMA,
     });
   }
-  mkdirSync(join(dir, "versions"), { recursive: true });
+  ensureSharedDir(join(dir, "versions"));
+  ensureLockKey(dir);
   return dir;
 }
 
@@ -376,6 +398,12 @@ function assertVersionId(id) {
   }
 }
 
+export function versionFolders(dir) {
+  const root = versionsDir(dir);
+  if (!existsSync(root)) return [];
+  return [root, ...listVersions(dir).map((version) => join(root, version.id))];
+}
+
 export function listVersions(dir) {
   const root = versionsDir(dir);
   if (!existsSync(root)) return [];
@@ -446,11 +474,11 @@ export function pruneVersions(dir, { keep = KEEP_VERSIONS } = {}) {
 
 function stageVersion(dir, id, snapshot) {
   const stage = join(versionsDir(dir), `.staging-${randomSuffix()}`);
-  mkdirSync(stage);
+  mkdirSync(stage, { mode: DIR_MODE });
   try {
     for (const entry of snapshot.entries) {
       const target = join(stage, ...entry.rel.split("/"));
-      mkdirSync(dirname(target), { recursive: true });
+      mkdirSync(dirname(target), { recursive: true, mode: DIR_MODE });
       writeFileSync(target, entry.buffer);
       chmodSync(target, entry.executable ? 0o555 : 0o444);
     }
@@ -476,6 +504,23 @@ export function readManifest(dir, id) {
     throw new InstallerError(
       "MANIFEST_SCHEMA_NEWER",
       `MANIFEST.json of ${id} uses a newer schema`,
+    );
+  }
+  const files = manifest.files;
+  const sound =
+    files !== null &&
+    typeof files === "object" &&
+    !Array.isArray(files) &&
+    Object.entries(files).every(
+      ([rel, digest]) =>
+        typeof digest === "string" &&
+        !isAbsolute(rel) &&
+        rel.split("/").every((part) => part !== "" && part !== ".."),
+    );
+  if (!sound) {
+    throw new InstallerError(
+      "MANIFEST_INVALID",
+      `MANIFEST.json of ${id} has a malformed file list`,
     );
   }
   return manifest;
@@ -521,6 +566,66 @@ export function verifyVersion(dir, id) {
   };
 }
 
+export function assertVersionIntact(dir, id) {
+  assertVersionId(id);
+  let drift;
+  try {
+    drift = verifyVersion(dir, id);
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "MANIFEST_INVALID") {
+      throw new InstallerError(
+        "VERSION_CONFLICT",
+        `Version ${id} in ${dir} has no readable MANIFEST.json; remove the engine or that version and run mca init again`,
+      );
+    }
+    throw error;
+  }
+  if (drift.clean) return;
+  const parts = [
+    ...drift.modified.map((rel) => `modified ${rel}`),
+    ...drift.missing.map((rel) => `missing ${rel}`),
+    ...drift.extra.map((rel) => `extra ${rel}`),
+  ];
+  throw new InstallerError(
+    "VERSION_CONFLICT",
+    `Version ${id} in ${dir} differs from its MANIFEST.json (${parts.slice(0, 3).join(", ")}); refusing to run it. Remove that version and run mca init again`,
+  );
+}
+
+export function assertCurrentIntact(dir) {
+  const link = readCurrentLink(dir);
+  const id = currentVersion(dir);
+  if (link === null || id === null || link !== posix.join("versions", id)) {
+    throw new InstallerError(
+      "VERSION_CONFLICT",
+      `The current link of ${dir} does not point at an installed version`,
+    );
+  }
+  assertVersionIntact(dir, id);
+  return id;
+}
+
+function recordInstalled(dir, id) {
+  const marker = readEngineMarker(dir);
+  const known = Array.isArray(marker.installedVersions)
+    ? marker.installedVersions
+    : [];
+  if (known.includes(id)) return;
+  writeJsonAtomic(join(dir, "engine.json"), {
+    ...marker,
+    installedVersions: [...known, id].sort(byName),
+  });
+}
+
+function assertRecorded(dir, id) {
+  const known = readEngineMarker(dir).installedVersions;
+  if (Array.isArray(known) && known.includes(id)) return;
+  throw new InstallerError(
+    "VERSION_UNRECORDED",
+    `Version ${id} is not in this engine's install record (engines created before the record existed have none); run mca upgrade from the release you want to switch to it`,
+  );
+}
+
 function activate(dir, id, now) {
   const newest = listVersions(dir).reduce(
     (max, version) => Math.max(max, version.mtimeMs),
@@ -550,6 +655,7 @@ export function installVersion({
       const previous = currentVersion(dir);
       let reused = false;
       if (existsSync(target)) {
+        assertVersionIntact(dir, id);
         if (!manifestMatches(dir, id, snapshot)) {
           throw new InstallerError(
             "VERSION_CONFLICT",
@@ -561,6 +667,7 @@ export function installVersion({
         renameSync(stageVersion(dir, id, snapshot), target);
       }
       if (!(reused && previous === id)) activate(dir, id, now);
+      recordInstalled(dir, id);
       const removed = pruneVersions(dir);
       return { engine: dir, id, previous, reused, removed };
     },
@@ -568,23 +675,41 @@ export function installVersion({
   );
 }
 
-export function rollback({ engineHome, homedir = osHomedir(), lock }) {
+function rollbackTarget(dir) {
+  const current = currentVersion(dir);
+  const ordered = listVersions(dir).map((version) => version.id);
+  const index = current === null ? -1 : ordered.indexOf(current);
+  if (index <= 0) {
+    throw new InstallerError(
+      "NO_PREVIOUS_VERSION",
+      "There is no older installed version to roll back to",
+    );
+  }
+  const to = ordered[index - 1];
+  assertRecorded(dir, to);
+  assertVersionIntact(dir, to);
+  return { from: current, to };
+}
+
+export function previewRollback({ engineHome, homedir = osHomedir() }) {
+  const dir = requireEngine({ engineHome, homedir });
+  return { engine: dir, ...rollbackTarget(dir) };
+}
+
+export function rollback({ engineHome, homedir = osHomedir(), lock, expect }) {
   const dir = requireEngine({ engineHome, homedir });
   return withLock(
     dir,
     () => {
-      const current = currentVersion(dir);
-      const ordered = listVersions(dir).map((version) => version.id);
-      const index = current === null ? -1 : ordered.indexOf(current);
-      if (index <= 0) {
+      const target = rollbackTarget(dir);
+      if (expect !== undefined && target.to !== expect) {
         throw new InstallerError(
-          "NO_PREVIOUS_VERSION",
-          "There is no older installed version to roll back to",
+          "VERSION_CONFLICT",
+          "The engine changed while waiting for confirmation; run the rollback again",
         );
       }
-      const to = ordered[index - 1];
-      flipCurrent(dir, to);
-      return { engine: dir, from: current, to };
+      flipCurrent(dir, target.to);
+      return { engine: dir, ...target };
     },
     lock,
   );
@@ -624,9 +749,9 @@ function updateRegistry({ engineHome, homedir = osHomedir(), lock }, change) {
     () => {
       const registry = readRegistry(dir);
       const paths = new Set(registry.workspaces.map((entry) => entry.path));
-      const before = paths.size;
+      const before = [...paths].sort(byName).join("\0");
       change(paths);
-      const changed = paths.size !== before;
+      const changed = [...paths].sort(byName).join("\0") !== before;
       if (changed) {
         const workspaces = [...paths].sort(byName).map((path) => ({ path }));
         writeJsonAtomic(join(dir, "workspaces.json"), {
@@ -642,7 +767,14 @@ function updateRegistry({ engineHome, homedir = osHomedir(), lock }, change) {
 
 export function registerWorkspace({ workspacePath, ...options }) {
   const path = realpathSync(workspacePath);
-  return updateRegistry(options, (paths) => paths.add(path));
+  return updateRegistry(options, (paths) => {
+    for (const known of paths) {
+      if (lstatSync(known, { throwIfNoEntry: false }) === undefined) {
+        paths.delete(known);
+      }
+    }
+    paths.add(path);
+  });
 }
 
 export function unregisterWorkspace({ workspacePath, ...options }) {

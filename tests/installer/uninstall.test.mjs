@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureText } from "../helpers/config-fixture.mjs";
 import { listWorkspaces } from "../../src/installer/engine.mjs";
@@ -31,13 +31,14 @@ const preExisting = [
   ],
   ["no pre-existing files", {}],
   [
-    "AGENTS.md without trailing newline, CLAUDE.md and 4-space settings.json",
+    "AGENTS.md without trailing newline, CLAUDE.md and canonical JSON files",
     {
       "AGENTS.md": "# Rules\n\nnotes",
       "CLAUDE.md": "Personal\n\n\n",
       ".claude/settings.json":
-        '{\n    "model": "opus",\n    "env": {"A": "1"}\n}\n',
-      ".mcp.json": '{"mcpServers":{"mine":{"command":"x"}}}',
+        '{\n  "model": "opus",\n  "env": {\n    "A": "1"\n  }\n}\n',
+      ".mcp.json":
+        '{\n  "mcpServers": {\n    "mine": {\n      "command": "x"\n    }\n  }\n}\n',
     },
   ],
   [
@@ -78,33 +79,44 @@ for (const [label, files] of preExisting) {
   });
 }
 
-test("--purge also removes kit.json, overlay, memory and state", async () => {
+test("--purge removes memory and state only; kit.json and overlay stay", async () => {
   await world.mca(quiet);
   world.box.write("ws/.agents/memory/entries/note.md", "remember");
   await world.mca(["uninstall", "--yes", "--purge"]);
-  for (const rel of KEPT) assert.equal(world.exists(rel), false, rel);
-  assert.equal(world.exists(".agents"), false);
+  assert.deepEqual(
+    KEPT.filter((rel) => !world.exists(rel)),
+    [".agents/memory", ".agents/state"],
+  );
+  assert.equal(world.exists(".agents/kit.json"), true);
+  assert.equal(world.exists(".agents/overlay/roles"), true);
 });
 
 test("a locally edited generated file is kept unless --force", async () => {
   await world.mca(quiet);
   const path = ".claude/agents/planner.md";
-  world.box.write(`ws/${path}`, "edited by hand\n");
+  const edited = `${world.read(path)}edited by hand\n`;
+  world.box.write(`ws/${path}`, edited);
   const kept = await world.mca(["uninstall", "--yes"]);
   assert.match(
     kept.out,
     /Skipped \.claude\/agents\/planner\.md: edited, kept \(use --force\)/,
   );
-  assert.equal(world.read(path), "edited by hand\n");
+  assert.equal(world.read(path), edited);
   assert.equal(world.exists(".agents/.backup"), false);
   assert.equal(world.exists(".claude/agents/explorer.md"), false);
 });
 
-test("--force removes edited generated files", async () => {
+test("MCA-58: --force moves an edited generated file aside instead of deleting it", async () => {
   await world.mca(quiet);
-  world.box.write("ws/.claude/agents/planner.md", "edited by hand\n");
-  await world.mca(["uninstall", "--yes", "--force"]);
+  const path = ".claude/agents/planner.md";
+  const edited = `${world.read(path)}edited by hand\n`;
+  world.box.write(`ws/${path}`, edited);
+  const result = await world.mca(["uninstall", "--yes", "--force"]);
+  assert.equal(result.code, 0, result.err);
   assert.equal(world.exists(".claude"), false);
+  const [stamp] = readdirSync(join(world.ws, ".agents", ".removed"));
+  assert.equal(world.read(`.agents/.removed/${stamp}/${path}`), edited);
+  assert.match(result.out, /moved to \.agents\/\.removed\//);
 });
 
 test("a link that is no longer the kit's is not removed", async () => {
@@ -121,26 +133,26 @@ test("a link that is no longer the kit's is not removed", async () => {
   assert.equal(existsSync(join(link, "SKILL.md")), true);
 });
 
-test("uninstall --engine refuses while another workspace still uses the engine", async () => {
+test("uninstall --remove-engine refuses while another workspace still uses the engine", async () => {
   const other = world.addWorkspace("other");
   await world.mca(quiet);
   await world.mca(quiet, { cwd: other });
-  const refused = await world.mca(["uninstall", "--yes", "--engine"]);
+  const refused = await world.mca(["uninstall", "--yes", "--remove-engine"]);
   assert.equal(refused.code, 1);
   assert.match(refused.err, /ENGINE_IN_USE/);
   assert.match(refused.err, /other/);
   assert.equal(existsSync(world.engine), true);
-  const last = await world.mca(["uninstall", "--yes", "--engine"], {
+  const last = await world.mca(["uninstall", "--yes", "--remove-engine"], {
     cwd: other,
   });
   assert.equal(last.code, 0, last.err);
   assert.equal(existsSync(world.engine), false);
 });
 
-test("uninstall --engine outside a workspace removes an unused engine", async () => {
+test("uninstall --remove-engine outside a workspace removes an unused engine", async () => {
   await world.mca(quiet);
   await world.mca(["uninstall", "--yes"]);
-  const result = await world.mca(["uninstall", "--yes", "--engine"], {
+  const result = await world.mca(["uninstall", "--yes", "--remove-engine"], {
     cwd: world.box.root,
   });
   assert.equal(result.code, 0, result.err);
@@ -151,4 +163,76 @@ test("uninstall in a folder that was never installed is an error", async () => {
   const result = await world.mca(["uninstall", "--yes"]);
   assert.equal(result.code, 1);
   assert.match(result.err, /NOT_A_WORKSPACE/);
+});
+
+test("a kept file stays tracked so a rerun with --force removes it", async () => {
+  await world.mca(quiet);
+  const path = ".claude/agents/planner.md";
+  world.box.write(`ws/${path}`, `${world.read(path)}edited by hand\n`);
+  const kept = await world.mca(["uninstall", "--yes"]);
+  assert.match(kept.out, /rerun with --force/);
+  assert.deepEqual(
+    world.lock().entries.map((item) => item.path),
+    [path],
+  );
+  const forced = await world.mca(["uninstall", "--yes", "--force"]);
+  assert.equal(forced.code, 0, forced.err);
+  assert.equal(world.exists(path), false);
+  assert.equal(world.exists(".agents/kit.lock.json"), false);
+  assert.equal(world.exists(".agents/.backup"), false);
+});
+
+test("a lost lock does not make uninstall restore the managed block", async () => {
+  world.box.write("ws/AGENTS.md", "# Mine\n");
+  const before = world.read("AGENTS.md");
+  await world.mca(quiet);
+  rmSync(join(world.ws, ".agents", "kit.lock.json"));
+  await world.mca(quiet);
+  assert.match(world.read("AGENTS.md"), /agency:begin/);
+  await world.mca(["uninstall", "--yes"]);
+  assert.equal(world.read("AGENTS.md"), before);
+});
+
+test("a second uninstall after a clean one reports nothing to uninstall", async () => {
+  await world.mca(quiet);
+  await world.mca(["uninstall", "--yes"]);
+  const again = await world.mca(["uninstall", "--yes"]);
+  assert.equal(again.code, 0, again.err);
+  assert.match(again.out, /Nothing to uninstall\./);
+});
+
+test("uninstall without a lock refuses while any kit file remains", async () => {
+  await world.mca(quiet);
+  rmSync(join(world.ws, ".agents", "kit.lock.json"));
+  const files = [".agents/core", ".agents/agents", ".agents/hooks.json"];
+  for (const rel of files) rmSync(join(world.ws, rel), { recursive: true });
+  const blocked = await world.mca(["uninstall", "--yes"]);
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.err, /LOCK_MISSING/);
+  for (const rel of ["AGENTS.md", "CLAUDE.md"]) {
+    rmSync(join(world.ws, rel), { force: true });
+  }
+  const empty = await world.mca(["uninstall", "--yes"]);
+  assert.equal(empty.code, 0, empty.err);
+  assert.match(empty.out, /Nothing to uninstall\./);
+});
+
+test("MCA-56: uninstall accepts --engine as an alias of --engine-dir", async () => {
+  await world.mca(quiet);
+  const result = await world.mca(
+    ["uninstall", "--yes", "--remove-engine", "--engine", world.engine],
+    { env: {} },
+  );
+  assert.equal(result.code, 0, result.err);
+  assert.equal(existsSync(join(world.engine, "current")), false);
+});
+
+test("MCA-56: --engine and --engine-dir may not name different folders", async () => {
+  await world.mca(quiet);
+  const result = await world.mca(
+    ["uninstall", "--yes", "--engine", world.engine, "--engine-dir", world.ws],
+    { env: {} },
+  );
+  assert.equal(result.code, 2, result.err);
+  assert.match(result.err, /different folders/);
 });

@@ -1,6 +1,12 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { InstallerError } from "./confine.mjs";
+import { assertValidLock } from "./lock-guard.mjs";
+import {
+  LOCK_UNTRUSTED_MESSAGE,
+  isSealedBy,
+  readLockKey,
+} from "../../payload/core/lib/lock-verify.mjs";
 import { byName, sha256 } from "../../payload/core/lib/digest.mjs";
 import { blockFiles } from "../../payload/core/lib/compiler/managed-block.mjs";
 import { mergeKit } from "../../payload/core/lib/compiler/kit.mjs";
@@ -33,16 +39,36 @@ function normalizeEntry(entry) {
   };
 }
 
-export function readLock(workspace) {
-  const file = join(workspace, LOCK_REL);
-  if (!existsSync(file)) return emptyLock();
-  let lock;
-  try {
-    lock = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    throw new InstallerError("LOCK_INVALID", `Invalid JSON in ${file}`);
+function untrusted() {
+  return new InstallerError("LOCK_UNTRUSTED", LOCK_UNTRUSTED_MESSAGE);
+}
+
+function parseLockFile(file) {
+  const stat = lstatSync(file);
+  if (stat.isSymbolicLink()) {
+    throw new InstallerError("LOCK_SYMLINK", `${file} is a symlink; refusing`);
   }
-  if (!Number.isInteger(lock?.schema) || lock.schema > LOCK_SCHEMA) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+export function loadLock(workspace, { key = null, recover = false } = {}) {
+  const file = join(workspace, LOCK_REL);
+  if (lstatSync(file, { throwIfNoEntry: false }) === undefined) {
+    return { lock: emptyLock(), discarded: false };
+  }
+  const raw = parseLockFile(file);
+  if (!isSealedBy(raw, { key, workspace })) {
+    if (recover) return { lock: emptyLock(), discarded: true };
+    throw untrusted();
+  }
+  const lock = { ...raw };
+  delete lock.signature;
+  delete lock.keyId;
+  if (!Number.isInteger(lock.schema) || lock.schema > LOCK_SCHEMA) {
     throw new InstallerError(
       "LOCK_SCHEMA_NEWER",
       "kit.lock.json uses a newer schema than this kit understands",
@@ -51,7 +77,20 @@ export function readLock(workspace) {
   if (!Array.isArray(lock.entries) || !Array.isArray(lock.thirdParty ?? [])) {
     throw new InstallerError("LOCK_INVALID", `Malformed entries in ${file}`);
   }
-  return { ...emptyLock(), ...lock, thirdParty: lock.thirdParty ?? [] };
+  const result = { ...emptyLock(), ...lock, thirdParty: lock.thirdParty ?? [] };
+  assertValidLock(result);
+  return { lock: result, discarded: false };
+}
+
+export function readLock(workspace, options) {
+  return loadLock(workspace, options).lock;
+}
+
+export function readInitLock(workspace, enginePath) {
+  return readLock(workspace, {
+    key: readLockKey(enginePath),
+    recover: true,
+  });
 }
 
 export function createManifest(lock = emptyLock()) {
@@ -80,17 +119,14 @@ export function createManifest(lock = emptyLock()) {
     thirdPartyRemove: (name) => thirdParty.delete(name),
     thirdPartyList: () =>
       [...thirdParty.values()].sort((a, b) => byName(a.name, b.name)),
-    serialize() {
-      return `${JSON.stringify(
-        {
-          schema: LOCK_SCHEMA,
-          engineVersion: state.engineVersion,
-          entries: this.list(),
-          thirdParty: this.thirdPartyList(),
-        },
-        null,
-        2,
-      )}\n`;
+    serialize(seal) {
+      const body = {
+        schema: LOCK_SCHEMA,
+        engineVersion: state.engineVersion,
+        entries: this.list(),
+        thirdParty: this.thirdPartyList(),
+      };
+      return `${JSON.stringify(seal(body), null, 2)}\n`;
     },
   };
 }
@@ -123,10 +159,20 @@ export function loadDefaults(payloadRoot) {
   );
 }
 
-export function effectiveKit(workspace, payloadRoot) {
+export function applyHarnessOverride(kit, harnessOverride) {
+  if (!harnessOverride) return kit;
+  for (const id of Object.keys(kit.harnesses)) {
+    kit.harnesses[id].enabled = harnessOverride.includes(id);
+  }
+  return kit;
+}
+
+export function effectiveKit(workspace, payloadRoot, { harnessOverride } = {}) {
   const defaults = loadDefaults(payloadRoot);
   const own = readKitConfig(workspace);
-  return own === null ? defaults : mergeKit(defaults, own);
+  return own === null
+    ? applyHarnessOverride(defaults, harnessOverride)
+    : mergeKit(defaults, own);
 }
 
 export function workspaceEngineHome(workspace, kitConfig) {

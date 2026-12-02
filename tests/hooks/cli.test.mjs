@@ -1,13 +1,12 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, symlinkSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import {
   agencyBin,
   makeHookWorld,
   parseOut,
-  realCore,
 } from "../helpers/hooks-fixture.mjs";
 
 const worlds = [];
@@ -19,7 +18,6 @@ function world(options) {
 after(() => worlds.forEach((made) => made.cleanup()));
 
 function linkedCore(w) {
-  symlinkSync(realCore, join(w.workspace, ".agents", "core"));
   return join(w.workspace, ".agents", "core", "bin", "agency.mjs");
 }
 
@@ -109,12 +107,19 @@ test("CLAUDE_PROJECT_DIR is used when the payload has no cwd", () => {
   );
 });
 
-test("an event outside any workspace is silent", () => {
+test("an event outside any workspace runs the guard with built-in defaults", () => {
   const w = world();
-  const payload = bash(w, "rm -rf /", { cwd: w.home });
-  const result = w.spawn("claude", "pre-tool", payload, { cwd: w.home });
-  assert.equal(result.status, 0);
-  assert.equal(result.stdout, "");
+  const run = (command) =>
+    w.spawn("claude", "pre-tool", bash(w, command, { cwd: w.home }), {
+      cwd: w.home,
+    });
+  const denied = run("rm -rf /");
+  assert.equal(denied.status, 0);
+  assert.equal(
+    parseOut(denied.stdout).hookSpecificOutput.permissionDecision,
+    "deny",
+  );
+  assert.equal(run("git status").stdout, "");
 });
 
 test("garbage on stdin fails open with exit 0 and no output", () => {

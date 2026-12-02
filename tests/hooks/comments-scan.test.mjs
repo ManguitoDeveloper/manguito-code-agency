@@ -4,10 +4,7 @@ import {
   scanText,
   styleOf,
 } from "../../payload/core/lib/hooks/comments-scan.mjs";
-import {
-  globToRegExp,
-  matchesAny,
-} from "../../payload/core/lib/hooks/glob.mjs";
+import { compileGlob, matchesAny } from "../../payload/core/lib/hooks/glob.mjs";
 
 const SL = "/".repeat(2);
 const BO = "/" + "*";
@@ -132,15 +129,28 @@ const globs = [
   [".agents/skills/agency-*/**", ".agents/skills/mine/SKILL.md", false],
   ["a.b", "axb", false],
   ["file?.txt", "file1.txt", true],
+  ["a/{b,{c,d}}/x", "a/d/x", true],
+  ["a/{b,c", "a/c", true],
+  ["a}b,c", "a}b,c", true],
+  ["**/**/x", "p/q/x", true],
+  ["a**b", "a/x/b", true],
 ];
 
 for (const [glob, path, expected] of globs) {
   test(`glob ${glob} vs ${path}`, () => {
-    assert.equal(globToRegExp(glob).test(path), expected);
+    assert.equal(compileGlob(glob).test(path), expected);
   });
 }
 
 test("matchesAny tolerates a missing list", () => {
   assert.equal(matchesAny(undefined, "a"), false);
   assert.equal(matchesAny(["a"], "a"), true);
+});
+
+test("a hostile glob is matched in linear time", () => {
+  const path = "a".repeat(3000);
+  const started = Date.now();
+  assert.equal(compileGlob("**a**a**a**a**a**a**b").test(path), false);
+  assert.equal(compileGlob("**a**a**a**a**a**a**a").test(path), true);
+  assert.ok(Date.now() - started < 1000);
 });

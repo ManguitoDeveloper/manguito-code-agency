@@ -14,8 +14,20 @@ node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0
 [ "$node_major" -ge 22 ] 2>/dev/null || fail "Node.js 22 or newer is required (found $(node -v 2>/dev/null || echo unknown)); upgrade it and run again"
 command -v npx >/dev/null 2>&1 || fail "npx is required; it ships with Node.js, reinstall Node.js 22 or newer"
 
+target=""
+previous=""
+for arg in "$@"; do
+  if [ "$previous" = "--workspace" ]; then
+    target=$arg
+  fi
+  case "$arg" in
+    --workspace=*) target=${arg#--workspace=} ;;
+  esac
+  previous=$arg
+done
+
 if command -v git >/dev/null 2>&1; then
-  if git_root=$(git rev-parse --show-toplevel 2>/dev/null); then
+  if git_root=$(git -C "${target:-.}" rev-parse --show-toplevel 2>/dev/null); then
     fail "Refusing to install inside the git work tree ${git_root}; run it from the workspace folder that holds your repos"
   fi
 fi

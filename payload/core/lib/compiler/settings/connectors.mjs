@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { defaultKitPath } from "../kit.mjs";
+
 function failure(message) {
   return Object.assign(new Error(message), { code: "CONNECTOR_INVALID" });
 }
@@ -28,4 +31,20 @@ export function readConnectors(kit) {
 
 export function enabledNames(connectors) {
   return connectors.filter((item) => item.enabled).map((item) => item.name);
+}
+
+let shipped = null;
+
+function shippedConnectors() {
+  shipped ??= readConnectors(JSON.parse(readFileSync(defaultKitPath, "utf8")));
+  return shipped;
+}
+
+export function isShippedConnector(item) {
+  return shippedConnectors().some(
+    (known) =>
+      known.name === item.name &&
+      known.command === item.command &&
+      JSON.stringify(known.args) === JSON.stringify(item.args),
+  );
 }

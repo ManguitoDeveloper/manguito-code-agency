@@ -1,6 +1,12 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { isInside, realNearest } from "./paths.mjs";
+import {
+  MAX_PATH_CHARS,
+  createRealResolver,
+  isInside,
+  oversizedPaths,
+} from "./paths.mjs";
 import {
   redirectTargets,
   splitSegments,
@@ -38,6 +44,12 @@ const INIT_VALUE_FLAGS = new Set([
   "--ref-format",
 ]);
 const MAX_DEPTH = 3;
+const MAX_COMMAND_LENGTH = 32768;
+const MAX_SEGMENTS = 500;
+const MAX_TOKENS = 500;
+const DEADLINE_MS = 1500;
+
+class TooComplex extends Error {}
 
 function expandHome(token, home) {
   return token.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, home);
@@ -87,27 +99,68 @@ function currentBranch(dir) {
   }
 }
 
+function headBranch(cwd) {
+  const run = spawnSync("git", ["-C", cwd, "symbolic-ref", "--short", "HEAD"], {
+    encoding: "utf8",
+    timeout: 1000,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const name = run.status === 0 ? run.stdout.trim() : "";
+  return name === "" ? null : name;
+}
+
+function branchName(ref) {
+  return ref.replace(/^refs\//, "").replace(/^heads\//, "");
+}
+
+function pushConfigRefs(setting) {
+  const match = /^(remote\.[^=]*\.push|push\.[^=]*)=(.*)$/is.exec(setting);
+  if (match === null || match[2] === "") return [];
+  return match[1].toLowerCase().startsWith("push.") && !match[2].startsWith("+")
+    ? []
+    : [match[2]];
+}
+
 function result(action, message) {
   return { action, message };
 }
 
-export function createShellChecker(ctx, readOnlyReason) {
+export function createShellChecker(
+  ctx,
+  readOnlyReason,
+  { deadlineMs = DEADLINE_MS } = {},
+) {
   const config = ctx.config;
+  const realNearest = createRealResolver();
+  let limits = null;
+
+  function tick() {
+    if (Date.now() > limits.deadline) throw new TooComplex();
+  }
+
+  function absolute(cwd, token) {
+    tick();
+    if (token.length > MAX_PATH_CHARS) throw new TooComplex();
+    const abs = resolve(cwd, expandHome(token, ctx.homedir));
+    if (oversizedPaths([abs])) throw new TooComplex();
+    return abs;
+  }
+
   const protectedBranches = config.protectedBranches ?? ["main", "master"];
   const noGitInit = (config.noGitInit ?? []).map((entry) =>
     realNearest(resolve(ctx.workspace, entry)),
   );
 
   function protectedDirs() {
-    const dirs = ["/", ctx.homedir, ctx.workspace, ...ctx.repoDirs()].map(
-      realNearest,
+    limits.dirs ??= ["/", ctx.homedir, ctx.workspace, ...ctx.repoDirs()].map(
+      (dir) => realNearest(dir),
     );
-    return dirs;
+    return limits.dirs;
   }
 
   function removalDenied(token, cwd) {
     const base = stripGlobTail(expandHome(token, ctx.homedir));
-    const target = realNearest(resolve(cwd, base));
+    const target = realNearest(absolute(cwd, base));
     const hit = protectedDirs().find((dir) => isInside(dir, target));
     return hit !== undefined;
   }
@@ -126,9 +179,9 @@ export function createShellChecker(ctx, readOnlyReason) {
         );
   }
 
-  function checkPush(args, cwd) {
+  function checkPush(args, cwd, configRefs = []) {
     const positional = args.filter((arg) => !arg.startsWith("-"));
-    const refs = positional.slice(1);
+    const refs = [...positional.slice(1), ...configRefs];
     const force =
       refs.some((ref) => ref.startsWith("+")) ||
       args.some(
@@ -137,17 +190,32 @@ export function createShellChecker(ctx, readOnlyReason) {
           arg.startsWith("--force-with-lease") ||
           /^-[a-zA-Z]*f[a-zA-Z]*$/.test(arg),
       );
-    if (!force) return null;
+    const deleting =
+      args.some((arg) => arg === "--delete" || arg === "-d") ||
+      refs.some((ref) => ref.replace(/^\+/, "").startsWith(":"));
+    if (!force && !deleting) return null;
     const wide = args.includes("--all") || args.includes("--mirror");
-    const targets = refs.map((ref) => ref.replace(/^\+/, "").split(":").pop());
-    const branch = refs.length === 0 ? currentBranch(cwd) : null;
-    const hits = [...targets, branch].filter(
-      (name) => name && protectedBranches.includes(name),
+    const targets = refs.map((ref) =>
+      branchName(ref.replace(/^\+/, "").split(":").pop()),
     );
+    const aliased = targets.some((name) => name === "HEAD" || name === "@");
+    const head = aliased ? headBranch(cwd) : null;
+    if (aliased && head === null) {
+      return result(
+        "ask",
+        "Guard: a force push or delete of HEAD could not be resolved to a branch. Confirm it by hand.",
+      );
+    }
+    const branch = refs.length === 0 ? currentBranch(cwd) : null;
+    const hits = [
+      ...targets.filter((name) => name !== "HEAD" && name !== "@"),
+      head,
+      branch,
+    ].filter((name) => name && protectedBranches.includes(name));
     if (hits.length === 0 && !wide) return null;
     return result(
       "block",
-      `Guard: force push to a protected branch (${protectedBranches.join(", ")}) is blocked.`,
+      `Guard: force push or delete of a protected branch (${protectedBranches.join(", ")}) is blocked.`,
     );
   }
 
@@ -165,9 +233,13 @@ export function createShellChecker(ctx, readOnlyReason) {
   function checkGit(tokens, startCwd) {
     let cwd = startCwd;
     let i = 1;
+    const configRefs = [];
     while (i < tokens.length) {
       const token = tokens[i];
-      if (token === "-C" && i + 1 < tokens.length) {
+      if (token === "-c" && i + 1 < tokens.length) {
+        configRefs.push(...pushConfigRefs(tokens[i + 1]));
+        i += 2;
+      } else if (token === "-C" && i + 1 < tokens.length) {
         cwd = resolve(cwd, tokens[i + 1]);
         i += 2;
       } else if (
@@ -184,7 +256,7 @@ export function createShellChecker(ctx, readOnlyReason) {
     }
     const sub = tokens[i];
     const args = tokens.slice(i + 1);
-    if (sub === "push") return checkPush(args, cwd);
+    if (sub === "push") return checkPush(args, cwd, configRefs);
     if (sub === "reset" && args.includes("--hard")) {
       return result(
         "ask",
@@ -226,9 +298,7 @@ export function createShellChecker(ctx, readOnlyReason) {
       paths.push(...pathArguments(args).slice(1));
     }
     for (const path of paths) {
-      const reason = readOnlyReason(
-        resolve(cwd, expandHome(path, ctx.homedir)),
-      );
+      const reason = readOnlyReason(absolute(cwd, path));
       if (reason) return result("block", reason);
     }
     return null;
@@ -263,11 +333,17 @@ export function createShellChecker(ctx, readOnlyReason) {
     }
     let cwd = startCwd;
     const stack = [];
-    for (const segment of splitSegments(command)) {
+    const segments = splitSegments(command);
+    limits.segments += segments.length;
+    if (limits.segments > MAX_SEGMENTS) throw new TooComplex();
+    for (const segment of segments) {
+      tick();
       const opens = /^\(+/.exec(segment)?.[0].length ?? 0;
       const closes = /\)+$/.exec(segment)?.[0].length ?? 0;
       for (let n = 0; n < opens; n += 1) stack.push(cwd);
       const stripped = stripPrefixes(tokenize(segment), cwd);
+      limits.tokens += stripped.tokens.length;
+      if (limits.tokens > MAX_TOKENS) throw new TooComplex();
       const verdict = checkSegment(stripped.tokens, stripped.cwd, depth);
       if (verdict) return verdict;
       if (stripped.tokens[0] === "cd") {
@@ -281,5 +357,17 @@ export function createShellChecker(ctx, readOnlyReason) {
     return null;
   }
 
-  return check;
+  return (command, startCwd) => {
+    limits = { deadline: Date.now() + deadlineMs, segments: 0, tokens: 0 };
+    try {
+      if (command.length > MAX_COMMAND_LENGTH) throw new TooComplex();
+      return check(command, startCwd);
+    } catch (error) {
+      if (!(error instanceof TooComplex)) throw error;
+      return result(
+        "ask",
+        "Guard: this command is too long or too complex to check safely. Confirm it by hand or split it up.",
+      );
+    }
+  };
 }

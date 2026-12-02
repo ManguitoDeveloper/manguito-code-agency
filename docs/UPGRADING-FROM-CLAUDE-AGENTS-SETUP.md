@@ -24,7 +24,7 @@ For anyone who already has agents, commands, hooks and a `CLAUDE.md` written by 
 | Hook scripts                           | Kept where they are. Overlap with kit gates (plan, comments, guard) is your call: switch a kit gate off in `kit.json` `gates`, or remove your script. |
 | `.mcp.json` servers                    | Kept. Kit connectors are added next to them and are off by default.                                                                                   |
 | Notes, plans, reports in loose folders | Move them into `.agents/state/` (`plans/`, `human-plan/`, `reports/`, `docs/`, `references/`, `scripts/`).                                            |
-| A memory file you keep by hand         | Stays as is. Shared memory arrives in v0.1.0; copy entries over then.                                                                                 |
+| A memory file you keep by hand         | Stays as is. Copy entries into `.agents/memory/` with `agency.mjs memory add`.                                                                        |
 
 ## How `init` merges
 

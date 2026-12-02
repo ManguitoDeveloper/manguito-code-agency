@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { repoRoot } from "./helpers/mca-fixture.mjs";
+import { packageVersion, repoRoot } from "./helpers/mca-fixture.mjs";
 import { makeSandbox } from "./helpers/installer-fixture.mjs";
 
 const script = join(repoRoot, "install.sh");
@@ -73,6 +73,22 @@ test("install.sh is POSIX sh with set -eu, a pinned tag and no sudo", () => {
   assert.match(text, /npx -y "\$SPEC" init "\$@"/);
 });
 
+test("install.sh, SETUP.md, README.md and the docs pin the package version tag", () => {
+  const tag = `v${packageVersion}`;
+  assert.match(readFileSync(script, "utf8"), new RegExp(`^TAG="${tag}"$`, "m"));
+  for (const file of [
+    "SETUP.md",
+    "README.md",
+    "docs/UPGRADING-FROM-CLAUDE-AGENTS-SETUP.md",
+  ]) {
+    const tags =
+      readFileSync(join(repoRoot, file), "utf8").match(/\bv\d+\.\d+\.\d+\b/g) ??
+      [];
+    assert.ok(tags.length > 0, file);
+    assert.deepEqual([...new Set(tags)], [tag], file);
+  }
+});
+
 test("installs into the workspace and the engine from a local package", () => {
   const run = install(["--yes", "--no-third-party"]);
   assert.equal(run.status, 0, run.stderr);
@@ -113,6 +129,35 @@ test("refuses inside a git work tree with the CLI message", (t) => {
   assert.match(run.stderr, /Refusing to install inside the git work tree /);
   assert.equal(existsSync(join(engine, "current")), false);
 });
+
+const workspaceFlags = [
+  ["--workspace <dir>", (dir) => ["--workspace", dir]],
+  ["--workspace=<dir>", (dir) => [`--workspace=${dir}`]],
+];
+
+for (const [label, flag] of workspaceFlags) {
+  test(`the git check follows ${label}, not the current folder`, (t) => {
+    const git = spawnSync("git", ["init", "-q", box.path("tree")], {
+      encoding: "utf8",
+    });
+    if (git.error || git.status !== 0) {
+      t.skip("git is not available");
+      return;
+    }
+    box.mkdir("tree", "sub");
+    const inside = install([...flag(box.path("tree", "sub")), "--yes"]);
+    assert.equal(inside.status, 1);
+    assert.match(
+      inside.stderr,
+      /Refusing to install inside the git work tree /,
+    );
+    const outside = install([...flag(ws), "--yes", "--no-third-party"], {
+      cwd: box.path("tree", "sub"),
+    });
+    assert.equal(outside.status, 0, outside.stderr);
+    assert.ok(existsSync(join(ws, ".agents", "kit.json")));
+  });
+}
 
 test("a Node older than 22 is refused with a clear message", () => {
   const bin = fakeNode(20);

@@ -1,11 +1,12 @@
-import { enabledNames } from "./connectors.mjs";
+import { enabledNames, isShippedConnector } from "./connectors.mjs";
 
 export const claudeSettingsRel = ".claude/settings.json";
 export const mcpRel = ".mcp.json";
 
 export function claudeSettingsEntries(kit, connectors) {
-  const known = new Set(connectors.map((item) => item.name));
-  const enabled = enabledNames(connectors);
+  const managed = connectors.filter(isShippedConnector);
+  const known = new Set(managed.map((item) => item.name));
+  const enabled = enabledNames(managed);
   const entries = [];
   if (kit.memory?.claudeAutoMemory !== "on") {
     entries.push(["autoMemoryEnabled", false]);

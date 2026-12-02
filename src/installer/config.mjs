@@ -11,6 +11,7 @@ import {
 } from "../../payload/core/lib/compiler/settings/claude.mjs";
 import { readConnectors } from "../../payload/core/lib/compiler/settings/connectors.mjs";
 import { mergeHooks, mergeOwned, releaseOwned } from "./json-merge.mjs";
+import { isAutoRestorable } from "./prior-policy.mjs";
 
 export const antigravityHooksRel = ".agents/hooks.json";
 
@@ -64,5 +65,8 @@ export function mergeDocument(current, document, previous = {}) {
 }
 
 export function releaseDocument(current, rel, entry) {
-  return withHooks(releaseOwned(current, entry), rel, {});
+  const released = releaseOwned(current, entry, (key, value, now) =>
+    isAutoRestorable(rel, key, value, now),
+  );
+  return { ...released, value: withHooks(released.value, rel, {}) };
 }

@@ -1,6 +1,6 @@
 {
   "name": "manguito-code-agency",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Provider-neutral agent team kit for coding workspaces",
   "type": "module",
   "license": "MIT",
@@ -24,7 +24,7 @@
   },
   "packageManager": "pnpm@11.9.0",
   "scripts": {
-    "test": "node --test",
+    "test": "node scripts/guard-root.mjs node --test",
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "genericity:history": "node scripts/genericity-history.mjs",

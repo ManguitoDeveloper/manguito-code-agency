@@ -1,9 +1,11 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -12,6 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { adapters } from "../../payload/core/lib/hooks/adapters/index.mjs";
+import { ensureLockKey, sealLock } from "../../src/installer/lock-seal.mjs";
 import { runHook } from "../../payload/core/lib/hooks/run.mjs";
 import { agencyBin, makeWorkspace, realCore } from "./compiler-fixture.mjs";
 
@@ -25,6 +28,39 @@ const fixturesDir = join(
 );
 const LINE_COMMENT = ` ${"/".repeat(2)} narration`;
 
+export function writeSealedLock(world, body) {
+  const key = ensureLockKey(world.engine);
+  const sealed = sealLock(body, { key, workspace: world.workspace });
+  writeFileSync(
+    join(world.workspace, ".agents", "kit.lock.json"),
+    JSON.stringify(sealed),
+  );
+}
+
+export function markerCommand(dir, marker) {
+  const script = join(dir, "mark.mjs");
+  writeFileSync(
+    script,
+    'import { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2], "x");\n',
+  );
+  return `${process.execPath} ${script} ${marker}`;
+}
+
+export function registerWorkspace(workspace, engine, core = realCore) {
+  const kitPath = join(workspace, ".agents", "kit.json");
+  const kit = JSON.parse(readFileSync(kitPath, "utf8"));
+  kit.engine = { ...kit.engine, home: engine };
+  writeFileSync(kitPath, `${JSON.stringify(kit, null, 2)}\n`);
+  const registryPath = join(engine, "workspaces.json");
+  const registry = existsSync(registryPath)
+    ? JSON.parse(readFileSync(registryPath, "utf8"))
+    : { schema: 1, workspaces: [] };
+  registry.workspaces.push({ path: realpathSync(workspace) });
+  writeFileSync(registryPath, JSON.stringify(registry));
+  const link = join(workspace, ".agents", "core");
+  if (core !== null && !existsSync(link)) symlinkSync(core, link);
+}
+
 export function makeHookWorld({ kit = {}, files = {} } = {}) {
   const workspace = realpathSync(makeWorkspace({ kit, files }));
   const home = realpathSync(mkdtempSync(join(tmpdir(), "mca-hook-home-")));
@@ -33,6 +69,7 @@ export function makeHookWorld({ kit = {}, files = {} } = {}) {
   mkdirSync(join(workspace, "alpha", ".git"), { recursive: true });
   mkdirSync(join(workspace, "alpha", "src"), { recursive: true });
   mkdirSync(engine, { recursive: true });
+  registerWorkspace(workspace, engine);
   const env = {
     HOME: home,
     MCA_ENGINE_HOME: engine,
@@ -102,4 +139,36 @@ export function makeHookWorld({ kit = {}, files = {} } = {}) {
 
 export function parseOut(stdout) {
   return stdout === "" ? null : JSON.parse(stdout);
+}
+
+export function guardDriver(world) {
+  const decide = (stdin) =>
+    parseOut(world.run("claude", "pre-tool", stdin))?.hookSpecificOutput
+      .permissionDecision ?? "pass";
+  const timed = (call) => {
+    const started = Date.now();
+    const decision = call();
+    return { decision, ms: Date.now() - started };
+  };
+  return {
+    timed,
+    shell: (command, cwd = world.workspace) =>
+      decide(
+        world.fixture("claude", "pre-tool-bash", {
+          cwd,
+          tool_input: { command },
+        }),
+      ),
+    write: (path, content = "x", tool = "Write") =>
+      decide(
+        world.fixture("claude", "pre-tool-write", {
+          tool_name: tool,
+          tool_input: { file_path: path, content },
+        }),
+      ),
+    mcp: (tool_name, tool_input) =>
+      decide(
+        world.fixture("claude", "pre-tool-write", { tool_name, tool_input }),
+      ),
+  };
 }

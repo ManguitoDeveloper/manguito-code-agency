@@ -94,7 +94,18 @@ test("mergeOwned records prior values, keeps order, and release restores", () =>
   const again = mergeOwned(merged.value, desired, merged);
   assert.deepEqual(again.value, merged.value);
   assert.deepEqual(again.prior, merged.prior);
-  assert.deepEqual(releaseOwned(merged.value, merged), current);
+  const restored = releaseOwned(merged.value, merged, () => true);
+  assert.deepEqual(restored.value, current);
+  assert.deepEqual(restored.manual, []);
+});
+
+test("mergeOwned never restores prior values unless the policy allows it", () => {
+  const first = mergeOwned({ x: 1 }, [["x", 2]]);
+  const dropped = mergeOwned(first.value, [], first);
+  assert.deepEqual(dropped.value, {});
+  assert.deepEqual(dropped.manual, [["x", 1]]);
+  const released = releaseOwned(first.value, first, () => false);
+  assert.deepEqual(released, { value: {}, manual: [["x", 1]] });
 });
 
 test("mergeOwned releases keys the kit no longer owns", () => {
@@ -126,7 +137,7 @@ test("manifest serializes sorted and stable, normalizing missing fields to null"
   manifest.setEngineVersion("1.0.0");
   manifest.upsert({ path: "b", mode: "linked", target: "../x" });
   manifest.upsert({ path: "a", mode: "created", sha256: "ff" });
-  const text = manifest.serialize();
+  const text = manifest.serialize((body) => body);
   const parsed = JSON.parse(text);
   assert.deepEqual(
     parsed.entries.map((e) => e.path),
@@ -141,7 +152,10 @@ test("manifest serializes sorted and stable, normalizing missing fields to null"
     prior: null,
     backup: null,
   });
-  assert.equal(createManifest(parsed).serialize(), text);
+  assert.equal(
+    createManifest(parsed).serialize((body) => body),
+    text,
+  );
 });
 
 test("backup stamps are compact UTC timestamps", () => {

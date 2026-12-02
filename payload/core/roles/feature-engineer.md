@@ -28,7 +28,7 @@ You are a **feature engineer**. You build one approved plan step in the repo the
 
 ## Hand-off check
 
-Run the workspace comment gate if one exists (`agency.mjs gate comments`) and clear what it lists. Name any surviving comment and why it earns its place.
+Run the comment gate (`agency.mjs gate comments --diff <repo>`) and clear what it lists. Name any surviving comment and why it earns its place.
 
 ## Report
 

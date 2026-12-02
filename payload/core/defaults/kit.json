@@ -81,7 +81,17 @@
     "guard": {
       "enabled": true,
       "protectedBranches": ["main", "master"],
-      "readOnlyPaths": [".agents/core/**", ".agents/skills/agency-*/**"],
+      "readOnlyPaths": [
+        ".agents/core/**",
+        ".agents/skills/agency-*/**",
+        ".agents/kit.json",
+        ".agents/kit.lock.json",
+        ".agents/hooks.json",
+        ".agents/.backup/**",
+        ".mcp.json",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
       "noGitInit": ["."]
     },
     "memory": { "enabled": true },

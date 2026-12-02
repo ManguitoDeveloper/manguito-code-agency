@@ -1,8 +1,14 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { currentVersion } from "../../src/installer/engine.mjs";
+import { currentVersion, versionFolders } from "../../src/installer/engine.mjs";
 import { makeWorld } from "../helpers/mca-fixture.mjs";
 
 let world;
@@ -22,8 +28,8 @@ function statusOf(out, id) {
   return { status: line?.slice(0, 4).trim(), line };
 }
 
-async function doctor() {
-  const result = await world.mca(["doctor"]);
+async function doctor(extra = []) {
+  const result = await world.mca(["doctor", ...extra]);
   return { ...result, check: (id) => statusOf(result.out, id) };
 }
 
@@ -92,7 +98,7 @@ test("a missing link is reported", async () => {
 
 test("a workspace that became a git work tree fails", async () => {
   world.box.mkdir("ws", ".git");
-  const result = await doctor();
+  const result = await doctor(["--workspace", world.ws]);
   assert.equal(result.code, 1);
   assert.equal(result.check("git").status, "FAIL");
 });
@@ -163,4 +169,57 @@ test("an unregistered workspace is flagged", async () => {
   rmSync(join(world.engine, "workspaces.json"));
   const result = await doctor();
   assert.equal(result.check("registry").status, "WARN");
+});
+
+test("engine versions stay private to the user under umask 002 and doctor checks them", async () => {
+  const previous = process.umask(0o002);
+  const loose = makeWorld();
+  try {
+    await loose.mca(["init", "--yes", "--no-third-party"]);
+    const folders = versionFolders(loose.engine);
+    assert.equal(folders.length, 2);
+    for (const folder of folders) {
+      assert.equal(statSync(folder).mode & 0o022, 0, folder);
+    }
+    assert.equal((await loose.mca(["doctor"])).code, 0);
+    chmodSync(folders[1], 0o775);
+    const broken = await loose.mca(["doctor"]);
+    assert.equal(broken.code, 1);
+    assert.match(broken.out, /^FAIL engine-permissions:.*ENGINE_WRITABLE/m);
+  } finally {
+    process.umask(previous);
+    chmodSync(loose.engine, 0o700);
+    loose.cleanup();
+  }
+});
+
+test("MCA-63: a fresh install reports its core as the engine's", async () => {
+  const result = await doctor();
+  assert.equal(result.check("core").status, "OK");
+});
+
+test("MCA-57: a linked workspace needs no environment variable for its hooks", async () => {
+  const result = await doctor();
+  assert.equal(result.check("hook-trust").line, undefined);
+});
+
+test("MCA-57: a copy-mode workspace on a custom engine warns that hooks run guard-only", async () => {
+  await world.mca(["init", "--yes", "--no-third-party", "--copy"]);
+  const result = await doctor();
+  assert.equal(result.check("hook-trust").status, "WARN");
+  assert.match(
+    result.check("hook-trust").line,
+    /hooks run guard-only here; set MCA_ENGINE_HOME in your harness's environment/,
+  );
+});
+
+test("MCA-57: init --copy with a non-default engine warns before applying", async () => {
+  const result = await world.mca([
+    "init",
+    "--yes",
+    "--no-third-party",
+    "--copy",
+    "--dry-run",
+  ]);
+  assert.match(result.out, /Warning: copy mode with a non-default engine/);
 });

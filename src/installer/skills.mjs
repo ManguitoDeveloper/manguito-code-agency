@@ -9,8 +9,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
+import { moveAside } from "./backup.mjs";
 import { InstallerError } from "./confine.mjs";
 import { listTree } from "./links.mjs";
+import { NAME_RE, claudeLink, skillRoot } from "./lock-guard.mjs";
 import {
   KIT_REL,
   byName,
@@ -19,9 +21,6 @@ import {
   sha256,
 } from "./manifest.mjs";
 
-export const STACKS = ["expo", "react-native", "web-ui", "ui"];
-
-const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REPO_PART_RE = /^[A-Za-z0-9_.-]+$/;
 const PATH_PART_RE = /^[A-Za-z0-9_.-]+$/;
 const COMMIT_RE = /^[0-9a-f]{40}$/;
@@ -328,14 +327,6 @@ export function createGitFetcher({
   };
 }
 
-function skillRoot(name) {
-  return `.agents/skills/${name}`;
-}
-
-function claudeLink(name) {
-  return `.claude/skills/${name}`;
-}
-
 function assertFileShape(files) {
   for (const file of files) {
     const parts = file.path.split("/");
@@ -368,13 +359,16 @@ export function installFetched(session, entry, files) {
     report.skip(dest, "a skill with this name already exists; left alone");
     return false;
   }
-  if (owned) removeInstalled(session, owned);
+  if (owned && !removeInstalled(session, owned)) return false;
   for (const file of files) {
     confinement.writeFile(`${dest}/${file.path}`, file.content, {
       mode: file.executable ? 0o755 : 0o644,
     });
   }
   const recorded = files.map((file) => `${dest}/${file.path}`);
+  const hashes = Object.fromEntries(
+    files.map((file) => [`${dest}/${file.path}`, sha256(file.content)]),
+  );
   const kit = effectiveKit(ws, session.payloadRoot);
   const claudeOn = kit.harnesses?.claude?.enabled === true;
   if (claudeOn) {
@@ -392,6 +386,7 @@ export function installFetched(session, entry, files) {
     commit: entry.commit,
     license: entry.license,
     files: recorded,
+    hashes,
   });
   report.change(
     owned ? "update" : "install",
@@ -401,16 +396,59 @@ export function installFetched(session, entry, files) {
   return true;
 }
 
-export function removeInstalled(session, owned) {
-  const { ws, confinement, manifest, report } = session;
+export function locallyEdited(session, owned) {
   const dest = skillRoot(owned.name);
+  if (!owned.hashes) return [`${dest} (no recorded hashes)`];
+  const root = join(session.ws, dest);
+  const present = existsSync(root)
+    ? listTree(root).map((file) => [`${dest}/${file.rel}`, file.abs])
+    : [];
+  const found = new Map(present);
+  const changed = Object.entries(owned.hashes)
+    .filter(([path]) => {
+      const abs = found.get(path);
+      return (
+        abs === undefined || sha256(readFileSync(abs)) !== owned.hashes[path]
+      );
+    })
+    .map(([path]) => path);
+  const added = present
+    .map(([path]) => path)
+    .filter((path) => !(path in owned.hashes));
+  return [...changed, ...added];
+}
+
+export function removeInstalled(
+  session,
+  owned,
+  { force = Boolean(session.options.force) } = {},
+) {
+  const { ws, locked, manifest, report } = session;
+  const dest = skillRoot(owned.name);
+  const edited = force ? [] : locallyEdited(session, owned);
+  if (edited.length > 0) {
+    report.skip(
+      dest,
+      `edited locally (${edited.slice(0, 3).join(", ")}); kept, use --force to overwrite`,
+      true,
+    );
+    return false;
+  }
   const link = claudeLink(owned.name);
   if (owned.files.includes(link) && isLink(join(ws, link))) {
-    confinement.remove(link);
+    locked.remove(link);
   }
-  if (existsSync(join(ws, dest))) confinement.remove(dest);
+  if (force) {
+    for (const rel of owned.files) {
+      const present = lstatSync(join(ws, rel), { throwIfNoEntry: false });
+      if (rel !== link && present !== undefined) moveAside(session, rel);
+    }
+  } else if (existsSync(join(ws, dest))) {
+    locked.remove(dest);
+  }
   manifest.thirdPartyRemove(owned.name);
   report.change("remove", dest);
+  return true;
 }
 
 function upsertKitEntry(session, entry) {
@@ -589,6 +627,9 @@ export async function updateSkills(
     const diff = summarize(join(session.ws, skillRoot(item.name)), files);
     print(
       `${item.name}: ${item.commit.slice(0, 8)} -> ${head.slice(0, 8)} (${diff.added.length} added, ${diff.changed.length} changed, ${diff.removed.length} removed)`,
+    );
+    print(
+      `  compare: https://github.com/${item.repo}/compare/${item.commit}...${head}`,
     );
     for (const path of diff.added) print(`  + ${path}`);
     for (const path of diff.changed) print(`  ~ ${path}`);

@@ -10,6 +10,7 @@ export function blankEvent(harness) {
     prompt: "",
     sessionId: "",
     cwd: "",
+    workspaceRoots: [],
     workspaceDir: "",
     transcriptPath: "",
     lastMessage: "",

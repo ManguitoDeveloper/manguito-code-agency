@@ -3,8 +3,8 @@ import * as claude from "./claude.mjs";
 
 const targets = new Map([claude, antigravity].map((t) => [t.id, t]));
 
-export function targetFor(id) {
-  return targets.get(id);
+export function allTargets() {
+  return [...targets.values()];
 }
 
 export function enabledTargets(kit) {

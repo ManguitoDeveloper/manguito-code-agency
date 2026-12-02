@@ -19,8 +19,12 @@ import {
 } from "./installer/detect.mjs";
 import { runDoctor, runStatus } from "./installer/doctor.mjs";
 import {
+  assertCurrentIntact,
+  assertRecordedEngineTrusted,
   assertSafeEngineDir,
   isLocalCheckout,
+  previewRollback,
+  requireEngine,
   resolveEngineHome,
   snapshotPackage,
   versionId,
@@ -29,7 +33,7 @@ import {
   createManifest,
   effectiveKit,
   readKitConfig,
-  readLock,
+  readInitLock,
   workspaceEngineHome,
 } from "./installer/manifest.mjs";
 import { buildPlan, formatPlan, summarizeItems } from "./installer/plan.mjs";
@@ -53,6 +57,11 @@ import {
 } from "./installer/uninstall.mjs";
 import { runUpgrade } from "./installer/upgrade.mjs";
 import { resolveWorkspace } from "../payload/core/lib/compiler/workspace.mjs";
+import {
+  defaultEngineDir,
+  isRegisteredWorkspace,
+  trustedEngineDirs,
+} from "../payload/core/lib/workspace-trust.mjs";
 
 const defaultPackageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -68,12 +77,20 @@ const COMMANDS = {
     harness: text,
     "allow-few-repos": flag,
     "no-third-party": flag,
+    force: flag,
+    "trust-kit-json": flag,
   },
-  upgrade: { engine: text, workspace: text, rollback: flag },
+  upgrade: {
+    engine: text,
+    workspace: text,
+    rollback: flag,
+    yes: { ...flag, short: "y" },
+  },
   uninstall: {
     workspace: text,
-    engine: flag,
+    "remove-engine": flag,
     "engine-dir": text,
+    engine: text,
     yes: { ...flag, short: "y" },
     force: flag,
     purge: flag,
@@ -81,7 +98,12 @@ const COMMANDS = {
   status: { workspace: text, engine: text },
   doctor: { workspace: text, engine: text },
   connectors: { workspace: text, engine: text },
-  skills: { workspace: text, engine: text, yes: { ...flag, short: "y" } },
+  skills: {
+    workspace: text,
+    engine: text,
+    force: flag,
+    yes: { ...flag, short: "y" },
+  },
 };
 
 const USAGE = [
@@ -89,12 +111,16 @@ const USAGE = [
   "",
   "  init [--workspace <dir>] [--engine <dir>] [--yes] [--dry-run] [--copy]",
   "       [--harness claude,antigravity] [--allow-few-repos] [--no-third-party]",
-  "  upgrade [--rollback] [--engine <dir>]",
-  "  uninstall [--yes] [--force] [--purge] [--engine] [--engine-dir <dir>]",
-  "  status | doctor [--workspace <dir>]",
-  "  connectors [list | on <name> | off <name>]",
+  "       [--force] [--trust-kit-json]",
+  "  upgrade [--rollback [--yes]] [--engine <dir>] [--workspace <dir>]",
+  "  uninstall [--yes] [--force] [--purge] [--remove-engine]",
+  "            [--engine <dir> | --engine-dir <dir>]",
+  "            [--workspace <dir>]",
+  "  status | doctor [--workspace <dir>] [--engine <dir>]",
+  "  connectors [list | on <name> | off <name>] [--workspace <dir>] [--engine <dir>]",
   "  skills list | add <name|owner/repo[/path]> | update [name] | remove <name>",
-  "  <anything else> is forwarded to .agents/core/bin/agency.mjs",
+  "         [--yes] [--force] [--workspace <dir>] [--engine <dir>]",
+  "  <anything else> is forwarded to the engine's current core",
 ].join("\n");
 
 function usageError(message) {
@@ -133,7 +159,10 @@ function engineFor({ opts, env, homedir, cwd, ws }) {
     };
   }
   const recorded = ws ? workspaceEngineHome(ws, readKitConfig(ws)) : null;
-  if (recorded) return { path: recorded, source: "kit.json", explicit };
+  if (recorded) {
+    assertRecordedEngineTrusted({ path: recorded, homedir });
+    return { path: recorded, source: "kit.json", explicit };
+  }
   return { ...resolveEngineHome({ env, homedir, cwd }), explicit };
 }
 
@@ -156,7 +185,9 @@ function printReport(io, report, heading = "Changed") {
     io.out(`Skipped ${item.path}: ${item.reason}`);
   for (const item of report.conflicts) {
     io.out(
-      `Conflict ${item.path}: edited locally; new version at ${item.newPath}`,
+      item.newPath
+        ? `Conflict ${item.path}: edited locally; new version at ${item.newPath}`
+        : `Conflict ${item.path}: edited locally and no longer shipped; kept`,
     );
   }
   for (const note of report.notices) io.out(`Note: ${note}`);
@@ -164,6 +195,13 @@ function printReport(io, report, heading = "Changed") {
     io.out(`Add this to ${item.path} by hand:`);
     io.out(item.text.trimEnd());
   }
+}
+
+function copyNeedsEngineEnv(plan, engine, homedir) {
+  const usesCopy = plan.items.some(
+    (item) => item.action === "copy" || item.detail === "copy",
+  );
+  return usesCopy && resolve(engine.path) !== defaultEngineDir(homedir);
 }
 
 async function commandInit(opts, ctx, io) {
@@ -220,12 +258,12 @@ async function commandInit(opts, ctx, io) {
   const payloadRoot = join(packageRoot, "payload");
   let entries = [];
   if (!opts["no-third-party"]) {
-    const kit = effectiveKit(ws, payloadRoot);
+    const kit = effectiveKit(ws, payloadRoot, { harnessOverride });
     entries = selectAutoInstall({
       catalog: loadCatalog(payloadRoot, kit),
       stacks: detectStacks(ws, detection.repos),
       kit,
-      manifest: createManifest(readLock(ws)),
+      manifest: createManifest(readInitLock(ws, engine.path)),
     });
   }
   const plan = buildPlan({
@@ -234,13 +272,30 @@ async function commandInit(opts, ctx, io) {
     engine,
     versionId: id,
     packageRoot,
-    options: { copy: opts.copy },
+    options: { copy: opts.copy, force: Boolean(opts.force) },
     thirdParty: entries,
+    harnessOverride,
   });
   for (const line of formatPlan(plan)) io.out(line);
+  if (copyNeedsEngineEnv(plan, engine, homedir)) {
+    io.out(
+      "Warning: copy mode with a non-default engine; hooks run guard-only unless MCA_ENGINE_HOME is set in your harness's environment.",
+    );
+  }
   if (opts["dry-run"]) {
     io.out("Dry run: nothing was written.");
     return 0;
+  }
+  if (
+    opts.yes &&
+    plan.kitExisted &&
+    plan.surface.custom &&
+    !opts["trust-kit-json"]
+  ) {
+    throw new InstallerError(
+      "KIT_JSON_UNTRUSTED",
+      "this folder's .agents/kit.json adds a connector or notify command the kit does not ship; review the plan above and rerun with --yes --trust-kit-json",
+    );
   }
   if (!opts.yes && !(await io.confirm("Apply this plan?"))) {
     throw new InstallerError("ABORTED", "Nothing was changed");
@@ -252,7 +307,7 @@ async function commandInit(opts, ctx, io) {
     packageRoot,
     homedir,
     now: ctx.now,
-    options: { copy: opts.copy },
+    options: { copy: opts.copy, force: Boolean(opts.force) },
     harnessOverride,
     engineExplicit: engine.explicit,
     installSkills:
@@ -278,12 +333,25 @@ async function commandUpgrade(opts, ctx, io) {
     if (opts.workspace) throw error;
   }
   const engine = engineFor({ opts, env, homedir, cwd, ws });
+  let expect;
+  if (opts.rollback) {
+    const target = previewRollback({ engineHome: engine.path, homedir });
+    expect = target.to;
+    io.out(`Roll back ${target.from} -> ${target.to}`);
+    if (!opts.yes && !(await io.confirm(`Switch the engine to ${expect}?`))) {
+      throw new InstallerError(
+        "ABORTED",
+        "Nothing was changed; rerun with --yes to confirm",
+      );
+    }
+  }
   const result = runUpgrade({
     engineHome: engine.path,
     packageRoot,
     homedir,
     now: ctx.now,
     rollback: Boolean(opts.rollback),
+    expect,
   });
   if (opts.rollback) io.out(`Rolled back ${result.from} -> ${result.to}`);
   else if (result.upToDate) io.out(`Engine is already on ${result.to}.`);
@@ -310,9 +378,12 @@ async function commandUninstall(opts, ctx, io) {
   try {
     ws = findWorkspace(opts, cwd);
   } catch (error) {
-    if (!opts.engine || opts.workspace) throw error;
+    if (!opts["remove-engine"] || opts.workspace) throw error;
   }
-  const engineOpts = { engine: opts["engine-dir"] };
+  if (opts.engine && opts["engine-dir"] && opts.engine !== opts["engine-dir"]) {
+    throw usageError("--engine and --engine-dir name different folders");
+  }
+  const engineOpts = { engine: opts.engine ?? opts["engine-dir"] };
   const engine = engineFor({ opts: engineOpts, env, homedir, cwd, ws });
   if (
     !opts.yes &&
@@ -320,7 +391,6 @@ async function commandUninstall(opts, ctx, io) {
   ) {
     throw new InstallerError("ABORTED", "Nothing was changed");
   }
-  let code = 0;
   if (ws !== null) {
     const session = openSession({
       workspace: ws,
@@ -328,22 +398,22 @@ async function commandUninstall(opts, ctx, io) {
       homedir,
       now: ctx.now,
     });
-    const { clean } = uninstallWorkspace(session, {
+    const { clean, nothing } = uninstallWorkspace(session, {
       force: Boolean(opts.force),
       purge: Boolean(opts.purge),
     });
     unregister(session);
-    printReport(io, session.report, "Removed");
+    if (nothing) io.out("Nothing to uninstall.");
+    else printReport(io, session.report, "Removed");
     if (!clean) {
       io.out("Some files were kept; review them or rerun with --force.");
-      code = 0;
     }
   }
-  if (opts.engine) {
+  if (opts["remove-engine"]) {
     const removed = removeEngine({ engineHome: engine.path, homedir });
     io.out(`Removed engine ${removed.engine}`);
   }
-  return code;
+  return 0;
 }
 
 function commandStatus(opts, ctx, io) {
@@ -412,6 +482,7 @@ function sessionFor(opts, ctx) {
     engineHome: engine.path,
     homedir: ctx.homedir,
     now: ctx.now,
+    options: { force: Boolean(opts.force) },
   });
 }
 
@@ -506,13 +577,27 @@ function forward(argv, ctx, io) {
     options: { workspace: text },
   });
   const ws = findWorkspace({ workspace: values.workspace }, ctx.cwd);
-  const script = join(ws, ".agents", "core", "bin", "agency.mjs");
-  if (!existsSync(script)) {
+  const engines = trustedEngineDirs({
+    env: ctx.env,
+    homedir: ctx.homedir,
+  });
+  const home = engines.find((engine) => isRegisteredWorkspace(ws, engine));
+  if (home === undefined) {
     throw new InstallerError(
-      "CORE_MISSING",
-      `${script} not found; run mca init`,
+      "WORKSPACE_UNTRUSTED",
+      `${ws} is not registered with the engine; run mca init there, or set MCA_ENGINE_HOME to its engine`,
     );
   }
+  const engineDir = requireEngine({ engineHome: home, homedir: ctx.homedir });
+  const script = join(
+    engineDir,
+    "versions",
+    assertCurrentIntact(engineDir),
+    "payload",
+    "core",
+    "bin",
+    "agency.mjs",
+  );
   const run = spawnSync(process.execPath, [script, ...argv], {
     cwd: ctx.cwd,
     encoding: "utf8",
@@ -557,7 +642,7 @@ export async function run(argv, context = {}) {
     try {
       parsed = parseArgs({
         args: rest,
-        allowPositionals: true,
+        allowPositionals: command === "connectors" || command === "skills",
         options: COMMANDS[command],
       });
     } catch (error) {

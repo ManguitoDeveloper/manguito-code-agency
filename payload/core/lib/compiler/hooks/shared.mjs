@@ -9,7 +9,10 @@ export const matcherKinds = {
 
 export function matcherFor(adapter, harnessEvent, event) {
   if (!toolEvents.has(harnessEvent)) return null;
-  return adapter.toolsFor(matcherKinds[event]).join("|");
+  return [
+    ...adapter.toolsFor(matcherKinds[event]),
+    ...(adapter.matcherExtras?.[event] ?? []),
+  ].join("|");
 }
 
 export function commandEntry(command) {

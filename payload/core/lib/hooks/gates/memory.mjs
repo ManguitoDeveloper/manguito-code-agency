@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { currentEngineVersion } from "../config.mjs";
+import { readVerifiedLock } from "../../lock-verify.mjs";
 import { rebuildIfStale } from "../../memory/store.mjs";
 import { lastHumanEntry, readEntries } from "../transcript.mjs";
 
@@ -39,12 +40,10 @@ function memoryIndex(ctx) {
 }
 
 function lockedVersion(ctx) {
-  const lock = readText(join(ctx.workspace, ".agents", "kit.lock.json"));
-  try {
-    return JSON.parse(lock).engineVersion ?? "";
-  } catch {
-    return "";
-  }
+  const verified = readVerifiedLock(ctx.workspace, ctx.engineDirs);
+  return verified.state === "verified"
+    ? (verified.lock.engineVersion ?? "")
+    : "";
 }
 
 function versionDrift(ctx) {
@@ -53,7 +52,7 @@ function versionDrift(ctx) {
     .map((home) => currentEngineVersion(home))
     .find((id) => id !== null);
   if (!workspaceVersion || !current || workspaceVersion === current) return "";
-  return `Engine ${current} is installed but this workspace was synced with ${workspaceVersion}: run \`mca sync\`.`;
+  return `Engine ${current} is installed but this workspace was synced with ${workspaceVersion}: run \`mca upgrade\`.`;
 }
 
 function sessionStart(event, ctx) {
@@ -71,7 +70,7 @@ function stop(event, ctx) {
   const turn = lastHumanEntry(readEntries(event.transcriptPath));
   if (!turn || !CORRECTION.test(turn.text)) return null;
   return {
-    action: "warn",
+    action: event.harness === "claude" ? "block" : "warn",
     message:
       "The user corrected you this turn: if it should stick, record it with the agency-memory skill.",
   };

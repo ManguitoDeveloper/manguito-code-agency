@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
-import { isInside } from "./confine.mjs";
+import { InstallerError, isInside } from "./confine.mjs";
 import { byName, listTree, treeHash } from "../../payload/core/lib/digest.mjs";
 
 export { listTree, treeHash };
@@ -21,7 +21,39 @@ export function linkTarget(linkAbs, targetAbs) {
   return relative(dirname(linkAbs), targetAbs);
 }
 
-export function classifyLink({ abs, expected, engineRoot, entry }) {
+export function payloadSource(engineRoot, rel) {
+  const payload = join(engineRoot, "current", "payload");
+  return rel === ".agents/core"
+    ? join(payload, "core")
+    : join(payload, "skills", posix.basename(rel));
+}
+
+export function matchesPayload(abs, source) {
+  try {
+    return treeHash(abs) === treeHash(source);
+  } catch {
+    return false;
+  }
+}
+
+export function copyIsClean(abs, entry, source) {
+  if (entry.sha256 === null) return matchesPayload(abs, source);
+  try {
+    return treeHash(abs) === entry.sha256;
+  } catch {
+    return false;
+  }
+}
+
+export const CORE_REL = ".agents/core";
+
+const KIT_LINK_TAIL = /(?:^|\/)current\/payload\/(?:core|skills\/[^/]+)\/?$/;
+
+function endsInKitPayload(target) {
+  return KIT_LINK_TAIL.test(target.split("\\").join("/"));
+}
+
+export function classifyLink({ abs, expected, engineRoot, entry, source }) {
   let stat;
   try {
     stat = lstatSync(abs);
@@ -34,13 +66,17 @@ export function classifyLink({ abs, expected, engineRoot, entry }) {
     if (target === expected) return { state: "ok", target };
     const ours =
       entry?.mode === "linked" ||
-      isInside(resolve(dirname(abs), target), engineRoot);
+      isInside(resolve(dirname(abs), target), engineRoot) ||
+      endsInKitPayload(target);
     return { state: ours ? "stale" : "foreign", target };
   }
   if (entry?.mode === "copied") {
     return {
-      state: treeHash(abs) === entry.sha256 ? "copy-clean" : "copy-edited",
+      state: copyIsClean(abs, entry, source) ? "copy-clean" : "copy-edited",
     };
+  }
+  if (stat.isDirectory() && matchesPayload(abs, source)) {
+    return { state: "copy-clean" };
   }
   return { state: "foreign" };
 }
@@ -101,7 +137,24 @@ export function inspectSpecs(specs, { workspace, engineRoot, manifest }) {
       expected,
       engineRoot,
       entry: manifest.get(spec.rel),
+      source: payloadSource(engineRoot, spec.rel),
     });
-    return { ...spec, abs, expected, ...found };
+    return {
+      ...spec,
+      abs,
+      expected,
+      ...found,
+      target: spec.target,
+      copy: spec.copy || found.state === "copy-clean",
+    };
   });
+}
+
+export function assertCoreOwned(items, { force = false } = {}) {
+  const core = items.find((item) => item.rel === CORE_REL);
+  if (core?.state !== "foreign" || force) return;
+  throw new InstallerError(
+    "CORE_FOREIGN",
+    `${CORE_REL} is not this kit's core and would run as code; remove it, or run mca init --force to move it aside`,
+  );
 }

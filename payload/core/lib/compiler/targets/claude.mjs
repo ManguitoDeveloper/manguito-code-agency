@@ -12,6 +12,10 @@ export const id = "claude";
 const preamble =
   "Harness: Claude Code. Spawn a specialist with the `Agent` tool (`subagent_type` is the role name) and a complete, self-contained brief. Use only the tools this file lists.";
 
+export function rolePath(name) {
+  return `.claude/agents/${name}.md`;
+}
+
 export function renderRole(role, config) {
   const { data } = role;
   const model = mapTier(config, id, data.tier);
@@ -23,7 +27,7 @@ export function renderRole(role, config) {
   if (data.alwaysOn === false) entries.omitClaudeMd = true;
   entries["generated-by"] = generatedBy;
   return {
-    path: `.claude/agents/${role.name}.md`,
+    path: rolePath(role.name),
     content: assemble(entries, preamble, role),
   };
 }

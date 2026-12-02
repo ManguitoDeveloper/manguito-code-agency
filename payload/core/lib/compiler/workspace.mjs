@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { workspaceKitPath } from "./kit.mjs";
+import { join, resolve } from "node:path";
+import { findWorkspaceFrom } from "../workspace-root.mjs";
 
 export function resolveWorkspace({ workspace, cwd }) {
   if (workspace) {
@@ -10,15 +10,11 @@ export function resolveWorkspace({ workspace, cwd }) {
     }
     return dir;
   }
-  let dir = resolve(cwd);
-  for (;;) {
-    if (existsSync(workspaceKitPath(dir))) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) {
-      throw new Error(
-        `no ${join(".agents", "kit.json")} found from ${resolve(cwd)} upward; pass --workspace <dir>`,
-      );
-    }
-    dir = parent;
+  const found = findWorkspaceFrom([cwd]);
+  if (found === null) {
+    throw new Error(
+      `no ${join(".agents", "kit.json")} found from ${resolve(cwd)} upward outside any git work tree; pass --workspace <dir>`,
+    );
   }
+  return found;
 }

@@ -122,7 +122,7 @@ export function createConfinement({ workspace, engine, childRepos }) {
     realpathDeep(resolve(workspaceRoot, repo)),
   );
 
-  function check(target, { leaf = "follow" } = {}) {
+  function resolveTarget(target, { leaf = "follow", engine = true } = {}) {
     if (typeof target !== "string" || target === "" || target.includes("\0")) {
       throw new InstallerError(
         "INVALID_PATH",
@@ -142,7 +142,13 @@ export function createConfinement({ workspace, engine, childRepos }) {
       leaf === "self"
         ? join(realpathDeep(dirname(absolute)), basename(absolute))
         : realpathDeep(absolute);
-    if (isInside(real, engineRoot)) return real;
+    if (isInside(real, engineRoot)) {
+      if (engine) return real;
+      throw new InstallerError(
+        "ENGINE_PATH",
+        `Path resolves into the shared engine: ${target}`,
+      );
+    }
     if (!isInside(real, workspaceRoot)) {
       throw new InstallerError(
         "OUTSIDE_ROOTS",
@@ -158,32 +164,43 @@ export function createConfinement({ workspace, engine, childRepos }) {
     return real;
   }
 
+  function operations(check) {
+    return {
+      check,
+      writeFile(target, data, options) {
+        const real = check(target);
+        mkdirSync(dirname(real), { recursive: true });
+        writeFileSync(real, data, options);
+        return real;
+      },
+      mkdir(target) {
+        const real = check(target);
+        mkdirSync(real, { recursive: true });
+        return real;
+      },
+      symlink(linkTarget, linkPath) {
+        const real = check(linkPath, { leaf: "self" });
+        mkdirSync(dirname(real), { recursive: true });
+        symlinkSync(linkTarget, real);
+        return real;
+      },
+      remove(target) {
+        const real = check(target, { leaf: "self" });
+        rmSync(real, { recursive: true, force: true });
+        return real;
+      },
+    };
+  }
+
+  const check = (target, options) => resolveTarget(target, options);
+  const workspaceCheck = (target, options) =>
+    resolveTarget(target, { ...options, engine: false });
+
   return {
     workspaceRoot,
     engineRoot,
     repoRoots,
-    check,
-    writeFile(target, data, options) {
-      const real = check(target);
-      mkdirSync(dirname(real), { recursive: true });
-      writeFileSync(real, data, options);
-      return real;
-    },
-    mkdir(target) {
-      const real = check(target);
-      mkdirSync(real, { recursive: true });
-      return real;
-    },
-    symlink(linkTarget, linkPath) {
-      const real = check(linkPath, { leaf: "self" });
-      mkdirSync(dirname(real), { recursive: true });
-      symlinkSync(linkTarget, real);
-      return real;
-    },
-    remove(target) {
-      const real = check(target, { leaf: "self" });
-      rmSync(real, { recursive: true, force: true });
-      return real;
-    },
+    ...operations(check),
+    workspaceOnly: operations(workspaceCheck),
   };
 }

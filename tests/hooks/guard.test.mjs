@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeHookWorld, parseOut } from "../helpers/hooks-fixture.mjs";
+import { createShellChecker } from "../../payload/core/lib/hooks/guard-shell.mjs";
 
 const world = makeHookWorld();
 after(() => world.cleanup());
@@ -54,6 +55,17 @@ const shellMatrix = [
   ["short force push master", "git push -f origin HEAD:master", "deny"],
   ["lease on main", "git push --force-with-lease origin main", "deny"],
   ["plus refspec", "git push origin +main", "deny"],
+  [
+    "force push full ref",
+    "git push --force origin HEAD:refs/heads/main",
+    "deny",
+  ],
+  ["plus full ref", "git push origin +HEAD:refs/heads/main", "deny"],
+  ["delete long flag", "git push origin --delete main", "deny"],
+  ["delete short flag", "git push -d origin master", "deny"],
+  ["delete empty source", "git push origin :main", "deny"],
+  ["delete full ref", "git push origin :refs/heads/main", "deny"],
+  ["delete feature", "git push origin --delete feature", "pass"],
   ["force push current protected branch", "git push --force", "deny"],
   ["git -C force push", `git -C ${ws}/alpha push -f`, "deny"],
   ["init at workspace root", "git init", "deny", ws],
@@ -81,6 +93,34 @@ const shellMatrix = [
   ["glob inside folder", "rm -rf src/*", "pass"],
   ["remove temp", "rm -rf /tmp/mca-guard-sandbox", "pass"],
   ["push feature", "git push origin feature", "pass"],
+  ["short ref force push", "git push --force origin heads/main", "deny"],
+  ["short ref destination", "git push --force origin main:heads/main", "deny"],
+  ["short ref plus refspec", "git push origin +heads/main", "deny"],
+  [
+    "config force refspec",
+    "git -c remote.origin.push=+refs/heads/main:refs/heads/main push origin",
+    "deny",
+  ],
+  [
+    "config force refspec on a bare push",
+    "git -c remote.origin.push=+refs/heads/main:refs/heads/main push",
+    "deny",
+  ],
+  [
+    "config push key with a plus",
+    "git -c push.default=current -c remote.origin.push=+heads/master push origin",
+    "deny",
+  ],
+  [
+    "config force refspec to a feature",
+    "git -c remote.origin.push=+refs/heads/feature:refs/heads/feature push origin",
+    "pass",
+  ],
+  [
+    "push default config with a feature force",
+    "git -c push.default=current push --force origin feature",
+    "pass",
+  ],
   ["force push feature", "git push --force origin feature", "pass"],
   ["lease on feature", "git push --force-with-lease origin feat/x", "pass"],
   ["init nested repo", "git init sub", "pass"],
@@ -135,7 +175,6 @@ const writeMatrix = [
   ["plain source", `${ws}/alpha/src/a.mjs`, "export const a = 1;\n", "pass"],
   ["user skill", `${ws}/.agents/skills/my-skill/SKILL.md`, "x", "pass"],
   ["plan file", `${ws}/.agents/state/plans/p.md`, "x", "pass"],
-  ["kit config", `${ws}/.agents/kit.json`, "{}", "pass"],
 ];
 
 for (const [name, path, content, expected] of writeMatrix) {
@@ -228,6 +267,141 @@ test("guard regexes stay linear on hostile input", () => {
     ),
     "pass",
   );
-  assert.equal(shell(`echo ${"drop ".repeat(40_000)}`), "pass");
+  assert.equal(shell(`echo ${"drop ".repeat(40_000)}`), "ask");
+  assert.equal(shell(`echo ${"drop".repeat(7_000)}`), "pass");
   assert.ok(Date.now() - started < 3000);
+});
+
+const controlFiles = [
+  ".agents/kit.json",
+  ".agents/kit.lock.json",
+  ".agents/hooks.json",
+  ".agents/.backup/20260101T000000Z/AGENTS.md",
+  ".mcp.json",
+  ".claude/settings.json",
+];
+
+for (const rel of controlFiles) {
+  test(`guard denies a Write to the kit control file ${rel}`, () => {
+    assert.equal(write(`${ws}/${rel}`, "{}"), "deny");
+    assert.equal(write(`${ws}/${rel}`, "{}", "Edit"), "deny");
+  });
+}
+
+test("guard still protects control files when kit.json lists only the old two entries", () => {
+  const old = makeHookWorld({
+    kit: {
+      gates: {
+        guard: {
+          readOnlyPaths: [".agents/core/**", ".agents/skills/agency-*/**"],
+        },
+      },
+    },
+  });
+  const verdict = (rel) =>
+    parseOut(
+      old.run(
+        "claude",
+        "pre-tool",
+        old.fixture("claude", "pre-tool-write", {
+          tool_input: { file_path: `${old.workspace}/${rel}`, content: "{}" },
+        }),
+      ),
+    )?.hookSpecificOutput.permissionDecision;
+  for (const rel of controlFiles) assert.equal(verdict(rel), "deny", rel);
+  assert.equal(verdict("alpha/src/a.mjs"), undefined);
+  old.cleanup();
+});
+
+const mcpMatrix = [
+  [
+    "write_file to kit.json",
+    "mcp__fs__write_file",
+    { path: `${ws}/.agents/kit.json`, content: "{}" },
+    "deny",
+  ],
+  [
+    "move_file into core",
+    "mcp__fs__move_file",
+    { source: "/tmp/x", destination: `${ws}/.agents/core/x` },
+    "deny",
+  ],
+  [
+    "edit_file to settings",
+    "mcp__fs__edit_file",
+    { file_path: `${ws}/.claude/settings.json`, new_string: "{}" },
+    "deny",
+  ],
+  [
+    "secret content without a path",
+    "mcp__notes__create_note",
+    { text: githubToken },
+    "deny",
+  ],
+  [
+    "secret in a source file",
+    "mcp__fs__write_file",
+    { path: `${ws}/alpha/src/a.mjs`, content: awsKey },
+    "deny",
+  ],
+  [
+    "shell-like command",
+    "mcp__exec__run",
+    { command: "git push --force origin main" },
+    "deny",
+  ],
+  [
+    "read_file of kit.json",
+    "mcp__fs__read_file",
+    { path: `${ws}/.agents/kit.json` },
+    "pass",
+  ],
+  [
+    "write_file in a repo",
+    "mcp__fs__write_file",
+    { path: `${ws}/alpha/src/a.mjs`, content: "export const a = 1;\n" },
+    "pass",
+  ],
+];
+
+for (const [name, tool_name, tool_input, expected] of mcpMatrix) {
+  test(`guard mcp: ${name}`, () => {
+    assert.equal(
+      decision(
+        world.fixture("claude", "pre-tool-write", { tool_name, tool_input }),
+      ),
+      expected,
+    );
+  });
+}
+
+const hostileShell = [
+  ["rm with 66k arguments", `rm -rf ${"a ".repeat(66_000)}`],
+  ["git with 40k -C flags", `git ${"-C a ".repeat(40_000)}status`],
+  ["33k cd segments", "cd a;".repeat(33_000)],
+  ["600 cd segments within the size cap", "cd a;".repeat(600)],
+  ["600 rm arguments within the size cap", `rm -rf ${"a ".repeat(600)}`],
+  ["nested shell with many segments", `bash -c "${"cd a;".repeat(600)}"`],
+];
+
+for (const [name, command] of hostileShell) {
+  test(`guard asks quickly on a hostile command: ${name}`, () => {
+    const started = Date.now();
+    assert.equal(shell(command), "ask");
+    assert.ok(Date.now() - started < 1000);
+  });
+}
+
+test("guard asks when its internal deadline passes", () => {
+  const check = createShellChecker(
+    {
+      config: {},
+      workspace: ws,
+      homedir: world.home,
+      repoDirs: () => [],
+    },
+    () => null,
+    { deadlineMs: -1 },
+  );
+  assert.equal(check("rm -rf a", ws).action, "ask");
 });

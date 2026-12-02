@@ -1,24 +1,43 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+} from "node:fs";
 import { homedir as osHomedir } from "node:os";
 import { dirname, join } from "node:path";
-import { createBackups } from "./backup.mjs";
+import { isDeepStrictEqual } from "node:util";
+import { createBackups, moveAside } from "./backup.mjs";
 import { createConfinement, InstallerError } from "./confine.mjs";
 import { findChildRepos } from "./detect.mjs";
 import {
+  assertCurrentIntact,
   currentVersion,
   installVersion,
   registerWorkspace,
   requireEngine,
 } from "./engine.mjs";
-import { isEmptyObject, parseJsonObject, renderJson } from "./json-merge.mjs";
 import {
+  isEmptyObject,
+  manualSnippet,
+  parseJsonObject,
+  renderJson,
+} from "./json-merge.mjs";
+import { sealLock } from "./lock-seal.mjs";
+import { readLockKey } from "../../payload/core/lib/lock-verify.mjs";
+import {
+  CORE_REL,
+  assertCoreOwned,
   classifyLink,
   copyTree,
   inspectSpecs,
   linkSpecs,
   listSkillNames,
   listTree,
+  payloadSource,
   treeHash,
 } from "./links.mjs";
 import {
@@ -26,10 +45,11 @@ import {
   KIT_REL,
   LOCK_REL,
   createManifest,
+  applyHarnessOverride,
   effectiveKit,
   loadDefaults,
+  loadLock,
   readKitConfig,
-  readLock,
   relativeEngineHome,
   sha256,
   workspaceEngineHome,
@@ -76,17 +96,26 @@ export function openSession({
   now = Date.now,
   options = {},
   engineDir,
+  recoverLock = false,
 }) {
   const ws = realpathSync(workspace);
   const dir =
     engineDir ?? requireEngine({ engineHome, homedir, workspace: ws });
+  const key = readLockKey(dir);
+  const { lock, discarded } = loadLock(ws, { key, recover: recoverLock });
   const repos = findChildRepos(ws);
   const confinement = createConfinement({
     workspace: ws,
     engine: dir,
     childRepos: repos,
   });
-  const manifest = createManifest(readLock(ws));
+  const manifest = createManifest(lock);
+  const report = createReport();
+  if (discarded) {
+    report.notice(
+      "ignored an install record this kit did not write; rebuilding it",
+    );
+  }
   return {
     ws,
     engineDir: dir,
@@ -95,12 +124,22 @@ export function openSession({
     payloadRoot: join(confinement.engineRoot, "current", "payload"),
     repos,
     confinement,
+    locked: confinement.workspaceOnly,
     manifest,
     backups: createBackups({ confinement, manifest, now }),
     options,
     now,
     homedir,
-    report: createReport(),
+    report,
+    seal(body) {
+      if (key === null) {
+        throw new InstallerError(
+          "LOCK_KEY_MISSING",
+          `${dir} has no lock key; run mca init to create it`,
+        );
+      }
+      return sealLock(body, { key, workspace: ws });
+    },
   };
 }
 
@@ -141,11 +180,7 @@ export function seedWorkspace(session, { engineExplicit, harnessOverride }) {
     const seed = loadDefaults(payloadRoot);
     seed.engine = { ...seed.engine, home };
     seed.workspace = { ...seed.workspace, repos: session.repos };
-    if (harnessOverride) {
-      for (const id of Object.keys(seed.harnesses)) {
-        seed.harnesses[id].enabled = harnessOverride.includes(id);
-      }
-    }
+    applyHarnessOverride(seed, harnessOverride);
     writeKitConfig(session, seed);
     report.change("create", KIT_REL);
   } else {
@@ -181,7 +216,7 @@ function applyLink(session, item, blocked) {
     return;
   }
   if (item.state === "foreign") {
-    report.skip(item.rel, "exists and is not a kit link; left alone");
+    report.skip(item.rel, "exists and is not a kit link; left alone", true);
     blocked.add(item.rel);
     return;
   }
@@ -206,16 +241,32 @@ function applyLink(session, item, blocked) {
     report.conflict(item.rel, `.agents/.upgrade/${item.rel}.new`);
     return;
   }
-  if (item.state === "copy-clean" && entry.sha256 === hash) return;
+  if (item.state === "copy-clean" && (!entry || entry.sha256 === hash)) {
+    manifest.upsert({ path: item.rel, mode: "copied", sha256: hash });
+    return;
+  }
   if (item.state !== "absent") confinement.remove(item.rel);
   copyTree(confinement, item.target, item.rel);
   report.change("copy", item.rel);
   manifest.upsert({ path: item.rel, mode: "copied", sha256: hash });
 }
 
+function settleCore(session) {
+  const { ws, engineRoot, manifest } = session;
+  const [spec] = linkSpecs({
+    workspace: ws,
+    engineRoot,
+    skillNames: [],
+    kit: sessionKit(session),
+    copy: session.options.copy,
+  });
+  const items = inspectSpecs([spec], { workspace: ws, engineRoot, manifest });
+  assertCoreOwned(items, session.options);
+  if (items[0].state === "foreign") moveAside(session, CORE_REL, "core");
+}
+
 export function applyLinks(session) {
-  const { ws, engineRoot, manifest, confinement, report, payloadRoot } =
-    session;
+  const { ws, engineRoot, manifest, report, payloadRoot } = session;
   const kit = sessionKit(session);
   const specs = linkSpecs({
     workspace: ws,
@@ -228,13 +279,14 @@ export function applyLinks(session) {
     copy: spec.copy || manifest.get(spec.rel)?.mode === "copied",
   }));
   const blocked = new Set();
-  for (const item of inspectSpecs(specs, {
-    workspace: ws,
-    engineRoot,
-    manifest,
-  })) {
-    applyLink(session, item, blocked);
+  const items = inspectSpecs(specs, { workspace: ws, engineRoot, manifest });
+  for (const item of items) {
+    if (item.copy && item.state === "absent" && !manifest.get(item.rel)) {
+      manifest.upsert({ path: item.rel, mode: "copied", sha256: null });
+    }
   }
+  journalLock(session);
+  for (const item of items) applyLink(session, item, blocked);
   const wanted = new Set(specs.map((spec) => spec.rel));
   for (const entry of manifest.list()) {
     const retired =
@@ -246,9 +298,12 @@ export function applyLinks(session) {
       expected: entry.target ?? "",
       engineRoot,
       entry,
+      source: payloadSource(engineRoot, entry.path),
     });
-    if (found.state !== "absent" && found.state !== "foreign") {
-      confinement.remove(entry.path);
+    if (found.state === "copy-edited") {
+      report.conflict(entry.path, null);
+    } else if (found.state !== "absent" && found.state !== "foreign") {
+      session.locked.remove(entry.path);
       report.change("remove", entry.path, "skill no longer shipped");
     }
     manifest.remove(entry.path);
@@ -277,8 +332,8 @@ function collectEdited(session) {
   const stash = new Map();
   for (const entry of session.manifest.list()) {
     if (entry.mode !== "created" && entry.mode !== "merged") continue;
-    if (!isGeneratedPath(entry.path)) continue;
-    const abs = join(session.ws, entry.path);
+    if (!isGeneratedPath(entry.path) || entry.sha256 === null) continue;
+    const abs = session.locked.check(entry.path);
     if (!existsSync(abs)) continue;
     const text = readFileSync(abs, "utf8");
     const digest = digestOf(entry.path, text);
@@ -288,7 +343,16 @@ function collectEdited(session) {
 }
 
 function runSync(session) {
-  const script = join(session.payloadRoot, "core", "bin", "agency.mjs");
+  const id = assertCurrentIntact(session.engineDir);
+  const script = join(
+    session.engineRoot,
+    "versions",
+    id,
+    "payload",
+    "core",
+    "bin",
+    "agency.mjs",
+  );
   const run = spawnSync(
     process.execPath,
     [script, "sync", "--workspace", session.ws],
@@ -332,7 +396,7 @@ function generatedAgentFiles(ws) {
   return found.sort();
 }
 
-function isGeneratedText(text) {
+export function isGeneratedText(text) {
   try {
     return parseFrontmatter(text).data["generated-by"] === generatedBy;
   } catch {
@@ -341,7 +405,7 @@ function isGeneratedText(text) {
 }
 
 export function applySync(session) {
-  const { ws, manifest, confinement, report, backups } = session;
+  const { ws, manifest, locked, report, backups } = session;
   const kit = sessionKit(session);
   let planned;
   try {
@@ -361,17 +425,29 @@ export function applySync(session) {
     planned.filter((f) => existsSync(join(ws, f.path))).map((f) => f.path),
   );
   const stash = collectEdited(session);
+  const journaled = new Set();
+  for (const file of blocks) {
+    if (manifest.get(file.path)) continue;
+    journaled.add(file.path);
+    const backup = backupFor.get(file.path);
+    manifest.upsert({
+      path: file.path,
+      mode: backup === null ? "created" : "merged",
+      sha256: null,
+      backup,
+    });
+  }
+  journalLock(session);
   const result = runSync(session);
   const conflicted = new Set();
   for (const [path, text] of stash) {
-    const abs = join(ws, path);
-    const next = readFileSync(abs, "utf8");
+    const next = readFileSync(locked.check(path), "utf8");
     if (next === text) continue;
-    confinement.writeFile(path, text);
+    locked.writeFile(path, text);
     conflicted.add(path);
     if (digestOf(path, next) === manifest.get(path)?.sha256) continue;
     const newPath = `.agents/.upgrade/${path}.new`;
-    confinement.writeFile(newPath, next);
+    locked.writeFile(newPath, next);
     report.conflict(path, newPath);
   }
   for (const path of result.written) {
@@ -408,6 +484,7 @@ export function applySync(session) {
     if (block === null) continue;
     const entry = manifest.get(file.path);
     const backup = entry ? entry.backup : backupFor.get(file.path);
+    journaled.delete(file.path);
     manifest.upsert({
       path: file.path,
       mode: entry?.mode ?? (backup === null ? "created" : "merged"),
@@ -415,9 +492,10 @@ export function applySync(session) {
       backup,
     });
   }
+  for (const path of journaled) manifest.remove(path);
   for (const [path] of stash) {
     if (!conflicted.has(path)) {
-      confinement.remove(`.agents/.upgrade/${path}.new`);
+      locked.remove(`.agents/.upgrade/${path}.new`);
     }
   }
 }
@@ -435,6 +513,14 @@ export function mergeJsonFile(session, document) {
     }
     const merged = mergeDocument({}, document);
     const text = renderJson(merged.value);
+    manifest.upsert({
+      path: rel,
+      mode: "created",
+      sha256: null,
+      keys: merged.keys,
+      prior: merged.prior,
+    });
+    journalLock(session);
     confinement.writeFile(rel, text);
     report.change("create", rel);
     manifest.upsert({
@@ -454,7 +540,20 @@ export function mergeJsonFile(session, document) {
     report.snippet(rel, renderJson(mergeDocument({}, document).value));
     return;
   }
+  const fresh = mergeDocument({}, document);
+  if (!entry && isDeepStrictEqual(parsed.value, fresh.value)) {
+    manifest.upsert({
+      path: rel,
+      mode: "created",
+      sha256: sha256(text),
+      keys: fresh.keys,
+      prior: fresh.prior,
+    });
+    return;
+  }
   const merged = mergeDocument(parsed.value, document, entry ?? {});
+  if (merged.manual.length > 0)
+    report.snippet(rel, manualSnippet(merged.manual));
   if (entry?.mode === "created" && isEmptyObject(merged.value) && idle) {
     confinement.remove(rel);
     manifest.remove(rel);
@@ -467,6 +566,17 @@ export function mergeJsonFile(session, document) {
   if (changed) {
     backup = entry ? entry.backup : backups.ensure(rel);
     const next = renderJson(merged.value);
+    if (!entry) {
+      manifest.upsert({
+        path: rel,
+        mode: "merged",
+        sha256: null,
+        keys: merged.keys,
+        prior: merged.prior,
+        backup,
+      });
+      journalLock(session);
+    }
     confinement.writeFile(rel, next);
     digest = sha256(next);
     report.change("merge", rel, backup ? `backup ${backup}` : undefined);
@@ -487,18 +597,44 @@ export function applyConfig(session) {
   }
 }
 
+function lockExisted(session) {
+  session.lockExisted ??= existsSync(join(session.ws, LOCK_REL));
+  return session.lockExisted;
+}
+
+function persistLock(session) {
+  const abs = join(session.ws, LOCK_REL);
+  const text = session.manifest.serialize(session.seal);
+  const stat = lstatSync(abs, { throwIfNoEntry: false });
+  if (stat?.isSymbolicLink()) {
+    throw new InstallerError("LOCK_SYMLINK", `${abs} is a symlink; refusing`);
+  }
+  if (stat !== undefined && readFileSync(abs, "utf8") === text) return false;
+  const tmp = `${LOCK_REL}.tmp`;
+  session.confinement.remove(tmp);
+  session.confinement.writeFile(tmp, text, { flag: "wx", mode: 0o600 });
+  renameSync(
+    session.confinement.check(tmp),
+    session.confinement.check(LOCK_REL, { leaf: "self" }),
+  );
+  return true;
+}
+
+function journalLock(session) {
+  lockExisted(session);
+  persistLock(session);
+}
+
 export function writeLock(session) {
-  const { ws, manifest, confinement, report } = session;
-  manifest.setEngineVersion(session.engineVersion);
-  const text = manifest.serialize();
-  const abs = join(ws, LOCK_REL);
-  const existed = existsSync(abs);
-  if (existed && readFileSync(abs, "utf8") === text) return;
-  confinement.writeFile(LOCK_REL, text);
-  report.change(existed ? "update" : "create", LOCK_REL);
+  const existed = lockExisted(session);
+  session.manifest.setEngineVersion(session.engineVersion);
+  if (persistLock(session)) {
+    session.report.change(existed ? "update" : "create", LOCK_REL);
+  }
 }
 
 export function convergeBase(session, seedOptions = {}) {
+  settleCore(session);
   seedWorkspace(session, seedOptions);
   applyLinks(session);
   applySync(session);
@@ -574,6 +710,7 @@ export async function applyInit({
     homedir,
     now,
     options,
+    recoverLock: true,
   });
   convergeBase(session, { engineExplicit, harnessOverride });
   if (installSkills) await installSkills(session);

@@ -39,10 +39,11 @@ export function runUpgrade({
   homedir = osHomedir(),
   now = Date.now,
   rollback = false,
+  expect,
 }) {
   let result;
   if (rollback) {
-    const moved = rollbackEngine({ engineHome, homedir });
+    const moved = rollbackEngine({ engineHome, homedir, expect });
     result = {
       engine: moved.engine,
       from: moved.from,

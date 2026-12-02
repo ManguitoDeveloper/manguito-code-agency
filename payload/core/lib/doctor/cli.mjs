@@ -1,33 +1,27 @@
-import { existsSync, readFileSync, readlinkSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { currentEngineVersion } from "../hooks/config.mjs";
+import { LOCK_UNTRUSTED_MESSAGE, readVerifiedLock } from "../lock-verify.mjs";
+import { trustedEngineDirs } from "../workspace-trust.mjs";
 import { loadKit } from "../compiler/kit.mjs";
 import { resolveWorkspace } from "../compiler/workspace.mjs";
 import { formatChecks, hasFailure, runWorkspaceChecks } from "./index.mjs";
 
+const coreDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+
 export const usage = "agency.mjs doctor [--workspace <dir>]";
 
-export function readLockFile(workspace) {
-  try {
-    const lock = JSON.parse(
-      readFileSync(join(workspace, ".agents", "kit.lock.json"), "utf8"),
-    );
-    return {
-      engineVersion: lock.engineVersion ?? null,
-      entries: lock.entries ?? [],
-    };
-  } catch {
-    return { engineVersion: null, entries: [] };
-  }
-}
-
-function readCurrentVersion(engineDir) {
-  try {
-    return basename(readlinkSync(join(engineDir, "current")));
-  } catch {
-    return null;
-  }
+function readLockFile(workspace, engineDirs) {
+  const verified = readVerifiedLock(workspace, engineDirs);
+  const lock = verified.state === "verified" ? verified.lock : {};
+  return {
+    state: verified.state,
+    engineVersion: lock.engineVersion ?? null,
+    entries: lock.entries ?? [],
+  };
 }
 
 export function runDoctorCommand(argv, env = process.env) {
@@ -40,10 +34,13 @@ export function runDoctorCommand(argv, env = process.env) {
     cwd: process.cwd(),
   });
   const kit = loadKit(workspace);
-  const home = kit.engine?.home;
+  const homeDir = env.HOME || homedir();
+  const engineDirs = trustedEngineDirs({ env, homedir: homeDir, coreDir });
   const engineDir =
-    env.MCA_ENGINE_HOME || (home ? resolve(workspace, home) : "");
-  const currentVersion = engineDir ? readCurrentVersion(engineDir) : null;
+    engineDirs.find((dir) => currentEngineVersion(dir) !== null) ??
+    engineDirs[0] ??
+    "";
+  const currentVersion = engineDir ? currentEngineVersion(engineDir) : null;
   const checks = [];
   if (currentVersion === null) {
     checks.push({
@@ -58,12 +55,20 @@ export function runDoctorCommand(argv, env = process.env) {
       message: `${engineDir} version ${currentVersion}`,
     });
   }
+  const lock = readLockFile(workspace, engineDirs);
+  if (lock.state === "untrusted") {
+    checks.push({
+      id: "lock-signature",
+      status: "fail",
+      message: LOCK_UNTRUSTED_MESSAGE,
+    });
+  }
   checks.push(
     ...runWorkspaceChecks({
       ws: workspace,
       kit,
-      lock: readLockFile(workspace),
-      homedir: env.HOME || homedir(),
+      lock,
+      homedir: homeDir,
       currentVersion,
     }),
   );

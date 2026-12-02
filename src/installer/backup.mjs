@@ -1,5 +1,14 @@
-import { lstatSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { BLOCK_FILES } from "./manifest.mjs";
+import { isBlockOnly, withoutBlock } from "./md-block.mjs";
 
 export function backupStamp(date) {
   return date
@@ -23,12 +32,36 @@ export function createBackups({ confinement, manifest, now = Date.now }) {
         throw error;
       }
       if (!stat.isFile()) return null;
+      const bytes = readFileSync(abs);
+      if (BLOCK_FILES.includes(rel) && isBlockOnly(bytes.toString("utf8"))) {
+        return null;
+      }
       stamp ??= backupStamp(new Date(now()));
       const dest = `.agents/.backup/${stamp}/${rel}`;
-      confinement.writeFile(dest, readFileSync(abs), {
-        mode: stat.mode & 0o777,
-      });
+      const stored = BLOCK_FILES.includes(rel)
+        ? Buffer.from(withoutBlock(bytes.toString("utf8")))
+        : bytes;
+      confinement.writeFile(dest, stored, { mode: stat.mode & 0o777 });
       return dest;
     },
   };
+}
+
+export const REMOVED_ROOT = ".agents/.removed";
+
+export function moveAside(session, rel, name = rel) {
+  const { confinement, now = Date.now } = session;
+  session.removedStamp ??= backupStamp(new Date(now()));
+  const dest = `${REMOVED_ROOT}/${session.removedStamp}/${name}`;
+  const target = confinement.check(dest);
+  mkdirSync(dirname(target), { recursive: true });
+  const source = confinement.check(rel, { leaf: "self" });
+  renameSync(source, target);
+  for (let dir = dirname(source); dir !== confinement.workspaceRoot;) {
+    if (readdirSync(dir).length > 0) break;
+    rmdirSync(dir);
+    dir = dirname(dir);
+  }
+  session.report.notice(`${rel} moved to ${dest}`);
+  return dest;
 }

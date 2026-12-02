@@ -1,3 +1,5 @@
 pnpm-lock.yaml
 tests/compiler/golden/
 tests/compiler/fixtures/
+tests/installer/fixtures/
+tests/fixtures/

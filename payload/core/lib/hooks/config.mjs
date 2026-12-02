@@ -2,23 +2,31 @@ import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { homedir as osHomedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defaultKitPath, loadKit, workspaceKitPath } from "../compiler/kit.mjs";
-import { realNearest } from "./paths.mjs";
+import { defaultKitPath, loadKit } from "../compiler/kit.mjs";
+import { findWorkspaceFrom } from "../workspace-root.mjs";
+import { trustedEngineDirs } from "../workspace-trust.mjs";
 
 const hereCore = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-export function findWorkspace(starts) {
-  for (const start of starts) {
-    if (!start) continue;
-    let dir = resolve(start);
-    for (;;) {
-      if (existsSync(workspaceKitPath(dir))) return dir;
-      const parent = dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
+export function findWorkspace(
+  starts,
+  { env = process.env, homedir = osHomedir() } = {},
+) {
+  return findWorkspaceFrom(starts, {
+    coreDir: hereCore,
+    engineDirs: trustedEngineDirs({ env, homedir, coreDir: hereCore }),
+  });
+}
+
+export function fallbackKit() {
+  let defaults;
+  try {
+    defaults = JSON.parse(readFileSync(defaultKitPath, "utf8"));
+  } catch {
+    defaults = {};
   }
-  return null;
+  const guard = defaults.gates?.guard ?? {};
+  return { ...defaults, gates: { guard: { ...guard, enabled: true } } };
 }
 
 export function loadKitSafe(workspace) {
@@ -35,31 +43,6 @@ export function loadKitSafe(workspace) {
 
 export function skipVariable(key) {
   return `AGENCY_SKIP_${key.replace(/([A-Z])/g, "_$1").toUpperCase()}`;
-}
-
-function engineOfCore(coreDir) {
-  let dir = realNearest(coreDir);
-  for (let depth = 0; depth < 5; depth += 1) {
-    if (existsSync(join(dir, "engine.json"))) return dir;
-    dir = dirname(dir);
-  }
-  return null;
-}
-
-export function engineHomes({ env, kit, workspace, homedir, coreDir }) {
-  const homes = [];
-  if (env.MCA_ENGINE_HOME) homes.push(resolve(env.MCA_ENGINE_HOME));
-  if (kit?.engine?.home) homes.push(resolve(workspace, kit.engine.home));
-  const ofCore = engineOfCore(coreDir);
-  if (ofCore) homes.push(ofCore);
-  const fallback = join(
-    homedir,
-    "Documents",
-    "Projects",
-    ".manguito-code-agency",
-  );
-  if (!env.MCA_ENGINE_HOME && existsSync(fallback)) homes.push(fallback);
-  return [...new Set(homes)];
 }
 
 export function currentEngineVersion(home) {
@@ -98,7 +81,7 @@ export function buildContext({ workspace, kit, env, homedir = osHomedir() }) {
     env,
     homedir,
     coreDir,
-    engineDirs: engineHomes({ env, kit, workspace, homedir, coreDir }),
+    engineDirs: trustedEngineDirs({ env, homedir, coreDir }),
     repoDirs: () => childRepos(workspace, kit),
   };
 }

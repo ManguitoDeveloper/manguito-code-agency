@@ -36,12 +36,12 @@ An empty tier in `kit.json` omits `model`, so the agent inherits the session's m
 
 How a gate result reaches each harness:
 
-| Result  | Claude Code                                                                | Antigravity                                                      |
-| ------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `block` | `permissionDecision: "deny"` with a reason; on prompts `decision: "block"` | `{ "decision": "deny", "reason": ... }`                          |
-| `ask`   | `permissionDecision: "ask"`                                                | `{ "decision": "ask", "reason": ... }`                           |
-| `warn`  | `additionalContext`                                                        | queued, then injected as `injectSteps` after the next invocation |
-| `pass`  | no output                                                                  | no output                                                        |
+| Result  | Claude Code                                                                         | Antigravity                                                      |
+| ------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `block` | `permissionDecision: "deny"` with a reason; on prompts and stop `decision: "block"` | `{ "decision": "deny", "reason": ... }`                          |
+| `ask`   | `permissionDecision: "ask"`                                                         | `{ "decision": "ask", "reason": ... }`                           |
+| `warn`  | `additionalContext` (`systemMessage` on stop)                                       | queued, then injected as `injectSteps` after the next invocation |
+| `pass`  | no output                                                                           | `{}`; `{ "decision": "allow" }` on pre-tool and stop             |
 
 Antigravity's PostToolUse can only return `{}`, which is why warnings go through a queue. PreInvocation has no `decision` field: a prompt is blocked with an `errorMessage` step plus `terminationBehavior: "terminate"`. The hook core ships as `agency.mjs hook`; the adapter contract is in [contracts.md](contracts.md) section 11.
 
