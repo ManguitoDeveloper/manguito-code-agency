@@ -184,7 +184,7 @@ export function acquireLock(
         failedNow = true;
       }
     }
-    if (breakStaleLock(file, { staleMs, now, isAlive }) && !failedNow) continue;
+    const broke = breakStaleLock(file, { staleMs, now, isAlive });
     if (now() > deadline) {
       throw new LockError(
         "LOCK_TIMEOUT",
@@ -193,6 +193,7 @@ export function acquireLock(
           : `Timed out waiting for the lock ${file} (last error: ${lastTransient.code})`,
       );
     }
+    if (broke && !failedNow) continue;
     sleep(retryMs);
   }
 }

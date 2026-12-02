@@ -9,9 +9,11 @@ import {
 import { join, posix } from "node:path";
 import { randomBytes } from "node:crypto";
 import { renameRetry, retryTransient } from "./fs-retry.mjs";
+import { withLock } from "./lock.mjs";
 
 export const CURRENT = "current";
 const ASIDE_PREFIX = ".current-old-";
+const FLIP_LOCK = ".flip.lock";
 const READ_RETRIES = 10;
 const READ_RETRY_MS = 10;
 
@@ -110,6 +112,15 @@ export function pointsAt(dir, id, options = {}) {
   return normalized(target) === normalized(join(dir, "versions", id));
 }
 
+function flipLock(dir, fn) {
+  return withLock(dir, fn, {
+    name: FLIP_LOCK,
+    staleMs: 10_000,
+    timeoutMs: 30_000,
+    retryMs: 5,
+  });
+}
+
 export function flipCurrent(dir, id, options = {}) {
   const { platform, io, sleep } = tools(options);
   const current = join(dir, CURRENT);
@@ -129,11 +140,19 @@ export function flipCurrent(dir, id, options = {}) {
     }
     return;
   }
-  makeLink(join(dir, "versions", id), temp, {
-    symlink,
-    type: "junction",
-    hint: ENGINE_LINK_HINT,
+  const serialize = options.lock ?? flipLock;
+  serialize(dir, () => {
+    makeLink(join(dir, "versions", id), temp, {
+      symlink,
+      type: "junction",
+      hint: ENGINE_LINK_HINT,
+    });
+    swapJunction({ dir, temp, io, retry });
   });
+}
+
+function swapJunction({ dir, temp, io, retry }) {
+  const current = join(dir, CURRENT);
   const aside = join(dir, `${ASIDE_PREFIX}${suffix()}`);
   const rename = (from, to) =>
     renameRetry(from, to, { rename: io.renameSync, ...retry });

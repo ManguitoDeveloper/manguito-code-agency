@@ -117,7 +117,7 @@ function installLabels(labels) {
   return { ids, packageRoot: runningListing(roots) };
 }
 
-function run(mode, options) {
+function run(mode, options, children = []) {
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
@@ -126,6 +126,8 @@ function run(mode, options) {
         stdio: ["ignore", "pipe", "inherit"],
       },
     );
+    children.push(child);
+    child.on("error", reject);
     let out = "";
     child.stdout.on("data", (chunk) => {
       out += chunk;
@@ -907,13 +909,22 @@ test(
     const ids = ["a", "b"].map(
       (label) => install(pkgWith(label), { local: true }).id,
     );
+    const children = [];
     const flippers = [1, 2, 3].map(() =>
-      run("flip", { engine, ids, rounds: 200 }),
+      run("flip", { engine, ids, rounds: 200 }, children),
     );
     let running = true;
-    const finished = Promise.all(flippers).then(() => {
-      running = false;
-    });
+    let workerError = null;
+    const finished = Promise.all(flippers).then(
+      () => {
+        running = false;
+      },
+      (error) => {
+        workerError = error;
+        running = false;
+        for (const child of children) child.kill();
+      },
+    );
     const failures = [];
     let reads = 0;
     while (running) {
@@ -928,6 +939,7 @@ test(
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
     await finished;
+    assert.equal(workerError, null);
     assert.deepEqual(failures, []);
     assert.ok(reads > 0);
     assert.ok(ids.includes(currentVersion(engine)));

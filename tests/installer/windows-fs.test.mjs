@@ -180,6 +180,8 @@ test("clearReadOnly makes every file in a tree writable", () => {
   }
 });
 
+const inline = (dir, fn) => fn();
+
 function linkFs(overrides = {}) {
   const { calls, record, sleep } = recorder();
   return {
@@ -205,7 +207,7 @@ test("a failing symlink raises SYMLINK_UNAVAILABLE before anything is written", 
   for (const platform of ["win32", "linux"]) {
     calls.length = 0;
     assert.throws(
-      () => flipCurrent("/e", "v1", { platform, fs, sleep }),
+      () => flipCurrent("/e", "v1", { platform, fs, sleep, lock: inline }),
       (error) =>
         error instanceof EngineCurrentError &&
         error.code === "SYMLINK_UNAVAILABLE" &&
@@ -250,7 +252,7 @@ for (const [label, hint, expected] of [
 
 test("win32 flips by creating a junction, moving the old one aside and removing it", () => {
   const { calls, fs, sleep } = linkFs();
-  flipCurrent("/e", "v2", { platform: "win32", fs, sleep });
+  flipCurrent("/e", "v2", { platform: "win32", fs, sleep, lock: inline });
   const names = calls.map(([name]) => name);
   assert.deepEqual(names, ["symlink", "rename", "rename", "rm"]);
   const [symlink, aside, install, remove] = calls;
@@ -271,7 +273,8 @@ test("a win32 flip puts the old junction back when the install rename fails", ()
     if (renames === 2) throw failure("EXDEV");
   };
   assert.throws(
-    () => flipCurrent("/e", "v2", { platform: "win32", fs, sleep }),
+    () =>
+      flipCurrent("/e", "v2", { platform: "win32", fs, sleep, lock: inline }),
     {
       code: "EXDEV",
     },
@@ -288,7 +291,7 @@ test("a win32 flip with no current junction yet just installs the new one", () =
     renames += 1;
     if (renames === 1) throw failure("ENOENT");
   };
-  flipCurrent("/e", "v2", { platform: "win32", fs, sleep });
+  flipCurrent("/e", "v2", { platform: "win32", fs, sleep, lock: inline });
   assert.deepEqual(
     calls.map(([name]) => name),
     ["symlink", "rename", "rename"],
@@ -297,7 +300,7 @@ test("a win32 flip with no current junction yet just installs the new one", () =
 
 test("posix flips with a relative symlink and one rename", () => {
   const { calls, fs, sleep } = linkFs();
-  flipCurrent("/e", "v2", { platform: "linux", fs, sleep });
+  flipCurrent("/e", "v2", { platform: "linux", fs, sleep, lock: inline });
   assert.deepEqual(
     calls.map(([name]) => name),
     ["symlink", "rename"],
@@ -314,7 +317,7 @@ test("a win32 flip retries a busy rename", () => {
       throw failure("EBUSY");
     }
   };
-  flipCurrent("/e", "v2", { platform: "win32", fs, sleep });
+  flipCurrent("/e", "v2", { platform: "win32", fs, sleep, lock: inline });
   assert.equal(calls.filter(([name]) => name === "rename").length, 4);
 });
 
@@ -511,3 +514,157 @@ test("the CLI shim runs on a supported Node", () => {
   });
   assert.equal(result.status, 0, result.stderr);
 });
+
+function memoryDir(entries = {}) {
+  const names = new Map(Object.entries(entries));
+  const missing = (path) => failure("ENOENT", path);
+  const base = (path) => path.split(/[\\/]/).at(-1);
+  return {
+    names,
+    ops: [],
+    fs: {
+      symlinkSync: (target, path) => {
+        names.set(base(path), target);
+      },
+      renameSync(from, to) {
+        if (!names.has(base(from))) throw missing(from);
+        if (names.has(base(to))) throw failure("EPERM", to);
+        names.set(base(to), names.get(base(from)));
+        names.delete(base(from));
+      },
+      rmSync: (path) => {
+        names.delete(base(path));
+      },
+    },
+  };
+}
+
+function serialLock() {
+  const state = { held: false, queue: [] };
+  const lock = (dir, fn) => {
+    if (state.held) {
+      state.queue.push(fn);
+      return;
+    }
+    state.held = true;
+    try {
+      fn();
+    } finally {
+      state.held = false;
+    }
+    while (state.queue.length > 0) lock(dir, state.queue.shift());
+  };
+  return lock;
+}
+
+function interleavedFlips(lock) {
+  const disk = memoryDir({ current: "v1" });
+  let renames = 0;
+  const inner = disk.fs.renameSync;
+  const fs = {
+    ...disk.fs,
+    renameSync: (from, to) => {
+      renames += 1;
+      if (renames === 2) {
+        flipCurrent("/e", "v3", {
+          platform: "win32",
+          fs,
+          sleep: () => undefined,
+          lock,
+        });
+      }
+      inner(from, to);
+    },
+  };
+  const outcome = { error: null };
+  try {
+    flipCurrent("/e", "v2", {
+      platform: "win32",
+      fs,
+      sleep: () => undefined,
+      lock,
+    });
+  } catch (error) {
+    outcome.error = error.code;
+  }
+  return { names: [...disk.names.keys()].sort(), ...outcome };
+}
+
+test("a win32 flip started inside another one waits its turn and both finish cleanly", () => {
+  const result = interleavedFlips(serialLock());
+  assert.deepEqual(result, { names: ["current"], error: null });
+});
+
+test("without the flip lock two win32 flips trample each other", () => {
+  assert.notDeepEqual(interleavedFlips(inline), {
+    names: ["current"],
+    error: null,
+  });
+});
+
+test("a win32 flip takes the lock before creating the junction and releases it after the swap", () => {
+  const { calls, fs, sleep } = linkFs();
+  const lock = (dir, fn) => {
+    calls.push(["lock-in", dir]);
+    fn();
+    calls.push(["lock-out"]);
+  };
+  flipCurrent("/e", "v2", { platform: "win32", fs, sleep, lock });
+  assert.deepEqual(
+    calls.map(([name]) => name),
+    ["lock-in", "symlink", "rename", "rename", "rm", "lock-out"],
+  );
+});
+
+test("a posix flip never takes the flip lock", () => {
+  const { fs, sleep } = linkFs();
+  const lock = () => assert.fail("lock taken");
+  flipCurrent("/e", "v2", { platform: "linux", fs, sleep, lock });
+});
+
+test("recoverCurrent still repairs a leftover aside link after a crashed flip", () => {
+  const disk = memoryDir({ ".current-old-1-ab": "v1" });
+  const fs = {
+    ...disk.fs,
+    lstatSync: (path) =>
+      disk.names.has(path.split(/[\\/]/).at(-1)) ? { mtimeMs: 1 } : undefined,
+    readdirSync: () => [...disk.names.keys()],
+  };
+  assert.equal(
+    recoverCurrent("/e", { platform: "win32", fs, sleep: () => undefined }),
+    true,
+  );
+  assert.deepEqual([...disk.names.keys()], ["current"]);
+});
+
+const NOW_STEP_MS = 100;
+
+for (const [label, content] of [
+  ["no lock file", null],
+  [
+    "a stale lock file",
+    JSON.stringify({ pid: 1, host: "elsewhere", token: "t", createdAt: 0 }),
+  ],
+]) {
+  test(`acquireLock reaches its deadline when open keeps failing with ${label}`, () => {
+    const box = makeSandbox();
+    try {
+      const dir = box.mkdir("lock");
+      let clock = 1_000_000;
+      const now = () => {
+        clock += NOW_STEP_MS;
+        return clock;
+      };
+      const open = () => {
+        if (content !== null) writeFileSync(join(dir, ".lock"), content);
+        throw failure("EEXIST");
+      };
+      assert.throws(
+        () => acquireLock(dir, { open, now, timeoutMs: 1000, retryMs: 1 }),
+        { code: "LOCK_TIMEOUT" },
+      );
+    } finally {
+      box.cleanup();
+    }
+  });
+}
