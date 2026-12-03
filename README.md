@@ -51,7 +51,7 @@ workspace .agents/        core, skills, overlay, memory, state
 harness files             AGENTS.md, CLAUDE.md, .claude/, Antigravity agents
         |
         v
-hooks                     plan gate, comment gate, guard, idle-chat guard
+hooks                     plan gate, comment gate, guard, idle-chat guard, checklist gate
 ```
 
 Every workspace links to the one engine, so one `mca upgrade` updates them all. Rules compile into one stable `AGENTS.md` block under a 12,000 byte budget. Files the kit does not own are skipped and reported, never replaced. A second `init` with the same inputs changes nothing.
@@ -69,7 +69,7 @@ Every workspace links to the one engine, so one `mca upgrade` updates them all. 
 - **15 roles.** 7 are the core crew: `planner`, `explorer`, `feature-engineer`, `devops-engineer`, `qa-engineer`, `code-reviewer`, `security-auditor`. 8 are add-ons: `web-checker`, `device-checker`, `api-engineer`, `db-engineer`, `ui-design-specialist`, `data-engineer`, `motion-reviewer`, `data-ops-engineer`.
 - **13 skills**, all prefixed `agency-`: `plan`, `review`, `review-motion`, `test`, `explore`, `ship`, `memory`, `human-plan`, `markup`, `accessibility`, `visual-qa`, `setup`, `doctor`.
 - **Rules**: workflow, coding standards, git, reply shape, memory.
-- **Hooks** that enforce the hard rules: plan gate, comment gate, guard, idle-chat guard. The idle-chat guard holds one prompt when a long chat has been idle past the cache window, so you choose between sending it, compacting, or a new chat.
+- **Hooks** that enforce the hard rules: plan gate, comment gate, guard, idle-chat guard, checklist gate. The idle-chat guard holds one prompt when a long chat has been idle past the cache window, so you choose between sending it, compacting, or a new chat. The checklist gate holds the end of a turn once when files changed but an open human-plan `CHECKLIST.md` was not updated.
 
 ## The engine
 
@@ -113,18 +113,18 @@ Your repos are never written. Files the kit does not own are skipped and reporte
 
 `.agents/kit.json` is seeded once and never overwritten. Unknown keys are kept. Run `node .agents/core/bin/agency.mjs sync` after editing it.
 
-| Key                 | What it controls                                                      |
-| ------------------- | --------------------------------------------------------------------- |
-| `harnesses`         | which harnesses get generated files                                   |
-| `tiers`, `efforts`  | model and effort per role tier, per harness                           |
-| `tools`             | concrete tool names per abstract tool                                 |
-| `budget`            | size limit of the `AGENTS.md` block                                   |
-| `rules`             | workflow lanes, human-plan mirror, React standards, git rules, memory |
-| `replyShape`        | the plain-language reply rule                                         |
-| `gates`             | plan, comments, guard, memory, notify, idle-chat, placement           |
-| `connectors`        | MCP servers the workspace enables (browser one is off)                |
-| `links`             | `symlink` or `copy`                                                   |
-| `skills.thirdParty` | auto-install on or off, extra catalog entries                         |
+| Key                 | What it controls                                                       |
+| ------------------- | ---------------------------------------------------------------------- |
+| `harnesses`         | which harnesses get generated files                                    |
+| `tiers`, `efforts`  | model and effort per role tier, per harness                            |
+| `tools`             | concrete tool names per abstract tool                                  |
+| `budget`            | size limit of the `AGENTS.md` block                                    |
+| `rules`             | workflow lanes, human-plan mirror, React standards, git rules, memory  |
+| `replyShape`        | the plain-language reply rule                                          |
+| `gates`             | plan, comments, guard, memory, notify, idle-chat, placement, checklist |
+| `connectors`        | MCP servers the workspace enables (browser one is off)                 |
+| `links`             | `symlink` or `copy`                                                    |
+| `skills.thirdParty` | auto-install on or off, extra catalog entries                          |
 
 Every key, its type and its default are in [docs/contracts.md](docs/contracts.md).
 

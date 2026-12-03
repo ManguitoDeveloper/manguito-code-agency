@@ -43,7 +43,7 @@ How a gate result reaches each harness:
 | `warn`  | `additionalContext` (`systemMessage` on stop)                                       | queued, then injected as `injectSteps` after the next invocation |
 | `pass`  | no output                                                                           | `{}`; `{ "decision": "allow" }` on pre-tool and stop             |
 
-Antigravity's PostToolUse can only return `{}`, which is why warnings go through a queue. PreInvocation has no `decision` field: a prompt is blocked with an `errorMessage` step plus `terminationBehavior: "terminate"`. The hook core ships as `agency.mjs hook`; the adapter contract is in [contracts.md](contracts.md) section 11.
+Antigravity's PostToolUse can only return `{}`, which is why warnings go through a queue. PreInvocation has no `decision` field: a prompt is blocked with an `errorMessage` step plus `terminationBehavior: "terminate"`. The checklist gate blocks the Claude Stop event once (never when `stop_hook_active`); Antigravity's Stop hook cannot hold the turn, so the same message is queued and injected on the next invocation. The hook core ships as `agency.mjs hook`; the adapter contract is in [contracts.md](contracts.md) section 11.
 
 ### Windows
 

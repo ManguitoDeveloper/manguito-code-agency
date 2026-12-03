@@ -95,6 +95,11 @@
       "noGitInit": ["."]
     },
     "memory": { "enabled": true },
+    "checklist": {
+      "enabled": true,
+      "humanPlanDir": ".agents/state/human-plan",
+      "windowDays": 10
+    },
     "notify": { "enabled": false, "command": "", "minSeconds": 120 },
     "staleChat": { "enabled": true, "idleMinutes": 60, "minTokens": 150000 },
     "placement": { "enabled": true, "kinds": [] }

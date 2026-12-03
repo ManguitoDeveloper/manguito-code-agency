@@ -1,11 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { commentOptions, counts, inScope } from "./gates/comments.mjs";
 import { scanText, styleOf } from "./comments-scan.mjs";
 import { findWorkspace, loadKitSafe } from "./config.mjs";
+import { git } from "./git.mjs";
 
-const MAX_BUFFER = 256 * 1024 * 1024;
 const BASE_CANDIDATES = [
   "origin/HEAD",
   "origin/main",
@@ -13,20 +12,6 @@ const BASE_CANDIDATES = [
   "main",
   "master",
 ];
-
-function git(repo, args) {
-  return execFileSync(
-    "git",
-    ["-C", repo, "-c", "core.quotepath=false", ...args],
-    {
-      encoding: "utf8",
-      maxBuffer: MAX_BUFFER,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
-    },
-  );
-}
 
 function defaultBase(repo) {
   for (const candidate of BASE_CANDIDATES) {

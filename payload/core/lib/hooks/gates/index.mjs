@@ -1,3 +1,4 @@
+import { checklist } from "./checklist.mjs";
 import { comments } from "./comments.mjs";
 import { guard } from "./guard.mjs";
 import { memory } from "./memory.mjs";
@@ -11,6 +12,7 @@ export const gates = [
   placement,
   plan,
   comments,
+  checklist,
   staleChat,
   memory,
   notify,

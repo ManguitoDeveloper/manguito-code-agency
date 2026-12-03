@@ -29,6 +29,13 @@ const valueCases = [
   ["reply shape on", kit.replyShape.enabled, true],
   ["stale chat idle", kit.gates.staleChat.idleMinutes, 60],
   ["stale chat tokens", kit.gates.staleChat.minTokens, 150000],
+  ["checklist gate on", kit.gates.checklist.enabled, true],
+  [
+    "checklist plan folder",
+    kit.gates.checklist.humanPlanDir,
+    ".agents/state/human-plan",
+  ],
+  ["checklist window", kit.gates.checklist.windowDays, 10],
   ["placement gate on", kit.gates.placement.enabled, true],
   ["notify off", kit.gates.notify.enabled, false],
   ["claude auto memory", kit.memory.claudeAutoMemory, "off"],
