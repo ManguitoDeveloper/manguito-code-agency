@@ -8,7 +8,7 @@ Report it privately through GitHub: open the repository's Security tab and choos
 
 Only the 0.1.x line is supported.
 
-## Known limitations in 0.1.1
+## Known limitations in 0.1.2
 
 What the kit is for: it keeps an agent from making mistakes inside a workspace and stops a folder you did not write from changing what the kit runs. It does not defend against someone who already controls your machine.
 

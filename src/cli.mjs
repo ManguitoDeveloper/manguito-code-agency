@@ -362,7 +362,13 @@ async function commandInit(opts, ctx, io) {
   io.out(`Engine ${installed.engine}: ${engineNote}`);
   printReport(io, session.report);
   warnOldClaude(io, session, pathOptions);
+  io.out(runHint(installed.engine));
   return session.report.attention ? 1 : 0;
+}
+
+function runHint(enginePath) {
+  const shim = join(enginePath, "current", "bin", "mca.mjs");
+  return `Run the kit CLI with: node "${shim}" <command> (for example status or doctor). Where a message says mca <command>, run that command this way.`;
 }
 
 function warnOldClaude(io, session, pathOptions) {

@@ -14,29 +14,29 @@ v1 targets Claude Code and Antigravity. See [docs/harnesses.md](docs/harnesses.m
 
 ## Quick start
 
-Open a session from the workspace folder (a plain folder that holds your repos, not a repo itself). Pick one path. All use release `v0.1.1`.
+Open a session from the workspace folder (a plain folder that holds your repos, not a repo itself). Pick one path. All use release `v0.1.2`.
 
 1. **Paste into an agent (recommended).** The agent checks the folder, shows the plan, and asks before it applies anything.
 
    ```
-   Read https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.1.1/INSTALL.md and follow it to set up this workspace.
+   Read https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.1.2/INSTALL.md and follow it to set up this workspace.
    ```
 
 2. **npx.** Runs the installer directly.
 
    ```sh
-   npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.1 init
+   npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.2 init
    ```
 
 3. **curl.** Checks Node 22+, refuses to run inside a git work tree, then runs the npx command above. Flags pass through: `... | sh -s -- --dry-run`.
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.1.1/install.sh | sh
+   curl -fsSL https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.1.2/install.sh | sh
    ```
 
 Requires Node 22 or newer (`mca` checks it). Add `--dry-run` to `init` to see the plan without writing anything.
 
-After the install, run `mca status` (workspace, engine, version, harnesses, links) and `mca doctor` (one line per health check). Then open your next session from the workspace folder.
+`mca` is not on your PATH after the install. `init` ends by printing the exact command that runs the kit CLI (`node <engine>/current/bin/mca.mjs <command>`); the npx line above with the command added works too. Run it with `status` (workspace, engine, version, harnesses, links) and `doctor` (one line per health check). Then open your next session from the workspace folder.
 
 ## How it works
 
@@ -54,7 +54,7 @@ harness files             AGENTS.md, CLAUDE.md, .claude/, Antigravity agents
 hooks                     plan gate, comment gate, guard, idle-chat guard, checklist gate
 ```
 
-Every workspace links to the one engine, so one `mca upgrade` updates them all. Rules compile into one stable `AGENTS.md` block under a 12,000 byte budget. Files the kit does not own are skipped and reported, never replaced. A second `init` with the same inputs changes nothing.
+Every workspace links to the one engine, so one `upgrade` updates them all. Rules compile into one stable `AGENTS.md` block under a 12,000 byte budget. Files the kit does not own are skipped and reported, never replaced. A second `init` with the same inputs changes nothing.
 
 ## Platforms
 
@@ -62,7 +62,7 @@ Every workspace links to the one engine, so one `mca upgrade` updates them all. 
 - Windows uses copies instead of links in the workspace, and the engine's `current` pointer is a junction, so no Developer Mode or elevated shell is needed. The CI runs are the only Windows testing so far; nobody has used it by hand. Antigravity on Windows is unverified.
 - On Windows, third-party skills are not linked into `.claude/skills/`, so Claude Code does not see them; Antigravity does. Copies come in the next release.
 - `install.sh` is POSIX `sh` and needs a POSIX shell. On Windows use the npx line, or paste the INSTALL.md line into an agent.
-- Claude Code 2.1.139 or newer is needed for the hooks the kit writes (`mca doctor` checks it).
+- Claude Code 2.1.139 or newer is needed for the hooks the kit writes (`doctor` checks it).
 
 ## What you get
 
@@ -73,7 +73,7 @@ Every workspace links to the one engine, so one `mca upgrade` updates them all. 
 
 ## The engine
 
-The engine holds the roles, rules, skills and compiler. It lives once per machine, and every workspace links to it, so one `mca upgrade` updates them all.
+The engine holds the roles, rules, skills and compiler. It lives once per machine, and every workspace links to it, so one `upgrade` updates them all.
 
 | Order | Source                                       |
 | ----- | -------------------------------------------- |
@@ -132,7 +132,7 @@ To change a role or a rule for one workspace, put a file in `.agents/overlay/rol
 
 ## Commands
 
-`mca` is the installer CLI. Run it with npx, or with `node <engine>/current/bin/mca.mjs`.
+`mca` is the installer CLI, and it is not on your PATH. Run it with the npx line from the install section (add the command after the tag), or with `node <engine>/current/bin/mca.mjs <command>`, the line `init` prints. The table lists the commands by name.
 
 | Command                                 | Does                                                                                                                                                                                    |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -171,7 +171,7 @@ Thanks to their authors. Each skill keeps its own license.
 ## Uninstall
 
 ```sh
-npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.1 uninstall
+npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.2 uninstall
 ```
 
 It removes links, generated agents and the kit's blocks and keys, and restores what it replaced. Edited files, `kit.json`, `overlay/`, `state/` and `memory/` stay. `--purge` removes `state/` and `memory/` too. `--remove-engine` removes the shared engine.

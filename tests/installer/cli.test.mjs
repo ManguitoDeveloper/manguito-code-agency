@@ -18,6 +18,29 @@ afterEach(() => world.cleanup());
 
 const quiet = ["init", "--yes", "--no-third-party"];
 
+test("init ends with the exact command that runs the kit CLI", async () => {
+  const result = await world.mca(quiet);
+  assert.equal(result.code, 0, result.err);
+  const shim = `${world.engine}/current/bin/mca.mjs`;
+  const lines = result.out.trimEnd().split("\n");
+  assert.ok(
+    lines.at(-1).startsWith(`Run the kit CLI with: node "${shim}" <command>`),
+    lines.at(-1),
+  );
+  assert.ok(existsSync(shim));
+  const status = spawnSync(process.execPath, [shim, "status"], {
+    cwd: world.ws,
+    encoding: "utf8",
+    env: { ...process.env, MCA_ENGINE_HOME: world.engine },
+  });
+  assert.equal(status.status, 0, status.stderr);
+});
+
+test("a dry run does not print the run line", async () => {
+  const result = await world.mca([...quiet, "--dry-run"]);
+  assert.doesNotMatch(result.out, /Run the kit CLI with/);
+});
+
 test("unknown commands are forwarded to the workspace's agency.mjs", async () => {
   await world.mca(quiet);
   const result = await world.mca(["sync"]);

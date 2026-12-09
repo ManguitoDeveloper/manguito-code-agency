@@ -240,6 +240,60 @@ for (const [name, fileAge, turnAge, blocks] of turnCases) {
   });
 }
 
+const unreadableStamps = [
+  ["an unparseable timestamp", { timestamp: "not a date" }],
+  ["a missing timestamp", {}],
+];
+
+for (const [name, stamp] of unreadableStamps) {
+  test(`${name} on the last human entry falls back to the checklist age`, () => {
+    const w = world({ checklistAge: 60_000, fileAge: 5000 });
+    const entry = {
+      type: "user",
+      message: { role: "user", content: "go" },
+      ...stamp,
+    };
+    writeFileSync(w.transcript, `${JSON.stringify(entry)}\n`);
+    assert.equal(parseOut(stop(w)).decision, "block");
+  });
+}
+
+test("a readable timestamp newer than the change keeps the stop quiet", () => {
+  const w = world({ checklistAge: 60_000, fileAge: 5000 });
+  const stamp = new Date(Date.now() - 1000).toISOString();
+  writeFileSync(
+    w.transcript,
+    `${JSON.stringify({ type: "user", message: { role: "user", content: "go" }, timestamp: stamp })}\n`,
+  );
+  assert.equal(stop(w), "");
+});
+
+function severalTopics(changeAge) {
+  const w = world({ checklistAge: 60_000, fileAge: changeAge });
+  const newer = join(w.workspace, ".agents/state/human-plan/feature-y");
+  mkdirSync(newer);
+  writeFileSync(join(newer, "CHECKLIST.md"), `${HEADER}${OPEN}\n`);
+  setAge(join(newer, "CHECKLIST.md"), 20_000);
+  const ctx = {
+    config: {},
+    workspace: w.workspace,
+    repoDirs: () => [join(w.workspace, "alpha")],
+  };
+  return staleChecklists(ctx).map((topic) => topic.name);
+}
+
+test("a change newer than every topic marks all of them stale", () => {
+  assert.deepEqual(severalTopics(1000).sort(), ["feature-x", "feature-y"]);
+});
+
+test("a change between two topics marks only the older one stale", () => {
+  assert.deepEqual(severalTopics(40_000), ["feature-x"]);
+});
+
+test("a change older than every topic marks none stale", () => {
+  assert.deepEqual(severalTopics(5000_000), []);
+});
+
 test("the block message ends with the opt-out line", () => {
   const lines = parseOut(stop(world({}))).reason.split("\n");
   assert.match(

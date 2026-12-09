@@ -2,10 +2,10 @@
 
 Agent: read this page and follow the steps in order. Do not skip the questions to the user. Never run a remote script or apply anything until the user has said yes.
 
-Everything below is pinned to release `v0.1.1`. Do not swap the tag for `main` or any other ref.
+Everything below is pinned to release `v0.1.2`. Do not swap the tag for `main` or any other ref.
 
 ```sh
-MCA="npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.1"
+MCA="npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.2"
 ```
 
 ## 1. Check where this session was opened
@@ -74,9 +74,9 @@ Options the user may ask for:
 | `--force`           | Move a `.agents/core` that is not the kit's to `.agents/.removed/<stamp>/core`, then link the kit's.                                                                                                                                                                             |
 | `--trust-kit-json`  | The user read the plan and trusts the commands, switched-off gates, skill sources and overlay files that came with the folder. `--yes` alone is refused when any of them is unreviewed. Once an `init` accepts them they are sealed in the lock and later runs do not ask again. |
 
-Third-party skills: the catalog skills that match the stacks found in your repos (for example React Native or web UI) are installed automatically. The dry run lists them first. They are fetched with `git` at a fixed commit, and never bundled in the kit. Use `--no-third-party` to skip them, and `mca skills list` later to see them.
+Third-party skills: the catalog skills that match the stacks found in your repos (for example React Native or web UI) are installed automatically. The dry run lists them first. They are fetched with `git` at a fixed commit, and never bundled in the kit. Use `--no-third-party` to skip them, and `$MCA skills list` later to see them.
 
-Workspaces installed with 0.1.0 run guard-only until you run `$MCA init` once, because the kit now seals the folder's settings. Running `init` again also rewrites the old shell-form Claude hooks in place. To roll back, use the 0.1.1 CLI (`$MCA upgrade --rollback`); a 0.1.0 installer would add a second, old-style set of hooks.
+Workspaces installed with 0.1.0 run guard-only until you run `$MCA init` once, because the kit now seals the folder's settings. Running `init` again also rewrites the old shell-form Claude hooks in place. To roll back, use the 0.1.2 CLI (`$MCA upgrade --rollback`); a 0.1.0 installer would add a second, old-style set of hooks.
 
 Existing `AGENTS.md`, `CLAUDE.md` and `.claude/settings.json` are merged, not replaced, and the originals are backed up under `.agents/.backup/`.
 
@@ -95,10 +95,10 @@ Tell the user, in plain words, what was installed. Then tell them to open the ne
 
 - Use the npx line (`$MCA`). `install.sh` needs a POSIX shell, so on Windows paste the INSTALL.md line to your agent instead of using curl.
 - Node 22 or newer; `mca` checks it and stops with a message when it is older.
-- The workspace gets copies, not links, so no Developer Mode or elevated shell is needed. The engine's `current` pointer is a junction. `mca upgrade` refreshes the copies.
+- The workspace gets copies, not links, so no Developer Mode or elevated shell is needed. The engine's `current` pointer is a junction. `$MCA upgrade` refreshes the copies.
 - Third-party skills are written under `.agents/skills/` only. The `.claude/skills/<name>` link needs a link permission Windows does not give by default, so Claude Code does not see them (Antigravity does) and the install report says so. Copies come in the next release.
-- Keep the engine under your user profile. `mca doctor` warns when it is outside it, or inside a OneDrive folder. If OneDrive moved your Documents folder, pass `--engine <dir>` with a folder outside OneDrive.
-- Claude Code 2.1.139 or newer is needed for the hooks (`mca doctor` shows `claude-version`). Antigravity on Windows is unverified.
+- Keep the engine under your user profile. `$MCA doctor` warns when it is outside it, or inside a OneDrive folder. If OneDrive moved your Documents folder, pass `--engine <dir>` with a folder outside OneDrive.
+- Claude Code 2.1.139 or newer is needed for the hooks (`$MCA doctor` shows `claude-version`). Antigravity on Windows is unverified.
 - Windows is tested in CI, not by hand.
 
 ## Update
@@ -176,7 +176,7 @@ Use `--engine <dir>` (or its alias `--engine-dir <dir>`) when the engine is not 
 
 Use this only when Node 22+ cannot be installed. You get the roles, rules and skills as files; you do not get the generated agent files, merged settings or hooks.
 
-1. Download the release archive `https://github.com/ManguitoDeveloper/manguito-code-agency/archive/refs/tags/v0.1.1.tar.gz` and unpack it in a folder outside any git repo, for example next to your workspace. This is the engine.
+1. Download the release archive `https://github.com/ManguitoDeveloper/manguito-code-agency/archive/refs/tags/v0.1.2.tar.gz` and unpack it in a folder outside any git repo, for example next to your workspace. This is the engine.
 2. In the workspace, create `.agents/` and `.agents/skills/`.
 3. Link (or copy) `<engine>/payload/core` to `.agents/core`, and each folder in `<engine>/payload/skills/` to `.agents/skills/<name>`.
 4. For Claude Code, link each skill again into `.claude/skills/<name>`.
@@ -184,4 +184,4 @@ Use this only when Node 22+ cannot be installed. You get the roles, rules and sk
 6. Copy the role files you want from `.agents/core/roles/` into `.claude/agents/` and set `model` yourself, because the `tier` and `effort` keys need the compiler.
 7. Create `.agents/state/` with the folders `plans`, `human-plan`, `reports`, `docs`, `references`, `scripts`.
 
-Run `mca init` later, once Node is available, to replace the manual setup with the managed one.
+Run `$MCA init` later, once Node is available, to replace the manual setup with the managed one.
