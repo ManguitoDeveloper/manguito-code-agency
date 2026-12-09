@@ -54,6 +54,7 @@ import { formatChecks } from "../payload/core/lib/doctor/index.mjs";
 import { readConnectors } from "../payload/core/lib/compiler/settings/connectors.mjs";
 import {
   addSkill,
+  PINNED_INTERACTIVE_NOTE,
   createGitFetcher,
   detectStacks,
   installAuto,
@@ -754,8 +755,10 @@ async function commandSkills(opts, positionals, ctx, io) {
     trusted: isSealed(session.ws, session.manifest.inputs),
   });
   const fetcher = ctx.fetcher ?? createGitFetcher();
+  let pinnedDeclined = false;
   const confirm = async (question, { explicit = false } = {}) => {
     if (opts.yes && !explicit) return true;
+    if (explicit && !io.interactive) pinnedDeclined = true;
     return io.confirm(question);
   };
   if (action === "list") {
@@ -820,6 +823,7 @@ async function commandSkills(opts, positionals, ctx, io) {
   }
   writeLock(session);
   printReport(io, session.report);
+  if (pinnedDeclined) io.out(PINNED_INTERACTIVE_NOTE);
   return code;
 }
 

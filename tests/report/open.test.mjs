@@ -1,10 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { symlinkSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { runReportCommand } from "../../payload/core/lib/report/cli.mjs";
+import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 import { agencyBin } from "../helpers/compiler-fixture.mjs";
+import { makeTempDir } from "../helpers/temp-dir.mjs";
 import {
   capture,
   fakeSpawn,
@@ -21,6 +24,7 @@ async function open({
   spawnOptions,
   html,
   exists,
+  realpath = (dir) => dir,
   extra = [],
 }) {
   const root = makeReportWorkspace();
@@ -40,6 +44,7 @@ async function open({
       platform,
       spawn: fake.spawn,
       exists,
+      realpath,
       ...io,
     },
   );
@@ -135,6 +140,39 @@ test("linux skips an xdg-open from a PATH folder inside the workspace", async ()
     exists: notSystem,
   });
   assert.equal(only.calls.length, 0);
+});
+
+test("linux skips a PATH folder that is a symlink into the workspace", async () => {
+  const result = await open({
+    platform: "linux",
+    extra: [["tools/xdg-open", ""]],
+    realpath: (dir) => (dir === "/opt/bin" ? dir : canonicalPath(dir)),
+    envOf: (root) => {
+      const outside = makeTempDir("mca-path-");
+      const link = join(outside, "bin");
+      symlinkSync(join(root, "tools"), link);
+      return { DISPLAY: ":0", PATH: `${link}:/opt/bin` };
+    },
+    exists: (candidate) =>
+      notSystem(candidate) &&
+      (candidate.endsWith("/bin/xdg-open") ||
+        candidate === "/opt/bin/xdg-open"),
+  });
+  assert.equal(result.calls[0].file, "/opt/bin/xdg-open");
+});
+
+test("linux skips a PATH folder that cannot be resolved", async () => {
+  const result = await open({
+    platform: "linux",
+    env: { DISPLAY: ":0", PATH: "/gone/bin:/opt/bin" },
+    realpath: (dir) => {
+      if (dir === "/gone/bin") throw new Error("ENOENT");
+      return dir;
+    },
+    exists: (candidate) =>
+      notSystem(candidate) && candidate.endsWith("/bin/xdg-open"),
+  });
+  assert.equal(result.calls[0].file, "/opt/bin/xdg-open");
 });
 
 test("a missing or failing opener's name is printed without control characters", async () => {

@@ -215,6 +215,66 @@ test("scheme-less links keep to fragments and plain page paths", async (t) => {
   }
 });
 
+const disguisedLinks = [
+  ["a space in the scheme", '<a href="ht tp://x/../../tmp/evil.svg">x</a>'],
+  ["a space entity", '<a href="ht&#32;tp://x/../../tmp/evil.svg">x</a>'],
+  ["a soft hyphen", '<a href="ht&#xad;tp://x/../../tmp/evil.svg">x</a>'],
+  ["a zero width space", '<a href="ht&#x200b;tp://x/../../tmp/evil.svg">x</a>'],
+  ["a control character", '<a href="ht&#1;tp://x/../../tmp/evil.svg">x</a>'],
+  ["a raw next line", '<a href="ht\u0085tp://x/../../tmp/evil.svg">x</a>'],
+  ["a leading byte order mark", '<a href="&#xfeff;http://x/a">x</a>'],
+  ["a space in a web address", '<a href="https://example.com/a b">x</a>'],
+];
+
+test("links that only look like web addresses are refused", async (t) => {
+  for (const [name, body] of disguisedLinks) {
+    await t.test(name, () => {
+      assert.ok(rules(page({ body })).includes("link-path"));
+    });
+  }
+});
+
+const acceptedLinks = [
+  ["an upper case web address", "HTTPS://EXAMPLE.COM/x"],
+  ["a tab inside the scheme", "ht&#9;tps://example.com/x"],
+  ["a leading control character", "&#1;brief.html"],
+  ["a trailing space", "brief.html&#32;"],
+];
+
+test("links the browser reads as safe pass", async (t) => {
+  for (const [name, href] of acceptedLinks) {
+    await t.test(name, () => {
+      assert.deepEqual(
+        checkHtml(page({ body: `<a href="${href}">x</a>` })),
+        [],
+      );
+    });
+  }
+});
+
+const relativeLinks = [
+  "brief.html",
+  "./brief.html#a",
+  "parts/01-flow.html",
+  "a..b/c.html",
+  "&#9;brief.html",
+  "parts/&#10;one.html",
+];
+
+test("every passing relative link resolves inside the folder", async (t) => {
+  for (const href of relativeLinks) {
+    await t.test(href, () => {
+      const html = page({ body: `<a href="${href}">x</a>` });
+      assert.deepEqual(checkHtml(html), []);
+      const decoded = href.replace(/&#(\d+);/g, (_, code) =>
+        String.fromCharCode(Number(code)),
+      );
+      const url = new URL(decoded, "file:///r/t/index.html");
+      assert.ok(url.pathname.startsWith("/r/t/"));
+    });
+  }
+});
+
 const networkPaths = [
   ["unc backslashes", '<a href="\\\\host\\share">x</a>'],
   ["two slashes", '<a href="//host/x">x</a>'],

@@ -101,5 +101,6 @@ export async function runReportCommand(argv, deps = {}) {
     workspace,
     spawn: deps.spawn,
     exists: deps.exists,
+    realpath: deps.realpath,
   });
 }

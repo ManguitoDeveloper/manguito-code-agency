@@ -900,6 +900,35 @@ for (const [label, override] of [
   });
 }
 
+test("loadCatalog: a pinned shipped skill keeps its mark when the kit.json lists another entry first", () => {
+  const kit = {
+    skills: {
+      thirdParty: {
+        entries: [
+          { ...diagramEntry, name: "other-skill", repo: "acme/other" },
+          { ...diagramEntry, commit: SHA_B },
+        ],
+      },
+    },
+  };
+  const list = loadCatalog(shippedRoot, kit, { trusted: true });
+  assert.equal(defaultOf(list, "diagram-design").pinned, true);
+});
+
+test("loadCatalog: a kit.json that lists a skill name twice is refused", () => {
+  const kit = {
+    skills: {
+      thirdParty: {
+        entries: [diagramEntry, { ...diagramEntry, commit: SHA_B }],
+      },
+    },
+  };
+  assert.throws(
+    () => loadCatalog(shippedRoot, kit, { trusted: true }),
+    /lists the skill diagram-design more than once/,
+  );
+});
+
 test("loadCatalog: an unsealed kit.json entry still opts a shipped skill out", () => {
   const kit = {
     skills: {
@@ -1020,6 +1049,23 @@ test("skills add of a pinned shipped name labels the question", async () => {
     assert.match(asked[0], /diagram-design/);
     assert.match(asked[0], /bbbbbbbb/);
     assert.match(asked[0], /pinned by kit\.json, not the catalog/);
+    assert.match(asked[0], /path /);
+  } finally {
+    sealed.cleanup();
+  }
+});
+
+test("skills add of a pinned shipped name in a non-interactive shell says it needs an interactive run", async () => {
+  const sealed = await sealedPinWorld();
+  try {
+    const fetcher = fakeFetcher({ files: catalogFiles() });
+    const result = await sealed.mca(
+      ["skills", "add", "diagram-design", "--yes"],
+      { fetcher, interactive: false, confirm: async () => false },
+    );
+    assert.equal(result.code, 0, result.err);
+    assert.equal(fetcher.calls.fetch.length, 0);
+    assert.match(result.out, /pinned by kit\.json need an interactive run/);
   } finally {
     sealed.cleanup();
   }

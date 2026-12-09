@@ -27,13 +27,35 @@ const RELATIVE_PAGE =
   /^((?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.html)(?:#.*)?$/s;
 const CHARSET_WINDOW = 1024;
 
+const BROWSER_STRIPPED = /[\t\n\r]/g;
+const FRAGMENT_LINK = /^#\S*$/;
+const WEB_LINK = /^https?:\/\/[\x21-\x7e]+$/i;
+
 function relativeLink(value) {
-  if (value.startsWith("#")) return { target: null };
   const match = RELATIVE_PAGE.exec(value);
   if (match === null) return null;
   const [, target] = match;
   if (target.split("/").some((part) => /^\.{2,}$/.test(part))) return null;
   return { target };
+}
+
+function browserTrim(text) {
+  const chars = [...text];
+  let start = 0;
+  let end = chars.length;
+  while (start < end && chars[start].charCodeAt(0) <= 0x20) start += 1;
+  while (end > start && chars[end - 1].charCodeAt(0) <= 0x20) end -= 1;
+  return chars.slice(start, end).join("");
+}
+
+function pageLink(attrValue) {
+  const value = browserTrim(
+    decodeEntities(attrValue).replace(BROWSER_STRIPPED, ""),
+  );
+  if (FRAGMENT_LINK.test(value) || WEB_LINK.test(value)) {
+    return { target: null };
+  }
+  return relativeLink(value);
 }
 
 function lineAt(starts, offset) {
@@ -84,12 +106,8 @@ function attributeRules(tag, attr) {
     }
     if (scheme === null && NETWORK_PATH.test(value)) {
       found.push("link-network-path");
-    } else if (
-      scheme === null &&
-      relativeLink(decodeEntities(attr.value)) === null
-    ) {
-      found.push("link-path");
     }
+    if (pageLink(attr.value) === null) found.push("link-path");
   } else if (isHref(name) && !hrefAllowed(tag, value)) {
     found.push("external-resource");
   } else if (isSource(name) && !DATA_IMAGE.test(value)) {
@@ -249,9 +267,7 @@ export function linkedPages(text) {
   for (const tag of tokenize(text).tags) {
     if (tag.name !== "a" || tag.closing) continue;
     for (const attr of tag.attrs.filter((entry) => isHref(entry.name))) {
-      const parsed = SCHEME.test(urlText(attr.value))
-        ? null
-        : relativeLink(decodeEntities(attr.value));
+      const parsed = pageLink(attr.value);
       if (parsed?.target) targets.add(parsed.target);
     }
   }

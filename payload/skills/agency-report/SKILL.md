@@ -21,7 +21,7 @@ The owner asks for a report, a page, "open it in the browser" or "make it visual
    - keep `href` on non-`<a>` elements as `#id` and CSS `url(` as `#id` or a `data:image/png`, `jpeg`, `gif` or `webp` URI; drop any SVG data URI;
    - keep the template's single `<meta charset="utf-8">` as the first element of `<head>`.
 5. When Python 3 exists, run the allowed diagram-design scripts on each part with `python3 -I` (see Rules). Without Python the footer says "diagram checks skipped: Python 3 not found".
-6. Run `node .agents/core/bin/agency.mjs report check <topic folder or file>` (workspace-relative path) until every line is `ok` (the checker also reads every page linked from it). Fix the page at the `<path>:<line> <rule>` it names; never loosen the check.
+6. Run `node .agents/core/bin/agency.mjs report check <topic folder or file>` (workspace-relative path) until every line is `ok` (the checker also confirms every linked page exists; only `report open` checks the content of every page in the folder). Fix the page at the `<path>:<line> <rule>` it names; never loosen the check.
 7. Run `node .agents/core/bin/agency.mjs report open <file>`. It checks every page in the file's folder first and refuses when any fails or a linked page is missing. It prints the `file://` link and opens the default browser when a desktop session exists. Reply with that one file path.
 
 ## Style

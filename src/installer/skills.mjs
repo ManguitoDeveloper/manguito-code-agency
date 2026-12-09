@@ -121,14 +121,26 @@ function sameSkill(a, b) {
 }
 
 export const PINNED_NOTE = "(pinned by kit.json, not the catalog)";
+export const PINNED_INTERACTIVE_NOTE =
+  "Note: skills pinned by kit.json need an interactive run; --yes does not accept them.";
 
 export function loadCatalog(payloadRoot, kit, { trusted = false } = {}) {
   const extra = kit.skills?.thirdParty?.entries ?? [];
-  const merged = new Map();
-  for (const entry of readShipped(payloadRoot)) merged.set(entry.name, entry);
+  const shippedByName = new Map(
+    readShipped(payloadRoot).map((entry) => [entry.name, entry]),
+  );
+  const merged = new Map(shippedByName);
+  const seen = new Set();
   for (const raw of extra) {
     const parsed = validateEntry(raw, { allowEmpty: true });
-    const shipped = merged.get(parsed.name);
+    if (seen.has(parsed.name)) {
+      throw new InstallerError(
+        "SKILL_INVALID",
+        `kit.json lists the skill ${parsed.name} more than once`,
+      );
+    }
+    seen.add(parsed.name);
+    const shipped = shippedByName.get(parsed.name);
     if (shipped === undefined) {
       merged.set(parsed.name, { ...parsed, default: false });
     } else if (trusted) {
@@ -674,7 +686,7 @@ export async function addSkill(
   }
   if (known?.pinned) {
     const ok = await confirm(
-      `Install ${known.name} (${known.license}) from ${known.repo}@${known.commit.slice(0, 8)} ${PINNED_NOTE}?`,
+      `Install ${known.name} (${known.license}) from ${known.repo}@${known.commit.slice(0, 8)} path ${known.path} ${PINNED_NOTE}?`,
       { explicit: true },
     );
     if (!ok) {

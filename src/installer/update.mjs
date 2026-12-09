@@ -5,6 +5,7 @@ import { openSession, writeLock } from "./apply.mjs";
 import { effectiveKit } from "./manifest.mjs";
 import {
   NETWORK_CODES,
+  PINNED_INTERACTIVE_NOTE,
   PINNED_NOTE,
   installFetched,
   loadCatalog,
@@ -20,9 +21,6 @@ const NOT_INTERACTIVE_NOTE =
   "Note: this shell is not interactive, so every question was answered no; rerun with --yes to accept.";
 const OUTSIDE_NOTE =
   "Note: run mca update inside a workspace to update its skills.";
-
-const PINNED_INTERACTIVE_NOTE =
-  "Note: skills pinned by kit.json need an interactive run; --yes does not accept them.";
 
 function sourceLine(entry) {
   const pinned = entry.pinned ? `  ${PINNED_NOTE}` : "";
