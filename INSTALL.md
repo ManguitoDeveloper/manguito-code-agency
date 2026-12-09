@@ -4,10 +4,10 @@ Agent: read this page and follow the steps in order. Do not skip the questions t
 
 Your shell is not interactive: every question `mca` would ask is answered no. Ask the user in chat (the question tool of your harness when it has one), and pass `--yes` only after the user said yes. Outside a terminal `mca` prints plain `[i/n] Label...` lines instead of a spinner and no banner; that is normal.
 
-Everything below is pinned to release `v0.1.2`. Do not swap the tag for `main` or any other ref.
+Everything below is pinned to release `v0.2.0`. Do not swap the tag for `main` or any other ref.
 
 ```sh
-MCA="npx -y github:ManguitoDeveloper/manguito-code-agency#v0.1.2"
+MCA="npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.0"
 ```
 
 ## 1. Check where this session was opened
@@ -79,7 +79,7 @@ Options the user may ask for:
 
 Third-party skills: the catalog skills that match the stacks found in your repos (for example React Native or web UI) are installed automatically. The dry run lists them first. They are fetched with `git` at a fixed commit, and never bundled in the kit. Use `--no-third-party` to skip them, and `$MCA skills list` later to see them.
 
-Workspaces installed with 0.1.0 run guard-only until you run `$MCA init` once, because the kit now seals the folder's settings. Running `init` again also rewrites the old shell-form Claude hooks in place. To roll back, use the 0.1.2 CLI (`$MCA upgrade --rollback`); a 0.1.0 installer would add a second, old-style set of hooks.
+Workspaces installed with 0.1.0 run guard-only until you run `$MCA init` once, because the kit now seals the folder's settings. Running `init` again also rewrites the old shell-form Claude hooks in place. To roll back, use the 0.2.0 CLI (`$MCA upgrade --rollback`); a 0.1.0 installer would add a second, old-style set of hooks.
 
 Default skills: `diagram-design` installs in every workspace, whatever the stack. If the user does not want it, they can pass `--no-third-party` now, or run `$MCA skills remove diagram-design` later, which turns it off for that workspace.
 
@@ -198,7 +198,7 @@ Use `--engine <dir>` (or its alias `--engine-dir <dir>`) when the engine is not 
 
 Use this only when Node 22+ cannot be installed. You get the roles, rules and skills as files; you do not get the generated agent files, merged settings or hooks.
 
-1. Download the release archive `https://github.com/ManguitoDeveloper/manguito-code-agency/archive/refs/tags/v0.1.2.tar.gz` and unpack it in a folder outside any git repo, for example next to your workspace. This is the engine.
+1. Download the release archive `https://github.com/ManguitoDeveloper/manguito-code-agency/archive/refs/tags/v0.2.0.tar.gz` and unpack it in a folder outside any git repo, for example next to your workspace. This is the engine.
 2. In the workspace, create `.agents/` and `.agents/skills/`.
 3. Link (or copy) `<engine>/payload/core` to `.agents/core`, and each folder in `<engine>/payload/skills/` to `.agents/skills/<name>`.
 4. For Claude Code, link each skill again into `.claude/skills/<name>`.
