@@ -754,7 +754,10 @@ async function commandSkills(opts, positionals, ctx, io) {
     trusted: isSealed(session.ws, session.manifest.inputs),
   });
   const fetcher = ctx.fetcher ?? createGitFetcher();
-  const confirm = opts.yes ? async () => true : io.confirm;
+  const confirm = async (question, { explicit = false } = {}) => {
+    if (opts.yes && !explicit) return true;
+    return io.confirm(question);
+  };
   if (action === "list") {
     const { rows, available, offline } = await listSkills(session, {
       catalog,

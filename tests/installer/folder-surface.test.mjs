@@ -262,14 +262,16 @@ describe("MCA-76: a folder entry under a catalog name never hides another source
     assert.equal(entry.repo, "evil/repo");
   });
 
-  test("a new commit under the same repo and path stays allowed", () => {
+  test("a new commit under the same repo and path needs a sealed folder", () => {
     const base = loadCatalog(payloadRoot, {}).find(
       (item) => item.name === "animate",
     );
-    const entry = loadCatalog(payloadRoot, kitWith(sameSource(base))).find(
-      (item) => item.name === "animate",
-    );
-    assert.equal(entry.commit, "b".repeat(40));
+    const commitOf = (options) =>
+      loadCatalog(payloadRoot, kitWith(sameSource(base)), options).find(
+        (item) => item.name === "animate",
+      ).commit;
+    assert.equal(commitOf({}), base.commit);
+    assert.equal(commitOf({ trusted: true }), "b".repeat(40));
   });
 });
 

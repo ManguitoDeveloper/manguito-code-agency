@@ -36,7 +36,12 @@ test("the template ships no script and loads nothing", () => {
 const passes = [
   ["two embedded diagrams", page({ body: `${diagram("01")}${diagram("02")}` })],
   ["an https link", page({ body: '<a href="https://example.com/x">x</a>' })],
-  ["a relative link", page({ body: '<a href="../plans/a.md">x</a>' })],
+  ["a same-folder page link", page({ body: '<a href="brief.html#x">x</a>' })],
+  [
+    "a subfolder page link",
+    page({ body: '<a href="parts/01-flow.html">x</a>' }),
+  ],
+  ["a dot-slash page link", page({ body: '<a href="./brief.html">x</a>' })],
   ["a fragment link", page({ body: '<a href="#s1" id="s1">x</a>' })],
   [
     "a data image",
@@ -183,6 +188,29 @@ test("links keep to web addresses and relative paths", async (t) => {
   for (const [name, body] of linkSchemes) {
     await t.test(name, () => {
       assert.ok(rules(page({ body })).includes("link-scheme"));
+    });
+  }
+});
+
+const linkPaths = [
+  ["an svg file", '<a href="evil.svg">x</a>'],
+  ["a markdown file", '<a href="notes.md">x</a>'],
+  ["a parent segment", '<a href="../../../../repo/notes.html">x</a>'],
+  ["a parent segment mid path", '<a href="parts/../brief.html">x</a>'],
+  ["a dots-only segment", '<a href=".../brief.html">x</a>'],
+  ["a rooted path", '<a href="/etc/brief.html">x</a>'],
+  ["a query string", '<a href="brief.html?x=1">x</a>'],
+  ["an empty link", '<a href="">x</a>'],
+  ["a space in the path", '<a href="my brief.html">x</a>'],
+  ["a percent escape", '<a href="%2e%2e/brief.html">x</a>'],
+  ["an upper case extension", '<a href="brief.HTML">x</a>'],
+  ["a page link on xlink:href", '<svg><a xlink:href="evil.svg">x</a></svg>'],
+];
+
+test("scheme-less links keep to fragments and plain page paths", async (t) => {
+  for (const [name, body] of linkPaths) {
+    await t.test(name, () => {
+      assert.ok(rules(page({ body })).includes("link-path"));
     });
   }
 });

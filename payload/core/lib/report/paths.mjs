@@ -35,6 +35,16 @@ function candidateRoots(workspace) {
   return [...new Set(roots)];
 }
 
+export function withinWorkspace(workspace, abs) {
+  return candidateRoots(workspace).some((root) => {
+    const rel = relative(root, abs);
+    return (
+      rel === "" ||
+      (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+    );
+  });
+}
+
 function locate(workspace, cwd, target) {
   const abs = resolve(cwd, target);
   for (const root of candidateRoots(workspace)) {

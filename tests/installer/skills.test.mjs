@@ -852,24 +852,24 @@ for (const [label, kit, options, name, expected] of [
     true,
   ],
   [
-    "a same-source entry at another commit loses the default",
+    "a trusted same-source entry at another commit loses the default",
     {
       skills: {
         thirdParty: { entries: [{ ...diagramEntry, commit: SHA_B }] },
       },
     },
-    {},
+    { trusted: true },
     "diagram-design",
     false,
   ],
   [
-    "a same-source entry under another license loses the default",
+    "a trusted same-source entry under another license loses the default",
     {
       skills: {
         thirdParty: { entries: [{ ...diagramEntry, license: "GPL-3.0" }] },
       },
     },
-    {},
+    { trusted: true },
     "diagram-design",
     false,
   ],
@@ -879,6 +879,151 @@ for (const [label, kit, options, name, expected] of [
     assert.equal(defaultOf(list, name).default, expected);
   });
 }
+
+for (const [label, override] of [
+  ["commit", { commit: SHA_B }],
+  ["license", { license: "GPL-3.0" }],
+  ["repo", { repo: "acme/other" }],
+  ["path", { path: "skills/other" }],
+]) {
+  test(`loadCatalog: an unsealed kit.json cannot change the shipped ${label}`, () => {
+    const kit = {
+      skills: { thirdParty: { entries: [{ ...diagramEntry, ...override }] } },
+    };
+    const current = defaultOf(loadCatalog(shippedRoot, kit), "diagram-design");
+    assert.equal(current.commit, diagramEntry.commit);
+    assert.equal(current.license, diagramEntry.license);
+    assert.equal(current.repo, diagramEntry.repo);
+    assert.equal(current.path, diagramEntry.path);
+    assert.equal(current.default, true);
+    assert.notEqual(current.pinned, true);
+  });
+}
+
+test("loadCatalog: an unsealed kit.json entry still opts a shipped skill out", () => {
+  const kit = {
+    skills: {
+      thirdParty: {
+        entries: [{ ...diagramEntry, commit: SHA_B, autoInstall: false }],
+      },
+    },
+  };
+  const current = defaultOf(loadCatalog(shippedRoot, kit), "diagram-design");
+  assert.equal(current.autoInstall, false);
+  assert.equal(current.commit, diagramEntry.commit);
+});
+
+test("loadCatalog: a sealed kit.json pin on a shipped name is marked pinned", () => {
+  const kit = {
+    skills: {
+      thirdParty: { entries: [{ ...diagramEntry, commit: SHA_B }] },
+    },
+  };
+  const current = defaultOf(
+    loadCatalog(shippedRoot, kit, { trusted: true }),
+    "diagram-design",
+  );
+  assert.equal(current.commit, SHA_B);
+  assert.equal(current.pinned, true);
+});
+
+test("skills add of a shipped name ignores an unsealed kit.json pin", async () => {
+  await world.mca([...quiet, "--no-third-party"]);
+  world.box.write(
+    "ws/.agents/kit.json",
+    JSON.stringify({
+      skills: {
+        thirdParty: {
+          entries: [{ ...diagramEntry, commit: SHA_A, license: "GPL-3.0" }],
+        },
+      },
+    }),
+  );
+  const fetcher = fakeFetcher({ files: catalogFiles() });
+  let prompts = 0;
+  const result = await world.mca(["skills", "add", "diagram-design"], {
+    fetcher,
+    confirm: async () => {
+      prompts += 1;
+      return true;
+    },
+  });
+  assert.equal(result.code, 0, result.err);
+  assert.equal(prompts, 0);
+  assert.equal(fetcher.calls.fetch[0].commit, diagramEntry.commit);
+  const record = world
+    .lock()
+    .thirdParty.find((item) => item.name === "diagram-design");
+  assert.equal(record.commit, diagramEntry.commit);
+  assert.equal(record.license, diagramEntry.license);
+});
+
+async function sealedPinWorld() {
+  const sealed = makeWorld();
+  sealed.box.write(
+    "ws/.agents/kit.json",
+    JSON.stringify({
+      skills: {
+        thirdParty: {
+          entries: [{ ...diagramEntry, commit: SHA_B, autoInstall: false }],
+        },
+      },
+    }),
+  );
+  const init = await sealed.mca([
+    ...quiet,
+    "--no-third-party",
+    "--trust-kit-json",
+  ]);
+  assert.equal(init.code, 0, init.err);
+  return sealed;
+}
+
+for (const [label, args, extra, installs] of [
+  ["answered yes", [], { confirm: async () => true }, true],
+  ["answered no", [], { confirm: async () => false }, false],
+  ["--yes alone", ["--yes"], { confirm: async () => false }, false],
+]) {
+  test(`skills add of a shipped name pinned by a sealed kit.json is asked (${label})`, async () => {
+    const sealed = await sealedPinWorld();
+    try {
+      const fetcher = fakeFetcher({ files: catalogFiles() });
+      const result = await sealed.mca(
+        ["skills", "add", "diagram-design", ...args],
+        { fetcher, ...extra },
+      );
+      assert.equal(result.code, 0, result.err);
+      assert.equal(
+        sealed.exists(".agents/skills/diagram-design/SKILL.md"),
+        installs,
+      );
+      assert.equal(fetcher.calls.fetch.length, installs ? 1 : 0);
+      if (installs) assert.equal(fetcher.calls.fetch[0].commit, SHA_B);
+    } finally {
+      sealed.cleanup();
+    }
+  });
+}
+
+test("skills add of a pinned shipped name labels the question", async () => {
+  const sealed = await sealedPinWorld();
+  try {
+    const asked = [];
+    await sealed.mca(["skills", "add", "diagram-design"], {
+      fetcher: fakeFetcher({ files: catalogFiles() }),
+      confirm: async (question) => {
+        asked.push(question);
+        return false;
+      },
+    });
+    assert.equal(asked.length, 1);
+    assert.match(asked[0], /diagram-design/);
+    assert.match(asked[0], /bbbbbbbb/);
+    assert.match(asked[0], /pinned by kit\.json, not the catalog/);
+  } finally {
+    sealed.cleanup();
+  }
+});
 
 test("skills remove opts out of the default skill and it is not selected again", async () => {
   const fetcher = fakeFetcher({ files: catalogFiles() });

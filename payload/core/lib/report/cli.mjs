@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { resolveWorkspace } from "../compiler/workspace.mjs";
@@ -53,15 +54,21 @@ async function runOpen(context, io, deps) {
     return report(result, io);
   }
   const { abs } = result.checked.location;
+  const folder = verdict({ ...context, target: dirname(abs), kind: "folder" });
+  if (folder.error !== null || folder.failed.length > 0) {
+    return report(folder, io);
+  }
   io.write(`${pathToFileURL(abs).href}\n`);
   const opened = await openFile(abs, deps);
   if (opened.error === null) return 0;
   if (opened.error.code === "ENOENT") {
-    io.writeErr(`${opened.program} not found; open the link above yourself\n`);
+    io.writeErr(
+      `${stripUnprintable(opened.program)} not found; open the link above yourself\n`,
+    );
     return 0;
   }
   io.writeErr(
-    `${opened.program} failed: ${stripUnprintable(opened.error.message)}\n`,
+    `${stripUnprintable(opened.program)} failed: ${stripUnprintable(opened.error.message)}\n`,
   );
   return 1;
 }
@@ -91,6 +98,7 @@ export async function runReportCommand(argv, deps = {}) {
   return runOpen(context, io, {
     platform: deps.platform ?? process.platform,
     env: deps.env ?? process.env,
+    workspace,
     spawn: deps.spawn,
     exists: deps.exists,
   });

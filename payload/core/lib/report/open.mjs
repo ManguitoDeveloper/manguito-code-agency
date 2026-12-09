@@ -1,6 +1,7 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { dirname, isAbsolute, posix, win32 } from "node:path";
+import { isAbsolute, posix, win32 } from "node:path";
+import { withinWorkspace } from "./paths.mjs";
 
 const DEFAULT_SYSTEM_ROOT = "C:\\Windows";
 
@@ -11,36 +12,44 @@ export function hasDesktop(platform, env) {
   return platform === "darwin" || platform === "win32";
 }
 
-function windowsOpener(env) {
-  const root = win32.isAbsolute(env.SystemRoot ?? "")
-    ? env.SystemRoot
-    : DEFAULT_SYSTEM_ROOT;
-  return win32.join(root, "explorer.exe");
+const SYSTEM_XDG_OPEN = ["/usr/bin/xdg-open", "/usr/local/bin/xdg-open"];
+
+function windowsRoot(env) {
+  if (win32.isAbsolute(env.SystemRoot ?? "")) return env.SystemRoot;
+  return DEFAULT_SYSTEM_ROOT;
 }
 
-function linuxOpener(env, exists) {
+function linuxOpener(env, exists, workspace) {
+  const found = SYSTEM_XDG_OPEN.find((candidate) => exists(candidate));
+  if (found !== undefined) return found;
   for (const dir of (env.PATH ?? "").split(posix.delimiter)) {
     if (!posix.isAbsolute(dir)) continue;
+    if (withinWorkspace(workspace, dir)) continue;
     const candidate = posix.join(dir, "xdg-open");
     if (exists(candidate)) return candidate;
   }
   return null;
 }
 
-function resolveOpener(platform, env, exists) {
+function resolveOpener(platform, env, exists, workspace) {
   if (platform === "darwin") return "/usr/bin/open";
-  if (platform === "win32") return windowsOpener(env);
-  if (platform === "linux") return linuxOpener(env, exists);
+  if (platform === "win32") return win32.join(windowsRoot(env), "explorer.exe");
+  if (platform === "linux") return linuxOpener(env, exists, workspace);
   return undefined;
+}
+
+function neutralCwd(platform, env) {
+  if (platform === "win32") return windowsRoot(env);
+  return "/";
 }
 
 export async function openFile(
   file,
-  { platform, env, spawn = nodeSpawn, exists = existsSync },
+  { platform, env, workspace, spawn = nodeSpawn, exists = existsSync },
 ) {
   if (!hasDesktop(platform, env)) return { opened: false, error: null };
   if (!isAbsolute(file)) throw new Error(`refusing a relative path: ${file}`);
-  const program = resolveOpener(platform, env, exists);
+  const program = resolveOpener(platform, env, exists, workspace);
   if (program === null) {
     const error = Object.assign(new Error("xdg-open not found on PATH"), {
       code: "ENOENT",
@@ -48,7 +57,7 @@ export async function openFile(
     return { opened: false, error, program: "xdg-open" };
   }
   const child = spawn(program, [file], {
-    cwd: dirname(file),
+    cwd: neutralCwd(platform, env),
     detached: true,
     stdio: "ignore",
   });

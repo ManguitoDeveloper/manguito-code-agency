@@ -13,7 +13,7 @@ The owner asks for a report, a page, "open it in the browser" or "make it visual
 
 1. Pick the kind and the output path from the table in Rules. Read only the listed input files; never edit them.
 2. Resolve the style (see Style). Read `.agents/skills/diagram-design/SKILL.md` and only the type references each graphic needs. Every render uses `Font source: system`.
-3. Copy `.agents/core/templates/report.html` and fill `{{title}}`, `{{kind}}`, `{{source}}`, `{{date}}`, `{{toc}}`, `{{body}}` and `{{footer}}`. Escape every piece of source text. Links become `<a>` only for `http(s):` and relative paths. A relative link starts with a letter, digit, `.` or `#`, never `/` or `\`.
+3. Copy `.agents/core/templates/report.html` and fill `{{title}}`, `{{kind}}`, `{{source}}`, `{{date}}`, `{{toc}}`, `{{body}}` and `{{footer}}`. Escape every piece of source text. Links become `<a>` only for `http(s):`, `#fragment` and pages in the same topic folder. A page link is a relative path of letters, digits, `.`, `_` and `-` segments ending in `.html` (optional `#fragment`), with never `/` or `\` as its first character and no `..` segment, and its target page must exist in the folder. A link to any other file type (`.md`, `.svg`, source files) or outside the folder is written as plain text.
 4. Draw each graphic first as its own part under `.agents/state/reports/<topic>/parts/<nn>-<type>.html` (`.agents/state/reports/docs/parts/<name>-<nn>-<type>.html` for a doc). Clean the `<svg>` before embedding it in a `<figure>`:
    - strip every HTML or SVG comment, `<?xml`, CDATA, `<script>`, event handler and `<link>`;
    - prefix every id and every reference to it with `d<nn>-` (`d01-`, `d02-`), so two diagrams never collide;
@@ -21,8 +21,8 @@ The owner asks for a report, a page, "open it in the browser" or "make it visual
    - keep `href` on non-`<a>` elements as `#id` and CSS `url(` as `#id` or a `data:image/png`, `jpeg`, `gif` or `webp` URI; drop any SVG data URI;
    - keep the template's single `<meta charset="utf-8">` as the first element of `<head>`.
 5. When Python 3 exists, run the allowed diagram-design scripts on each part with `python3 -I` (see Rules). Without Python the footer says "diagram checks skipped: Python 3 not found".
-6. Run `node .agents/core/bin/agency.mjs report check <topic folder or file>` (workspace-relative path) until every line is `ok`. Fix the page at the `<path>:<line> <rule>` it names; never loosen the check.
-7. Run `node .agents/core/bin/agency.mjs report open <file>`. It prints the `file://` link and opens the default browser when a desktop session exists. Reply with that one file path.
+6. Run `node .agents/core/bin/agency.mjs report check <topic folder or file>` (workspace-relative path) until every line is `ok` (the checker also reads every page linked from it). Fix the page at the `<path>:<line> <rule>` it names; never loosen the check.
+7. Run `node .agents/core/bin/agency.mjs report open <file>`. It checks every page in the file's folder first and refuses when any fails or a linked page is missing. It prints the `file://` link and opens the default browser when a desktop session exists. Reply with that one file path.
 
 ## Style
 

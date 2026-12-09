@@ -5,6 +5,7 @@ import { openSession, writeLock } from "./apply.mjs";
 import { effectiveKit } from "./manifest.mjs";
 import {
   NETWORK_CODES,
+  PINNED_NOTE,
   installFetched,
   loadCatalog,
   pendingDefaults,
@@ -20,11 +21,14 @@ const NOT_INTERACTIVE_NOTE =
 const OUTSIDE_NOTE =
   "Note: run mca update inside a workspace to update its skills.";
 
-const PINNED_NOTE = "(pinned by kit.json, not the catalog)";
+const PINNED_INTERACTIVE_NOTE =
+  "Note: skills pinned by kit.json need an interactive run; --yes does not accept them.";
 
 function sourceLine(entry) {
   const pinned = entry.pinned ? `  ${PINNED_NOTE}` : "";
-  return `New default skill: ${entry.name}  ${entry.repo}@${entry.commit.slice(0, 8)}  license ${entry.license}  https://github.com/${entry.repo}/tree/${entry.commit}${pinned}`;
+  const path = entry.pinned ? `  path ${entry.path}` : "";
+  const tree = [entry.commit, entry.path].filter(Boolean).join("/");
+  return `New default skill: ${entry.name}  ${entry.repo}@${entry.commit.slice(0, 8)}  license ${entry.license}${path}  https://github.com/${entry.repo}/tree/${tree}${pinned}`;
 }
 
 async function offerDefaults(session, { kit, trusted, io, fetcher, steps }) {
@@ -149,9 +153,11 @@ export async function runUpdate({
   io.upgraded(upgrade);
   const engineDir = requireEngine({ engineHome: upgrade.engine, homedir });
   let asked = 0;
+  let pinnedDeclined = 0;
   const confirm = async (question, { explicit = false } = {}) => {
     if (yes && !explicit) return true;
-    asked += 1;
+    if (!interactive && explicit) pinnedDeclined += 1;
+    else asked += 1;
     if (!interactive) return false;
     return io.confirm(question);
   };
@@ -176,6 +182,7 @@ export async function runUpdate({
   }
   if (offline) io.print(OFFLINE_NOTE);
   if (asked > 0 && !interactive) io.print(NOT_INTERACTIVE_NOTE);
+  if (pinnedDeclined > 0) io.print(PINNED_INTERACTIVE_NOTE);
   for (const failure of failures) io.printError(`mca: ${failure}`);
   return { upgrade, failed: failures.length > 0 };
 }

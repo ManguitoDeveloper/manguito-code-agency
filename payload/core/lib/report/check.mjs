@@ -1,5 +1,5 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { TextDecoder } from "node:util";
 import {
   ALLOWED_ELEMENTS,
@@ -10,6 +10,7 @@ import {
 } from "./allowlist.mjs";
 import { cssProblems } from "./css.mjs";
 import { decodeEntities, urlText } from "./entities.mjs";
+import { isPlainFile } from "../safe-path.mjs";
 import { confine, isPlainName } from "./paths.mjs";
 import { tokenize } from "./tokenize.mjs";
 
@@ -22,7 +23,18 @@ const SCRIPT_SCHEME = /^(?:javascript|vbscript):/;
 const SCHEME = /^([a-z][a-z0-9+.-]*):/;
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp)[;,]/;
 const NETWORK_PATH = /^[/\\]{2}|\\/;
+const RELATIVE_PAGE =
+  /^((?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.html)(?:#.*)?$/s;
 const CHARSET_WINDOW = 1024;
+
+function relativeLink(value) {
+  if (value.startsWith("#")) return { target: null };
+  const match = RELATIVE_PAGE.exec(value);
+  if (match === null) return null;
+  const [, target] = match;
+  if (target.split("/").some((part) => /^\.{2,}$/.test(part))) return null;
+  return { target };
+}
 
 function lineAt(starts, offset) {
   let low = 0;
@@ -72,6 +84,11 @@ function attributeRules(tag, attr) {
     }
     if (scheme === null && NETWORK_PATH.test(value)) {
       found.push("link-network-path");
+    } else if (
+      scheme === null &&
+      relativeLink(decodeEntities(attr.value)) === null
+    ) {
+      found.push("link-path");
     }
   } else if (isHref(name) && !hrefAllowed(tag, value)) {
     found.push("external-resource");
@@ -227,14 +244,36 @@ function problem(rel, rule, line = 0) {
   return { path: rel, line, rule };
 }
 
+export function linkedPages(text) {
+  const targets = new Set();
+  for (const tag of tokenize(text).tags) {
+    if (tag.name !== "a" || tag.closing) continue;
+    for (const attr of tag.attrs.filter((entry) => isHref(entry.name))) {
+      const parsed = SCHEME.test(urlText(attr.value))
+        ? null
+        : relativeLink(decodeEntities(attr.value));
+      if (parsed?.target) targets.add(parsed.target);
+    }
+  }
+  return [...targets];
+}
+
+function missingTargets(rel, abs, text) {
+  const folder = dirname(abs);
+  return linkedPages(text)
+    .filter((target) => !isPlainFile(folder, target))
+    .map(() => problem(rel, "link-target-missing"));
+}
+
 function checkOne(rel, abs) {
   const stat = lstatSync(abs);
   if (stat.size > MAX_BYTES) return [problem(rel, "too-large")];
-  const found = checkHtml(readFileSync(abs));
+  const content = readFileSync(abs);
+  const found = checkHtml(content);
   if (found.length > 0) {
     return found.map((entry) => problem(rel, entry.rule, entry.line));
   }
-  return [];
+  return missingTargets(rel, abs, content.toString("utf8"));
 }
 
 function walk(root, rel, abs, results) {

@@ -15,7 +15,7 @@ import {
   repoRelease,
 } from "../helpers/mca-fixture.mjs";
 
-const SOURCE_LINE = `New default skill: diagram-design  ${DIAGRAM.repo}@${DIAGRAM.commit.slice(0, 8)}  license ${DIAGRAM.license}  https://github.com/${DIAGRAM.repo}/tree/${DIAGRAM.commit}`;
+const SOURCE_LINE = `New default skill: diagram-design  ${DIAGRAM.repo}@${DIAGRAM.commit.slice(0, 8)}  license ${DIAGRAM.license}  https://github.com/${DIAGRAM.repo}/tree/${DIAGRAM.commit}/${DIAGRAM.path}`;
 const QUESTION = "Install diagram-design (MIT)?";
 const SKILL_FILE = ".agents/skills/diagram-design/SKILL.md";
 const quiet = ["init", "--yes", "--no-third-party"];
@@ -195,6 +195,7 @@ describe("the default skill offer", () => {
 });
 
 const PINNED_NOTE = "(pinned by kit.json, not the catalog)";
+const PINNED_INTERACTIVE = /pinned by kit\.json need an interactive run/;
 
 describe("the commit a default skill installs at", () => {
   test("an unsealed kit.json cannot move it off the catalog pin", async () => {
@@ -259,6 +260,19 @@ describe("the commit a default skill installs at", () => {
       });
       assert.equal(result.code, 0, result.err);
       assert.equal(fetcher.calls.fetch.length, 0);
+      assert.match(result.out, PINNED_INTERACTIVE);
+      assert.doesNotMatch(result.out, /rerun with --yes/);
+    });
+
+    test("prints the skill path on the offer line", async () => {
+      const result = await sealed.mca(["update", "--yes"], {
+        fetcher: fetcherFor(),
+        ...recorder(false),
+      });
+      assert.ok(result.out.includes(`path ${DIAGRAM.path}  https://`));
+      assert.ok(
+        result.out.includes(`/tree/${SHA_B}/${DIAGRAM.path}  ${PINNED_NOTE}`),
+      );
     });
   });
 });

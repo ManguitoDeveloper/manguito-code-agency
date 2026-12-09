@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dirname, isAbsolute, join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { runReportCommand } from "../../payload/core/lib/report/cli.mjs";
@@ -14,8 +14,17 @@ import {
   writeAt,
 } from "./helpers.mjs";
 
-async function open({ platform, env = {}, spawnOptions, html, exists }) {
+async function open({
+  platform,
+  env = {},
+  envOf,
+  spawnOptions,
+  html,
+  exists,
+  extra = [],
+}) {
   const root = makeReportWorkspace();
+  for (const [rel, content] of extra) writeAt(root, rel, content);
   const file = writeAt(
     root,
     `${REPORTS}/t/plan.html`,
@@ -25,7 +34,14 @@ async function open({ platform, env = {}, spawnOptions, html, exists }) {
   const fake = fakeSpawn(spawnOptions);
   const code = await runReportCommand(
     ["--workspace", root, "open", `${REPORTS}/t/plan.html`],
-    { cwd: root, env, platform, spawn: fake.spawn, exists, ...io },
+    {
+      cwd: root,
+      env: envOf === undefined ? env : envOf(root),
+      platform,
+      spawn: fake.spawn,
+      exists,
+      ...io,
+    },
   );
   return {
     code,
@@ -41,32 +57,51 @@ const present =
   (candidate) =>
     paths.includes(candidate);
 
+const UNSAFE = new RegExp(`[${String.fromCharCode(27)}\u202a-\u202e]`);
+const notSystem = (candidate) => !candidate.startsWith("/usr/");
+
 const openers = [
-  ["darwin", {}, undefined, "/usr/bin/open"],
+  ["darwin", {}, undefined, "/usr/bin/open", "/"],
   [
     "linux",
     { DISPLAY: ":0", PATH: "/usr/bin:/bin" },
     present("/usr/bin/xdg-open"),
     "/usr/bin/xdg-open",
+    "/",
   ],
   [
     "linux",
-    { WAYLAND_DISPLAY: "wayland-0", PATH: "/opt/bin:/usr/bin" },
-    present("/opt/bin/xdg-open", "/usr/bin/xdg-open"),
+    { DISPLAY: ":0", PATH: "/opt/bin" },
+    present("/usr/local/bin/xdg-open", "/opt/bin/xdg-open"),
+    "/usr/local/bin/xdg-open",
+    "/",
+  ],
+  [
+    "linux",
+    { WAYLAND_DISPLAY: "wayland-0", PATH: "/opt/bin:/usr/sbin" },
+    present("/opt/bin/xdg-open"),
     "/opt/bin/xdg-open",
+    "/",
   ],
   [
     "linux",
-    { DISPLAY: ":0", PATH: "bin::./tools:/usr/bin" },
-    present("bin/xdg-open", "tools/xdg-open", "/usr/bin/xdg-open"),
-    "/usr/bin/xdg-open",
+    { DISPLAY: ":0", PATH: "bin::./tools:/opt/bin" },
+    present("bin/xdg-open", "tools/xdg-open", "/opt/bin/xdg-open"),
+    "/opt/bin/xdg-open",
+    "/",
   ],
-  ["win32", {}, undefined, "C:\\Windows\\explorer.exe"],
-  ["win32", { SystemRoot: "D:\\WinNT" }, undefined, "D:\\WinNT\\explorer.exe"],
+  ["win32", {}, undefined, "C:\\Windows\\explorer.exe", "C:\\Windows"],
+  [
+    "win32",
+    { SystemRoot: "D:\\WinNT" },
+    undefined,
+    "D:\\WinNT\\explorer.exe",
+    "D:\\WinNT",
+  ],
 ];
 
-test("open launches an absolute platform opener from the file's folder", async (t) => {
-  for (const [platform, env, exists, program] of openers) {
+test("open launches an absolute platform opener from a neutral folder", async (t) => {
+  for (const [platform, env, exists, program, cwd] of openers) {
     await t.test(`${platform} ${JSON.stringify(env)}`, async () => {
       const result = await open({ platform, env, exists });
       assert.equal(result.code, 0);
@@ -78,10 +113,43 @@ test("open launches an absolute platform opener from the file's folder", async (
       assert.equal(call.options.shell, undefined);
       assert.equal(call.options.detached, true);
       assert.equal(call.options.stdio, "ignore");
-      assert.equal(call.options.cwd, dirname(result.file));
+      assert.equal(call.options.cwd, cwd);
       assert.equal(call.child.unrefCalled, true);
       assert.equal(result.out.trim(), pathToFileURL(result.file).href);
     });
+  }
+});
+
+test("linux skips an xdg-open from a PATH folder inside the workspace", async () => {
+  const result = await open({
+    platform: "linux",
+    envOf: (root) => ({ DISPLAY: ":0", PATH: `${root}/tools:/opt/bin` }),
+    exists: (candidate) =>
+      candidate.endsWith("/tools/xdg-open") ||
+      candidate === "/opt/bin/xdg-open",
+  });
+  assert.equal(result.calls[0].file, "/opt/bin/xdg-open");
+  const only = await open({
+    platform: "linux",
+    envOf: (root) => ({ DISPLAY: ":0", PATH: `${root}/tools` }),
+    exists: notSystem,
+  });
+  assert.equal(only.calls.length, 0);
+});
+
+test("a missing or failing opener's name is printed without control characters", async () => {
+  const env = { SystemRoot: "D:\\Win\u202eNT\u001b[2J" };
+  for (const fail of [
+    Object.assign(new Error("gone"), { code: "ENOENT" }),
+    Object.assign(new Error("denied"), { code: "EACCES" }),
+  ]) {
+    const result = await open({
+      platform: "win32",
+      env,
+      spawnOptions: { fail },
+    });
+    assert.equal(result.err, result.err.replace(UNSAFE, ""));
+    assert.match(result.err, /WinNT\[2J\\explorer\.exe/);
   }
 });
 
@@ -89,7 +157,7 @@ test("linux never runs an xdg-open from a relative or empty PATH entry", async (
   const result = await open({
     platform: "linux",
     env: { DISPLAY: ":0", PATH: "bin::./tools:." },
-    exists: () => true,
+    exists: notSystem,
   });
   assert.equal(result.code, 0);
   assert.equal(result.calls.length, 0);

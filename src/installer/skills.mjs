@@ -120,6 +120,8 @@ function sameSkill(a, b) {
   );
 }
 
+export const PINNED_NOTE = "(pinned by kit.json, not the catalog)";
+
 export function loadCatalog(payloadRoot, kit, { trusted = false } = {}) {
   const extra = kit.skills?.thirdParty?.entries ?? [];
   const merged = new Map();
@@ -127,17 +129,21 @@ export function loadCatalog(payloadRoot, kit, { trusted = false } = {}) {
   for (const raw of extra) {
     const parsed = validateEntry(raw, { allowEmpty: true });
     const shipped = merged.get(parsed.name);
-    const sameSource =
-      shipped !== undefined &&
-      shipped.repo === parsed.repo &&
-      shipped.path === parsed.path;
-    const entry = {
-      ...parsed,
-      default:
-        shipped !== undefined && sameSkill(shipped, parsed) && shipped.default,
-    };
-    if (shipped === undefined || sameSource || trusted) {
-      merged.set(entry.name, entry);
+    if (shipped === undefined) {
+      merged.set(parsed.name, { ...parsed, default: false });
+    } else if (trusted) {
+      const same = sameSkill(shipped, parsed);
+      merged.set(parsed.name, {
+        ...parsed,
+        default: same && shipped.default,
+        pinned: !same,
+      });
+    } else {
+      merged.set(parsed.name, {
+        ...shipped,
+        autoInstall: parsed.autoInstall,
+        stacks: parsed.stacks,
+      });
     }
   }
   return [...merged.values()].sort((a, b) => byName(a.name, b.name));
@@ -663,6 +669,16 @@ export async function addSkill(
     );
     if (!ok) {
       session.report.notice(`Skipped ${entry.name}`);
+      return false;
+    }
+  }
+  if (known?.pinned) {
+    const ok = await confirm(
+      `Install ${known.name} (${known.license}) from ${known.repo}@${known.commit.slice(0, 8)} ${PINNED_NOTE}?`,
+      { explicit: true },
+    );
+    if (!ok) {
+      session.report.notice(`Skipped ${known.name}`);
       return false;
     }
   }

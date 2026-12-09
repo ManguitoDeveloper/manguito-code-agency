@@ -185,3 +185,64 @@ test("output filters control characters from every line it prints", async () => 
   assert.equal(result.code, 1);
   assert.doesNotMatch(result.err + result.out, UNSAFE);
 });
+
+const link = (target) => page({ body: `<a href="${target}">x</a>` });
+
+test("a page linking a sibling page passes the file and the folder check", async () => {
+  const root = makeReportWorkspace();
+  writeAt(root, `${REPORTS}/t/plan.html`, link("brief.html#x"));
+  writeAt(root, `${REPORTS}/t/brief.html`, good);
+  for (const target of [`${REPORTS}/t/plan.html`, `${REPORTS}/t`]) {
+    const result = await run(root, ["check", target]);
+    assert.equal(result.code, 0, result.err);
+  }
+});
+
+test("a link to a page that does not exist is reported", async () => {
+  const root = makeReportWorkspace();
+  writeAt(root, `${REPORTS}/t/plan.html`, link("gone.html"));
+  const result = await run(root, ["check", `${REPORTS}/t/plan.html`]);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /plan\.html:0 link-target-missing/);
+});
+
+test("a link to a page through a symlink is reported", async () => {
+  const root = makeReportWorkspace();
+  writeAt(root, `${REPORTS}/t/plan.html`, link("other.html"));
+  writeAt(root, "outside.html", good);
+  symlinkSync(
+    join(root, "outside.html"),
+    join(root, ...REPORTS.split("/"), "t", "other.html"),
+  );
+  const result = await run(root, ["check", `${REPORTS}/t/plan.html`]);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /link-target-missing/);
+});
+
+test("open refuses when a sibling page in the folder fails", async () => {
+  const root = makeReportWorkspace();
+  writeAt(root, `${REPORTS}/t/plan.html`, link("brief.html"));
+  writeAt(root, `${REPORTS}/t/brief.html`, link("evil.svg"));
+  const result = await run(root, ["open", `${REPORTS}/t/plan.html`]);
+  assert.equal(result.code, 1);
+  assert.equal(result.calls.length, 0);
+  assert.doesNotMatch(result.out, /file:\/\//);
+  assert.match(result.err, /brief\.html:\d+ link-path/);
+});
+
+test("open refuses a page whose linked page is missing", async () => {
+  const root = makeReportWorkspace();
+  writeAt(root, `${REPORTS}/t/plan.html`, link("gone.html"));
+  const result = await run(root, ["open", `${REPORTS}/t/plan.html`]);
+  assert.equal(result.code, 1);
+  assert.equal(result.calls.length, 0);
+});
+
+test("open launches when the whole folder passes", async () => {
+  const root = makeReportWorkspace();
+  writeAt(root, `${REPORTS}/t/plan.html`, link("brief.html"));
+  writeAt(root, `${REPORTS}/t/brief.html`, good);
+  const result = await run(root, ["open", `${REPORTS}/t/plan.html`]);
+  assert.equal(result.code, 0, result.err);
+  assert.equal(result.calls.length, 1);
+});

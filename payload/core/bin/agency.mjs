@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { runMemoryCommand, usage as memoryUsage } from "../lib/memory/cli.mjs";
 import { runDoctorCommand, usage as doctorUsage } from "../lib/doctor/cli.mjs";
 import { runReportCommand, usage as reportUsage } from "../lib/report/cli.mjs";
+import { stripUnprintable } from "../lib/printable.mjs";
 import { sync } from "../lib/compiler/sync.mjs";
 import { resolveWorkspace } from "../lib/compiler/workspace.mjs";
 import {
@@ -69,6 +70,6 @@ async function main(argv) {
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
-  process.stderr.write(`agency: ${error.message}\n`);
+  process.stderr.write(`agency: ${stripUnprintable(error.message)}\n`);
   process.exitCode = 1;
 }
