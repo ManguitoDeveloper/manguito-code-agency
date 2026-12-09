@@ -6,6 +6,7 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import {
+  INIT_STEP_COUNT,
   applyInit,
   openSession,
   setConnector,
@@ -17,7 +18,11 @@ import {
   evaluateWorkspace,
   parseHarnessOverride,
 } from "./installer/detect.mjs";
-import { runDoctor, runStatus } from "./installer/doctor.mjs";
+import {
+  collectBannerInfo,
+  runDoctor,
+  runStatus,
+} from "./installer/doctor.mjs";
 import {
   assertCurrentVouched,
   vouchedHashes,
@@ -63,7 +68,11 @@ import {
   uninstallWorkspace,
   unregister,
 } from "./installer/uninstall.mjs";
+import { runUpdate } from "./installer/update.mjs";
 import { runUpgrade } from "./installer/upgrade.mjs";
+import { createProgress } from "./output/progress.mjs";
+import { renderBanner } from "./output/banner.mjs";
+import { createTerminal } from "./output/terminal.mjs";
 import { resolveWorkspace } from "../payload/core/lib/compiler/workspace.mjs";
 import { assertKitSafe } from "./installer/kit-safety.mjs";
 import {
@@ -115,6 +124,13 @@ const COMMANDS = {
     rollback: flag,
     yes: { ...flag, short: "y" },
   },
+  update: {
+    engine: text,
+    workspace: text,
+    all: flag,
+    rollback: flag,
+    yes: { ...flag, short: "y" },
+  },
   uninstall: {
     workspace: text,
     "remove-engine": flag,
@@ -142,6 +158,7 @@ const USAGE = [
   "       [--harness claude,antigravity] [--allow-few-repos] [--no-third-party]",
   "       [--force] [--trust-kit-json]",
   "  upgrade [--rollback [--yes]] [--engine <dir>] [--workspace <dir>]",
+  "  update [--all] [--yes] [--engine <dir>] [--workspace <dir>]",
   "  uninstall [--yes] [--force] [--purge] [--remove-engine]",
   "            [--engine <dir> | --engine-dir <dir>]",
   "            [--workspace <dir>]",
@@ -157,26 +174,63 @@ function usageError(message) {
 }
 
 function createIo(ctx) {
-  const out = ctx.stdout ?? ((line) => process.stdout.write(`${line}\n`));
-  const err = ctx.stderr ?? ((line) => process.stderr.write(`${line}\n`));
-  const interactive = ctx.confirm !== undefined || process.stdin.isTTY === true;
-  const confirm =
+  const rawOut = ctx.stdout ?? ((line) => process.stdout.write(`${line}\n`));
+  const rawErr = ctx.stderr ?? ((line) => process.stderr.write(`${line}\n`));
+  const terminal =
+    ctx.terminal ??
+    (ctx.stdout === undefined
+      ? { stream: process.stdout, env: ctx.env }
+      : { env: ctx.env });
+  const term = createTerminal({
+    stream: terminal.stream,
+    env: terminal.env,
+    platform: terminal.platform,
+  });
+  const write = terminal.stream
+    ? (chunk) => terminal.stream.write(chunk)
+    : (chunk) => rawOut(chunk.replace(/\n$/, ""));
+  const progress = createProgress({
+    term,
+    write,
+    timers: terminal.timers,
+  });
+  const emit = (target, text) => {
+    for (const line of String(text).split("\n")) {
+      progress.around(() => target(term.printable(line)));
+    }
+  };
+  const out = (text) => emit(rawOut, text);
+  const err = (text) => emit(rawErr, text);
+  const banner = (lines) => {
+    for (const line of lines) progress.around(() => rawOut(line));
+  };
+  const interactive =
+    ctx.interactive ??
+    (ctx.confirm !== undefined || process.stdin.isTTY === true);
+  const ask =
     ctx.confirm ??
     (async (question) => {
       if (!interactive) return false;
-      const rl = createInterface({
-        input: process.stdin,
-        output: process.stdout,
-      });
+      const rl = createInterface(
+        ctx.prompt ?? { input: process.stdin, output: process.stdout },
+      );
       try {
         return /^y(es)?$/i.test(
-          (await rl.question(`${question} [y/N] `)).trim(),
+          (await rl.question(`${term.printable(question)} [y/N] `)).trim(),
         );
       } finally {
         rl.close();
       }
     });
-  return { out, err, confirm, interactive };
+  const confirm = async (question) => {
+    const resume = progress.pause();
+    try {
+      return await ask(question);
+    } finally {
+      resume();
+    }
+  };
+  return { out, err, banner, confirm, interactive, term, progress };
 }
 
 function engineFor({ opts, env, homedir, cwd, ws }) {
@@ -287,14 +341,33 @@ async function commandInit(opts, ctx, io) {
   const id = versionId(snapshot, { local: isLocalCheckout(packageRoot) });
   const payloadRoot = join(packageRoot, "payload");
   let entries = [];
+  const kit =
+    !opts["no-third-party"] || io.term.tty
+      ? effectiveKit(ws, payloadRoot, { harnessOverride })
+      : null;
   if (!opts["no-third-party"]) {
-    const kit = effectiveKit(ws, payloadRoot, { harnessOverride });
     entries = selectAutoInstall({
       catalog: loadCatalog(payloadRoot, kit, { trusted: true }),
       stacks: detectStacks(ws, detection.repos),
       kit,
       manifest: createManifest(readInitLock(ws, engine.path)),
     });
+  }
+  if (io.term.tty) {
+    io.banner(
+      renderBanner(
+        io.term,
+        collectBannerInfo({
+          workspace: ws,
+          payloadRoot,
+          kit,
+          version: id,
+          enginePath: engine.path,
+          homedir,
+          thirdParty: entries.length,
+        }),
+      ),
+    );
   }
   const plan = buildPlan({
     workspace: ws,
@@ -336,6 +409,7 @@ async function commandInit(opts, ctx, io) {
     }
   }
   const fetcher = ctx.fetcher ?? createGitFetcher();
+  io.progress.plan(INIT_STEP_COUNT);
   const { session, installed } = await applyInit({
     workspace: ws,
     engine,
@@ -346,8 +420,11 @@ async function commandInit(opts, ctx, io) {
     harnessOverride,
     engineExplicit: engine.explicit,
     inputs: plan.surface.inputs,
+    steps: io.progress,
     installSkills:
-      entries.length > 0 ? (s) => installAuto(s, entries, fetcher) : undefined,
+      entries.length > 0
+        ? (s, steps) => installAuto(s, entries, fetcher, steps)
+        : undefined,
   });
   if (installed.rotated !== null) {
     for (const line of rotationLines(installed.rotated, installed.id)) {
@@ -362,6 +439,7 @@ async function commandInit(opts, ctx, io) {
   io.out(`Engine ${installed.engine}: ${engineNote}`);
   printReport(io, session.report);
   warnOldClaude(io, session, pathOptions);
+  noteAntigravityModels(io, session);
   io.out(runHint(installed.engine));
   return session.report.attention ? 1 : 0;
 }
@@ -379,15 +457,76 @@ function warnOldClaude(io, session, pathOptions) {
   }, detectClaudeVersion(pathOptions));
 }
 
+function noteAntigravityModels(io, session) {
+  const kit = effectiveKit(session.ws, session.payloadRoot);
+  if (kit.harnesses?.antigravity?.enabled !== true) return;
+  io.out(
+    "Antigravity: run the lead on Gemini 4 Neon; roles on inherit follow it.",
+  );
+  io.out(
+    "For planner or security-auditor on another model, open it as its own session: agy --agent planner --model <id from agy models>.",
+  );
+}
+
+function optionalWorkspace(opts, cwd) {
+  try {
+    return findWorkspace(opts, cwd);
+  } catch (error) {
+    if (opts.workspace) throw error;
+    return null;
+  }
+}
+
+async function confirmRotation(opts, io, { engine, homedir, packageRoot }) {
+  const preview = previewRotation({
+    engineHome: engine.path,
+    homedir,
+    packageRoot,
+  });
+  if (preview === null) return;
+  io.out(
+    `Versions in the engine not vouched by this release: ${preview.versions.join(", ")} (moved out of versions/ into quarantine/)`,
+  );
+  io.out(ROTATION_PLAN_LINE);
+  if (preview.workspaces.length > 0) {
+    io.out(
+      `Workspaces that will need mca init: ${preview.workspaces.join(", ")}`,
+    );
+  }
+  if (!opts.yes && !(await io.confirm("Replace the engine's lock key now?"))) {
+    throw new InstallerError(
+      "ABORTED",
+      "Nothing was changed; rerun with --yes to confirm",
+    );
+  }
+}
+
+function printUpgrade(io, result, { rollback }) {
+  if (result.rotated !== null) {
+    for (const line of rotationLines(result.rotated, result.to)) io.out(line);
+  }
+  if (rollback) io.out(`Rolled back ${result.from} -> ${result.to}`);
+  else if (result.upToDate) io.out(`Engine is already on ${result.to}.`);
+  else io.out(`Engine ${result.from ?? "none"} -> ${result.to}`);
+  if (result.upToDate && result.fromEngineCopy) {
+    io.out(
+      "Nothing newer in this copy. To pull a newer release run: npx -y github:<owner>/<repo>#<tag> upgrade",
+    );
+  }
+  for (const item of result.workspaces) {
+    if (item.status !== "synced") {
+      io.out(`Workspace ${item.path}: ${item.status} (${item.reason})`);
+      continue;
+    }
+    io.out(`Workspace ${item.path}: synced`);
+    printReport(io, item.report);
+  }
+}
+
 async function commandUpgrade(opts, ctx, io) {
   const { env, homedir, cwd } = ctx;
   const packageRoot = ctx.packageRoot ?? defaultPackageRoot;
-  let ws = null;
-  try {
-    ws = findWorkspace(opts, cwd);
-  } catch (error) {
-    if (opts.workspace) throw error;
-  }
+  const ws = optionalWorkspace(opts, cwd);
   const engine = engineFor({ opts, env, homedir, cwd, ws });
   let expect;
   if (opts.rollback) {
@@ -404,58 +543,56 @@ async function commandUpgrade(opts, ctx, io) {
         "Nothing was changed; rerun with --yes to confirm",
       );
     }
+  } else {
+    await confirmRotation(opts, io, { engine, homedir, packageRoot });
   }
-  const preview = opts.rollback
-    ? null
-    : previewRotation({ engineHome: engine.path, homedir, packageRoot });
-  if (preview !== null) {
-    io.out(
-      `Versions in the engine not vouched by this release: ${preview.versions.join(", ")} (moved out of versions/ into quarantine/)`,
-    );
-    io.out(ROTATION_PLAN_LINE);
-    if (preview.workspaces.length > 0) {
-      io.out(
-        `Workspaces that will need mca init: ${preview.workspaces.join(", ")}`,
-      );
-    }
-    if (
-      !opts.yes &&
-      !(await io.confirm("Replace the engine's lock key now?"))
-    ) {
-      throw new InstallerError(
-        "ABORTED",
-        "Nothing was changed; rerun with --yes to confirm",
-      );
-    }
-  }
-  const result = runUpgrade({
+  io.progress.plan(1);
+  const result = await runUpgrade({
     engineHome: engine.path,
     packageRoot,
     homedir,
     now: ctx.now,
     rollback: Boolean(opts.rollback),
     expect,
+    steps: io.progress,
   });
-  if (result.rotated !== null) {
-    for (const line of rotationLines(result.rotated, result.to)) io.out(line);
-  }
-  if (opts.rollback) io.out(`Rolled back ${result.from} -> ${result.to}`);
-  else if (result.upToDate) io.out(`Engine is already on ${result.to}.`);
-  else io.out(`Engine ${result.from ?? "none"} -> ${result.to}`);
-  if (result.upToDate && result.fromEngineCopy) {
-    io.out(
-      "Nothing newer in this copy. To pull a newer release run: npx -y github:<owner>/<repo>#<tag> upgrade",
+  printUpgrade(io, result, { rollback: Boolean(opts.rollback) });
+  return result.workspaces.some((w) => w.status === "error") ? 1 : 0;
+}
+
+async function commandUpdate(opts, ctx, io) {
+  if (opts.rollback) {
+    throw usageError(
+      "mca update has no --rollback; use mca upgrade --rollback",
     );
   }
-  for (const item of result.workspaces) {
-    if (item.status !== "synced") {
-      io.out(`Workspace ${item.path}: ${item.status} (${item.reason})`);
-      continue;
-    }
-    io.out(`Workspace ${item.path}: synced`);
-    printReport(io, item.report);
-  }
-  return result.workspaces.some((w) => w.status === "error") ? 1 : 0;
+  const { env, homedir, cwd } = ctx;
+  const packageRoot = ctx.packageRoot ?? defaultPackageRoot;
+  const ws = optionalWorkspace(opts, cwd);
+  const engine = engineFor({ opts, env, homedir, cwd, ws });
+  await confirmRotation(opts, io, { engine, homedir, packageRoot });
+  io.progress.plan(1);
+  const result = await runUpdate({
+    engineHome: engine.path,
+    packageRoot,
+    homedir,
+    now: ctx.now,
+    steps: io.progress,
+    workspace: ws,
+    all: Boolean(opts.all),
+    yes: Boolean(opts.yes),
+    interactive: io.interactive,
+    fetcher: ctx.fetcher ?? createGitFetcher(),
+    io: {
+      print: io.out,
+      printError: io.err,
+      confirm: io.confirm,
+      report: (report) => printReport(io, report),
+      upgraded: (upgrade) => printUpgrade(io, upgrade, { rollback: false }),
+    },
+  });
+  const synced = result.upgrade.workspaces.every((w) => w.status !== "error");
+  return synced && !result.failed ? 0 : 1;
 }
 
 async function commandUninstall(opts, ctx, io) {
@@ -516,6 +653,23 @@ function commandStatus(opts, ctx, io) {
     engineHome: engine.path,
     homedir: ctx.homedir,
   });
+  if (io.term.tty && status.harnesses) {
+    const dir = join(status.engine, "current", "payload");
+    io.banner(
+      renderBanner(
+        io.term,
+        collectBannerInfo({
+          workspace: ws,
+          payloadRoot: dir,
+          kit: effectiveKit(ws, dir),
+          version: status.version ?? "unknown",
+          enginePath: status.engine,
+          homedir: ctx.homedir,
+          thirdParty: status.skills.length,
+        }),
+      ),
+    );
+  }
   io.out(`Workspace: ${status.workspace}`);
   io.out(
     `Engine: ${status.engine ?? engine.path}${status.version ? ` (current ${status.version})` : ""}`,
@@ -605,6 +759,7 @@ async function commandSkills(opts, positionals, ctx, io) {
     const { rows, available, offline } = await listSkills(session, {
       catalog,
       fetcher,
+      steps: io.progress,
     });
     for (const row of rows) {
       const latest =
@@ -627,7 +782,13 @@ async function commandSkills(opts, positionals, ctx, io) {
   let code = 0;
   try {
     if (action === "add" && target) {
-      await addSkill(session, { spec: target, catalog, fetcher, confirm });
+      await addSkill(session, {
+        spec: target,
+        catalog,
+        fetcher,
+        confirm,
+        steps: io.progress,
+      });
     } else if (action === "update") {
       const count = await updateSkills(session, {
         name: target,
@@ -635,6 +796,7 @@ async function commandSkills(opts, positionals, ctx, io) {
         fetcher,
         confirm,
         print: io.out,
+        steps: io.progress,
       });
       io.out(`Updated ${count} skill(s).`);
     } else if (action === "remove" && target) {
@@ -746,6 +908,8 @@ export async function run(argv, context = {}) {
         return await commandInit(values, ctx, io);
       case "upgrade":
         return await commandUpgrade(values, ctx, io);
+      case "update":
+        return await commandUpdate(values, ctx, io);
       case "uninstall":
         return await commandUninstall(values, ctx, io);
       case "status":

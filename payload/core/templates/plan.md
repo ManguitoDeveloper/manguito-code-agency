@@ -14,7 +14,9 @@ Target repos: `<repo>`
 
 ## Open questions
 
-1. <Question> - default: <answer taken>.
+1. **<Tab label>** <Question> - default: <answer taken>. Other options: <option>; <option>.
+
+Tab label: 12 characters or fewer. One to three other options.
 
 ## Affected areas
 

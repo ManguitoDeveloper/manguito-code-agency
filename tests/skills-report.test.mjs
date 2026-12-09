@@ -1,0 +1,86 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseFrontmatter } from "../payload/core/lib/frontmatter.mjs";
+import { root } from "./helpers/genericity-patterns.mjs";
+import { runReportCommand } from "../payload/core/lib/report/cli.mjs";
+import {
+  capture,
+  filledTemplate,
+  makeReportWorkspace,
+  REPORTS,
+  writeAt,
+} from "./report/helpers.mjs";
+
+const skill = readFileSync(
+  join(root, "payload", "skills", "agency-report", "SKILL.md"),
+  "utf8",
+);
+const { body } = parseFrontmatter(skill);
+const template = readFileSync(
+  join(root, "payload", "core", "templates", "report.html"),
+  "utf8",
+);
+const diagram = readFileSync(
+  join(root, "tests", "fixtures", "report", "diagram-part.svg"),
+  "utf8",
+);
+
+const required = [
+  ["has the sections", /^## Style$/m],
+  ["runs check", /agency\.mjs report check/],
+  ["runs open", /agency\.mjs report open/],
+  ["writes under reports", /\.agents\/state\/reports\//],
+  ["doc output path", /\.agents\/state\/reports\/docs\/<name>\.html/],
+  ["template path", /\.agents\/core\/templates\/report\.html/],
+  ["Claude question tool", /AskUserQuestion/],
+  ["Antigravity question tool", /ask_question/],
+  ["marker file", /<workspace>\/\.diagram-design/],
+  ["profile store", /~\/\.diagram-design\/profiles\/<slug>\.md/],
+  ["marker content", /profile: <slug>/],
+  [
+    "four choices",
+    /Default skin[\s\S]*Blueprint[\s\S]*Mono print[\s\S]*Graphite/,
+  ],
+  ["system fonts", /Font source: system/],
+  ["id prefix", /d01-/],
+  ["allowed script one", /self_check\.py/],
+  ["allowed script two", /verify_geometry\.py/],
+  ["allowed script three", /mermaid_extract\.py/],
+  ["never export", /export_\*\.py/],
+  ["missing skill line", /diagram-design is not installed; run mca update/],
+  ["parts folder", /parts\//],
+  ["relative links never start with a slash", /never `\/` or `\\`/],
+  ["isolated python", /python3 -I/],
+  ["slug pattern", /\[a-z0-9\]\[a-z0-9-\]\{0,63\}[\s\S]*OK before any path/],
+  ["plain file names", /\[A-Za-z0-9\._-\]/],
+  ["raster data images only", /never `image\/svg\+xml`/],
+  ["never edit installed skill", /\.agents\/skills\/diagram-design\//],
+];
+
+for (const [label, pattern] of required) {
+  test(`agency-report ${label}`, () => {
+    assert.match(body, pattern);
+  });
+}
+
+test("agency-report names no external font or script host", () => {
+  assert.doesNotMatch(skill, /fonts\.googleapis|https?:\/\/\S+\.js/);
+});
+
+test("a rendered fixture page with a prefixed diagram passes report check", async () => {
+  const workspace = makeReportWorkspace();
+  const html = filledTemplate(template).replace(
+    "<p>Text</p>",
+    `<figure>${diagram}<figcaption>Flow</figcaption></figure>`,
+  );
+  writeAt(workspace, `${REPORTS}/docs/sample.html`, html);
+  const io = capture();
+  const code = await runReportCommand(
+    ["--workspace", workspace, "check", `${REPORTS}/docs`],
+    { cwd: workspace, ...io },
+  );
+  assert.equal(io.err.join(""), "");
+  assert.equal(code, 0);
+});

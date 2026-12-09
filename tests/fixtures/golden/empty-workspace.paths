@@ -48,6 +48,7 @@
 .agents/skills/agency-markup
 .agents/skills/agency-memory
 .agents/skills/agency-plan
+.agents/skills/agency-report
 .agents/skills/agency-review
 .agents/skills/agency-review-motion
 .agents/skills/agency-setup
@@ -95,6 +96,7 @@
 .claude/skills/agency-markup
 .claude/skills/agency-memory
 .claude/skills/agency-plan
+.claude/skills/agency-report
 .claude/skills/agency-review
 .claude/skills/agency-review-motion
 .claude/skills/agency-setup

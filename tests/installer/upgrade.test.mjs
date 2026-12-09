@@ -4,6 +4,8 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { currentVersion, listVersions } from "../../src/installer/engine.mjs";
 import {
   clonePackage,
+  diagramFiles,
+  fakeFetcher,
   makeWorld,
   repoRelease,
 } from "../helpers/mca-fixture.mjs";
@@ -167,3 +169,32 @@ test("copy mode: a retired skill copy is removed when clean and kept with a conf
     /Conflict \.agents\/skills\/agency-plan: edited locally and no longer shipped/,
   );
 });
+
+for (const [label, prepare, shown] of [
+  ["a workspace without the default skill gets a note", async () => {}, true],
+  [
+    "a workspace that has it gets none",
+    async () => {
+      await world.mca(["update", "--yes"], {
+        fetcher: fakeFetcher({ files: diagramFiles() }),
+      });
+    },
+    false,
+  ],
+]) {
+  test(`upgrade: ${label}`, async () => {
+    await world.mca(quiet);
+    await prepare();
+    const result = await world.mca(["upgrade"], {
+      packageRoot: markerRelease(),
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.equal(
+      result.out.includes(
+        "Note: New default skill diagram-design; run mca update there",
+      ),
+      shown,
+      result.out,
+    );
+  });
+}

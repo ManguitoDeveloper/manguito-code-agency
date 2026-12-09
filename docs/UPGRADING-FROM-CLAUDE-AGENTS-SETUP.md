@@ -43,3 +43,7 @@ For anyone who already has agents, commands, hooks and a `CLAUDE.md` written by 
 5. Run `node .agents/core/bin/agency.mjs sync`, then `mca doctor`.
 
 Delete the old copies only after you have checked the generated ones.
+
+## Later releases
+
+Run `mca update` to move to a new release: it upgrades the engine, re-syncs the workspace and offers new default skills. `mca upgrade` does the engine and workspace part offline.

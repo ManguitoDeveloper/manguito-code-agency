@@ -72,6 +72,7 @@ test("install.sh is POSIX sh with set -eu, a pinned tag and no sudo", () => {
   assert.doesNotMatch(text, /\bsudo\b/);
   assert.doesNotMatch(text, /^\s*#(?!!)/m);
   assert.match(text, /npx -y "\$SPEC" init "\$@"/);
+  assert.match(text, /npx -y "\$SPEC" update "\$@"/);
 });
 
 test("install.sh, INSTALL.md, SETUP.md, README.md and the docs pin the package version tag", () => {
@@ -141,7 +142,9 @@ test(
       return;
     }
     box.mkdir("tree", "sub");
-    const run = install(["--yes"], { cwd: box.path("tree", "sub") });
+    const run = install(["--yes", "--no-third-party"], {
+      cwd: box.path("tree", "sub"),
+    });
     assert.equal(run.status, 1);
     assert.match(run.stderr, /Refusing to install inside the git work tree /);
     assert.equal(existsSync(join(engine, "current")), false);
@@ -166,7 +169,11 @@ for (const [label, flag] of workspaceFlags) {
         return;
       }
       box.mkdir("tree", "sub");
-      const inside = install([...flag(box.path("tree", "sub")), "--yes"]);
+      const inside = install([
+        ...flag(box.path("tree", "sub")),
+        "--yes",
+        "--no-third-party",
+      ]);
       assert.equal(inside.status, 1);
       assert.match(
         inside.stderr,
@@ -186,7 +193,9 @@ test(
   posixOnly("install.sh runs under /bin/sh"),
   () => {
     const bin = fakeNode(20);
-    const run = install(["--yes"], { path: `${bin}:/usr/bin:/bin` });
+    const run = install(["--yes", "--no-third-party"], {
+      path: `${bin}:/usr/bin:/bin`,
+    });
     assert.equal(run.status, 1);
     assert.match(run.stderr, /Node\.js 22 or newer is required \(found v20/);
     assert.equal(existsSync(join(ws, ".agents")), false);
@@ -198,8 +207,86 @@ test(
   posixOnly("install.sh runs under /bin/sh"),
   () => {
     const empty = box.mkdir("empty-bin");
-    const run = install(["--yes"], { path: empty });
+    const run = install(["--yes", "--no-third-party"], { path: empty });
     assert.equal(run.status, 1);
     assert.match(run.stderr, /Node\.js 22 or newer is required; install it/);
   },
 );
+
+const installed = () => {
+  assert.equal(install(["--yes", "--no-third-party"]).status, 0);
+};
+
+test(
+  "update as the first argument runs mca update in the workspace",
+  posixOnly("install.sh runs under /bin/sh"),
+  () => {
+    installed();
+    const run = install(["update"]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /New default skill: diagram-design/);
+    assert.match(run.stdout, /this shell is not interactive/);
+    assert.equal(
+      existsSync(join(ws, ".agents", "skills", "diagram-design")),
+      false,
+    );
+  },
+);
+
+test(
+  "the rest of the arguments after update go to mca update",
+  posixOnly("install.sh runs under /bin/sh"),
+  () => {
+    installed();
+    const run = install(["update", "--rollback"]);
+    assert.equal(run.status, 2);
+    assert.match(run.stderr, /mca update has no --rollback/);
+  },
+);
+
+for (const args of [
+  ["--yes", "update", "--no-third-party"],
+  ["--update", "--yes", "--no-third-party"],
+]) {
+  test(
+    `${args.join(" ")} is not an update`,
+    posixOnly("install.sh runs under /bin/sh"),
+    () => {
+      const run = install(args);
+      assert.doesNotMatch(run.stdout, /New default skill/);
+      assert.equal(existsSync(join(ws, ".agents", "kit.json")), false);
+    },
+  );
+}
+
+test(
+  "update is not refused inside a git work tree",
+  posixOnly("install.sh runs under /bin/sh"),
+  (t) => {
+    installed();
+    const git = spawnSync("git", ["init", "-q", box.path("tree")], {
+      encoding: "utf8",
+    });
+    if (git.error || git.status !== 0) {
+      t.skip("git is not available");
+      return;
+    }
+    box.mkdir("tree", "sub");
+    const run = install(["update"], { cwd: box.path("tree", "sub") });
+    assert.doesNotMatch(
+      run.stderr,
+      /Refusing to install inside the git work tree/,
+    );
+    assert.equal(run.status, 0, run.stderr);
+  },
+);
+
+for (const doc of ["README.md", "INSTALL.md"]) {
+  test(`${doc} pipes update through curl only with --yes`, () => {
+    const lines = readFileSync(join(repoRoot, doc), "utf8").match(
+      /sh -s -- update[^`)]*/g,
+    );
+    assert.ok(lines.length > 0);
+    for (const line of lines) assert.match(line, /--yes/);
+  });
+}

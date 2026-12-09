@@ -20,7 +20,7 @@ const valueCases = [
   [
     "antigravity tiers",
     kit.tiers.antigravity,
-    { deep: "pro", standard: "flash", fast: "flash_lite" },
+    { deep: "inherit", standard: "inherit", fast: "flash" },
   ],
   ["always-on budget", kit.budget.alwaysOnBytes, 12000],
   ["hard ceiling", kit.budget.hardCeilingBytes, 20000],
@@ -77,11 +77,15 @@ const abstractTools = [
 const efforts = ["low", "medium", "high", "xhigh"];
 
 for (const harness of ["claude", "antigravity"]) {
-  test(`${harness} maps cover every abstract tool and effort`, () => {
+  test(`${harness} maps cover every abstract tool`, () => {
     assert.deepEqual(Object.keys(kit.tools[harness]), abstractTools);
-    assert.deepEqual(Object.keys(kit.efforts[harness]), efforts);
   });
 }
+
+test("claude maps cover every effort and antigravity has none", () => {
+  assert.deepEqual(Object.keys(kit.efforts.claude), efforts);
+  assert.equal("antigravity" in kit.efforts, false);
+});
 
 test("every state folder has a seed folder", () => {
   for (const folder of kit.state.folders) {

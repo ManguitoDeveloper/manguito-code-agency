@@ -1,4 +1,4 @@
-import { existsSync, lstatSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { assertEnginePermissions } from "./confine.mjs";
 import { detectHarnesses, findGitRoot } from "./detect.mjs";
@@ -13,13 +13,25 @@ import {
   vouchedHashes,
 } from "./engine.mjs";
 import { engineLocationWarnings } from "./engine-location.mjs";
-import { CORE_REL, copyIsClean, matchesPayload } from "./links.mjs";
+import {
+  CORE_REL,
+  copyIsClean,
+  listSkillNames,
+  matchesPayload,
+} from "./links.mjs";
 import { readLockKey } from "../../payload/core/lib/lock-verify.mjs";
-import { LOCK_REL, effectiveKit, emptyLock, readLock } from "./manifest.mjs";
+import {
+  LOCK_REL,
+  createManifest,
+  effectiveKit,
+  emptyLock,
+  readLock,
+} from "./manifest.mjs";
+import { pendingDefaults } from "./skills.mjs";
 import { trustedEngineDirs } from "../../payload/core/lib/workspace-trust.mjs";
 import { kitSafetyProblems } from "./kit-safety.mjs";
 import { trustVerdict } from "../../payload/core/lib/workspace-root.mjs";
-import { unsealedInputs } from "./surface.mjs";
+import { isSealed, unsealedInputs } from "./surface.mjs";
 import { readConnectors } from "../../payload/core/lib/compiler/settings/connectors.mjs";
 import {
   hasFailure,
@@ -27,6 +39,7 @@ import {
 } from "../../payload/core/lib/doctor/index.mjs";
 import { detectClaudeVersion } from "../../payload/core/lib/doctor/claude-version.mjs";
 import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
+import { loadRoles } from "../../payload/core/lib/compiler/roles.mjs";
 
 function checkVouched(add, { dir, id, packageRoot }) {
   if (isVouched(dir, id, vouchedHashes(packageRoot))) {
@@ -181,6 +194,38 @@ function checkHookTrust(add, ws, homedir) {
   );
 }
 
+function checkDefaultSkills(add, { ws, root, lock }) {
+  const kit = effectiveKit(ws, root);
+  let pending;
+  try {
+    pending = pendingDefaults({
+      payloadRoot: root,
+      kit,
+      manifest: createManifest(lock),
+      trusted: isSealed(ws, lock.inputs ?? {}),
+    });
+  } catch (error) {
+    if (!error.code) throw error;
+    add("default-skills", "fail", `${error.message} [${error.code}]`);
+    return;
+  }
+  if (pending.length === 0) {
+    add(
+      "default-skills",
+      "ok",
+      "every default skill is installed or turned off",
+    );
+    return;
+  }
+  for (const entry of pending) {
+    add(
+      "default-skills",
+      "warn",
+      `${entry.name} is a default skill and not installed; run mca update`,
+    );
+  }
+}
+
 export function runDoctor({
   workspace,
   engineHome,
@@ -255,6 +300,7 @@ export function runDoctor({
         `${owned.name} is recorded but its files are missing`,
       );
   }
+  if (root) checkDefaultSkills(add, { ws, root, lock });
   return { ok: !hasFailure(checks), checks };
 }
 
@@ -295,4 +341,45 @@ export function runStatus({ workspace, engineHome, homedir }) {
   status.upToDate =
     status.version !== null && status.version === lock.engineVersion;
   return status;
+}
+
+const TIER_ORDER = ["deep", "standard", "fast"];
+
+function countRoles(coreDir, workspace) {
+  try {
+    return loadRoles(coreDir, workspace).length;
+  } catch {
+    const dir = join(coreDir, "roles");
+    if (!existsSync(dir)) return 0;
+    return readdirSync(dir).filter((file) => file.endsWith(".md")).length;
+  }
+}
+
+export function collectBannerInfo({
+  workspace,
+  payloadRoot,
+  kit,
+  version,
+  enginePath,
+  homedir,
+  thirdParty,
+}) {
+  const harnesses = Object.entries(kit.harnesses ?? {})
+    .filter(([, harness]) => harness.enabled === true)
+    .map(([id]) => id);
+  const models = harnesses
+    .filter((id) => kit.tiers?.[id] !== undefined)
+    .map((id) => ({
+      harness: id,
+      values: TIER_ORDER.map((tier) => kit.tiers[id][tier] || "-"),
+    }));
+  return {
+    version,
+    enginePath,
+    home: homedir,
+    harnesses,
+    roles: countRoles(join(payloadRoot, "core"), workspace),
+    skills: listSkillNames(payloadRoot).length + thirdParty,
+    models,
+  };
 }

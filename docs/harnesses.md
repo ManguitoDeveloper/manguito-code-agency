@@ -6,10 +6,10 @@ Facts verified 2026-12-01. Harnesses change fast; check their docs before relyin
 
 ## v1
 
-| Harness                  | Always-on file                                                                         | Skills                                                      | Agents                                                                                 | Hooks                           |
-| ------------------------ | -------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------- |
-| Claude Code              | `CLAUDE.md`, with `@path` imports. `AGENTS.md` is read only when no `CLAUDE.md` exists | `.claude/skills/<name>/` only; `.agents/skills` is not read | `.claude/agents/<name>.md` (`model`, `effort`, `tools`)                                | `.claude/settings.json` `hooks` |
-| Antigravity (app, `agy`) | `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md`; 24 KB cap per file                     | `.agents/skills/<name>/SKILL.md`                            | `.agents/agents/<name>/agent.md` (`model`, `effort`, `mainAgent`, `subagent`, `tools`) | `.agents/hooks.json`            |
+| Harness                  | Always-on file                                                                         | Skills                                                      | Agents                                                                       | Hooks                           |
+| ------------------------ | -------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------- |
+| Claude Code              | `CLAUDE.md`, with `@path` imports. `AGENTS.md` is read only when no `CLAUDE.md` exists | `.claude/skills/<name>/` only; `.agents/skills` is not read | `.claude/agents/<name>.md` (`model`, `effort`, `tools`)                      | `.claude/settings.json` `hooks` |
+| Antigravity (app, `agy`) | `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md`; 24 KB cap per file                     | `.agents/skills/<name>/SKILL.md`                            | `.agents/agents/<name>/agent.md` (`model`, `mainAgent`, `subagent`, `tools`) | `.agents/hooks.json`            |
 
 ### What the kit writes
 
@@ -19,10 +19,32 @@ Facts verified 2026-12-01. Harnesses change fast; check their docs before relyin
 | Agents    | `.claude/agents/<name>.md`                                        | `.agents/agents/<name>/agent.md`        |
 | Skills    | `.claude/skills/<name>` links to `.agents/skills/<name>`          | `.agents/skills/agency-<name>` (native) |
 | Settings  | `.claude/settings.json` (merged), `.mcp.json`                     | `.agents/hooks.json` (kit-owned)        |
-| Models    | `opus`, `sonnet`, `haiku` per tier                                | `pro`, `flash`, `flash_lite` per tier   |
-| Effort    | `low`, `medium`, `high`, `xhigh`                                  | same, with `xhigh` mapped to `high`     |
+| Models    | `opus`, `sonnet`, `haiku` per tier                                | `inherit`, `inherit`, `flash` per tier  |
+| Effort    | `low`, `medium`, `high`, `xhigh`                                  | not written; follows the lead session   |
 
 An empty tier in `kit.json` omits `model`, so the agent inherits the session's model.
+
+Antigravity accepts only the model aliases `inherit`, `flash_lite`, `flash` and `pro`; an agent with any other model is skipped, so the kit rejects other values at `sync`. It has no per-agent effort field, so subagents follow the effort of the lead session. Only `planner` and `security-auditor` (tier `deep`) appear in the agent picker (`mainAgent: true`); the other roles are subagent-only. Overlay roles named `self`, `browser`, `research`, `deepagent` or `review-agent` are refused because Antigravity reserves those names. The lead's `invoke_subagent` calls omit `Model` and never pass `inherit`.
+
+To reach Gemini 4 Neon, run the lead on it; every `inherit` role follows. For Carbon or Claude Opus on a deep role, open it as its own session: `agy --agent planner --model <id from agy models>`. Details: [contracts.md](contracts.md) section 4. Model behaviour follows Google's public docs at antigravity.google/docs.
+
+Antigravity's legacy tool names `grep_search`, `find_by_name` and `list_dir` left its default tool set in CLI 1.2.7 but still work when listed; the kit does not map them, and `mca doctor` warns about a mapped name it does not know.
+
+### Asking the owner
+
+The lead asks for plan approval, the plan's open questions and the report style in the harness's question tool, not in prose. The rules are in the `agency-plan` skill ("Asking for approval").
+
+| Part               | Claude Code                                                                                                          | Antigravity                                                                                                            |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Tool               | `AskUserQuestion`                                                                                                    | `ask_question`                                                                                                         |
+| Shape              | Up to 4 questions per call, each a tab with a header of 12 characters or fewer and 2 to 4 options                    | An interactive modal with options, a write-in and Submit or Skip; whether several questions are tabs is unconfirmed    |
+| Write-in           | The harness always adds an "Other" row and a notes field                                                             | The write-in is built in; the kit adds no "other" option                                                               |
+| Recommended option | Listed first, with ` (Recommended)` appended                                                                         | Listed first, with `(Recommended) ` prefixed                                                                           |
+| Round size         | At most 4 tabs per call; the `Plan` tab rides in the last round, or alone after a full one                           | Same rounds of 4                                                                                                       |
+| Not yet            | A skipped tab, a dialog closed by `askUserQuestionTimeout`, or a write-in on the `Plan` tab                          | A skipped tab, an auto-answer (`skipped=true`, which happens in non-interactive mode), or a write-in on the `Plan` tab |
+| No tool            | The same questions as a numbered list in text, recommended option first, ending `Reply approve, revise, or not yet.` | Same                                                                                                                   |
+
+Only the owner's own `Approve` on the `Plan` tab starts a build; everything counted as Not yet builds nothing. Antigravity's own Implementation Plan artifact (the Proceed button) lives in the conversation and does not replace the kit's approval. The hook adapters already map `ask_question` to the normalized `ask` tool.
 
 ### Hook events
 

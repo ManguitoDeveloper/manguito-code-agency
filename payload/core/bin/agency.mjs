@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util";
 import { runMemoryCommand, usage as memoryUsage } from "../lib/memory/cli.mjs";
 import { runDoctorCommand, usage as doctorUsage } from "../lib/doctor/cli.mjs";
+import { runReportCommand, usage as reportUsage } from "../lib/report/cli.mjs";
 import { sync } from "../lib/compiler/sync.mjs";
 import { resolveWorkspace } from "../lib/compiler/workspace.mjs";
 import {
@@ -11,7 +12,7 @@ import {
   usage as hookUsage,
 } from "../lib/hooks/cli.mjs";
 
-const usage = `Usage: agency.mjs sync [--workspace <dir>]\n       ${doctorUsage}\n       ${hookUsage.split("\n").join("\n       ")}\n       ${memoryUsage.split("\n").join("\n       ")}\n`;
+const usage = `Usage: agency.mjs sync [--workspace <dir>]\n       ${doctorUsage}\n       ${hookUsage.split("\n").join("\n       ")}\n       ${memoryUsage.split("\n").join("\n       ")}\n       ${reportUsage.split("\n").join("\n       ")}\n`;
 
 function runSync(options) {
   const workspace = resolveWorkspace({
@@ -52,6 +53,7 @@ const commands = {
   gate: runGateCommand,
   "test-slot": runTestSlotCommand,
   memory: runMemoryCommand,
+  report: runReportCommand,
 };
 
 async function main(argv) {

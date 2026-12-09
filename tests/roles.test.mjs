@@ -82,7 +82,6 @@ for (const role of roles) {
     assert.ok(role.data.tier in kit.tiers.claude);
     assert.ok(role.data.tier in kit.tiers.antigravity);
     assert.ok(role.data.effort in kit.efforts.claude);
-    assert.ok(role.data.effort in kit.efforts.antigravity);
     assert.ok(accessLevels.includes(role.data.access));
     assert.equal(typeof role.data.alwaysOn, "boolean");
     assert.ok(Array.isArray(role.data.tools));

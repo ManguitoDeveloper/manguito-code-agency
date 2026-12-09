@@ -18,6 +18,7 @@ const expectedSkills = [
   "agency-markup",
   "agency-memory",
   "agency-plan",
+  "agency-report",
   "agency-review",
   "agency-review-motion",
   "agency-setup",
@@ -30,6 +31,7 @@ const stackTags = ["expo", "react-native", "web-ui", "ui"];
 const entryKeys = [
   "autoInstall",
   "commit",
+  "default",
   "license",
   "name",
   "path",
@@ -86,6 +88,28 @@ test("catalog has the supported schema", () => {
   assert.ok(catalog.skills.length > 0);
 });
 
+test("diagram-design is the only default skill, pinned and licensed", () => {
+  const defaults = catalog.skills.filter((entry) => entry.default);
+  assert.deepEqual(
+    defaults.map((entry) => [
+      entry.name,
+      entry.repo,
+      entry.path,
+      entry.license,
+    ]),
+    [
+      [
+        "diagram-design",
+        "cathrynlavery/diagram-design",
+        "skills/diagram-design",
+        "MIT",
+      ],
+    ],
+  );
+  assert.equal(defaults[0].commit, "c3865e1ff9fad11172e1fc3316ce6b30112c878e");
+  assert.equal(defaults[0].autoInstall, true);
+});
+
 test("catalog names are unique", () => {
   const names = catalog.skills.map((entry) => entry.name);
   assert.equal(new Set(names).size, names.length);
@@ -104,8 +128,9 @@ for (const entry of catalog.skills) {
     assert.equal(typeof entry.license, "string");
     assert.ok(entry.license.length > 0);
     assert.equal(typeof entry.autoInstall, "boolean");
+    assert.equal(typeof entry.default, "boolean");
     assert.ok(Array.isArray(entry.stacks));
-    assert.ok(entry.stacks.length > 0);
+    assert.equal(entry.stacks.length === 0, entry.default);
     for (const tag of entry.stacks) {
       assert.ok(stackTags.includes(tag), `unknown stack tag ${tag}`);
     }

@@ -25,6 +25,15 @@ export const packageVersion = JSON.parse(
   readFileSync(join(repoRoot, "package.json"), "utf8"),
 ).version;
 
+const noNetwork = {
+  async fetch() {
+    throw new Error("unexpected network fetch in a test");
+  },
+  async head() {
+    throw new Error("unexpected network fetch in a test");
+  },
+};
+
 export function makeWorld({
   repos = ["alpha", "beta"],
   workspace = "ws",
@@ -52,6 +61,7 @@ export function makeWorld({
         stdout: (line) => out.push(line),
         stderr: (line) => err.push(line),
         confirm: async () => true,
+        fetcher: noNetwork,
         pathOptions: { pathEnv: "" },
         ...extra,
       });
@@ -164,10 +174,10 @@ export function fakeFetcher({ heads = {}, files = {}, offline = false } = {}) {
       const list = files[key] ?? files[`${repo}/${path}`];
       if (!list)
         throw new InstallerError("FETCH_FAILED", `no fixture for ${key}`);
-      return list.map(([name, content]) => ({
+      return list.map(([name, content, executable]) => ({
         path: name,
         content: Buffer.from(content),
-        executable: false,
+        executable: executable === true,
       }));
     },
     async head({ repo }) {
@@ -178,6 +188,33 @@ export function fakeFetcher({ heads = {}, files = {}, offline = false } = {}) {
     },
   };
 }
+
+export function failFetchOnce(inner, makeError, match = () => true) {
+  let failed = false;
+  return {
+    ...inner,
+    async fetch(request) {
+      if (!failed && match(request)) {
+        failed = true;
+        throw makeError();
+      }
+      return inner.fetch(request);
+    },
+  };
+}
+
+export const DIAGRAM = JSON.parse(
+  readFileSync(
+    join(repoRoot, "payload", "core", "skills-catalog.json"),
+    "utf8",
+  ),
+).skills.find((entry) => entry.name === "diagram-design");
+
+export const diagramFiles = (note = "v1") => ({
+  [`${DIAGRAM.repo}/${DIAGRAM.path}`]: [
+    ["SKILL.md", `---\nname: diagram-design\ndescription: d\n---\n${note}\n`],
+  ],
+});
 
 export const SHA_A = "a".repeat(40);
 export const SHA_B = "b".repeat(40);

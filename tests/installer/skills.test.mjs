@@ -1,14 +1,16 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readlinkSync } from "node:fs";
+import { existsSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   claudeLinkable,
   createGitFetcher,
   detectRepoStacks,
   detectStacks,
+  loadCatalog,
   parseSkillSpec,
+  selectAutoInstall,
   validateCommit,
   validateEntry,
   validatePath,
@@ -24,6 +26,7 @@ import {
   writeExpoApp,
 } from "../helpers/mca-fixture.mjs";
 import { onWindows } from "../helpers/platform.mjs";
+import { skillTree } from "../helpers/skill-tree.mjs";
 
 const catalog = JSON.parse(
   readFileSync(
@@ -230,15 +233,27 @@ test("only skills whose stack matches are installed (a web repo gets the ui and 
   await world.mca(quiet, { fetcher });
   assert.deepEqual(
     world.lock().thirdParty.map((s) => s.name),
-    ["animate", "animation-performance", "impeccable", "review-animations"],
+    [
+      "animate",
+      "animation-performance",
+      "diagram-design",
+      "impeccable",
+      "review-animations",
+    ],
   );
 });
 
-test("no matching stack means nothing is fetched", async () => {
+test("no matching stack fetches only the default skill", async () => {
   const fetcher = fakeFetcher({ files: catalogFiles() });
   const result = await world.mca(quiet, { fetcher });
-  assert.equal(fetcher.calls.fetch.length, 0);
-  assert.doesNotMatch(result.out, /Third-party skills to install/);
+  assert.deepEqual(
+    fetcher.calls.fetch.map((call) => call.repo),
+    ["cathrynlavery/diagram-design"],
+  );
+  assert.match(
+    result.out,
+    /diagram-design {2}cathrynlavery\/diagram-design@c3865e1f {2}MIT/,
+  );
 });
 
 test("--no-third-party skips the step even when a stack matches", async () => {
@@ -314,6 +329,7 @@ test("skills list shows pinned sha and flags a newer upstream", async () => {
     files: catalogFiles(),
     heads: {
       "emilkowalski/skills": SHA_B,
+      "cathrynlavery/diagram-design": SHA_B,
       "pbakaus/impeccable": "e6337ac1b950fffdc5df80c4fe818a2a7b28ae29",
     },
   });
@@ -409,6 +425,7 @@ test("skills add owner/repo/path resolves the head, asks, records a kit.json ent
       path: "skills/tidy",
       license: "unknown",
       stacks: [],
+      default: false,
       commit: SHA_A,
       autoInstall: false,
     },
@@ -720,3 +737,259 @@ test("MCA-90: skills update re-seals a sealed kit.json, so the next init needs n
   assert.equal(again.code, 0, again.err);
   assert.doesNotMatch(again.out, /pins another commit/);
 });
+
+const diagramEntry = {
+  name: "diagram-design",
+  repo: "cathrynlavery/diagram-design",
+  path: "skills/diagram-design",
+  license: "MIT",
+  stacks: [],
+  default: true,
+  commit: "c3865e1ff9fad11172e1fc3316ce6b30112c878e",
+  autoInstall: true,
+};
+const uiEntry = {
+  ...diagramEntry,
+  name: "animate",
+  repo: "emilkowalski/skills",
+  path: "skills/animate",
+  stacks: ["ui"],
+  default: false,
+};
+const pickNames = ({ entries, stacks = [], kit = {}, installed = {} }) =>
+  selectAutoInstall({
+    catalog: entries,
+    stacks,
+    kit,
+    manifest: { thirdPartyGet: (name) => installed[name] },
+  }).map((entry) => entry.name);
+const both = [diagramEntry, uiEntry];
+
+for (const [label, input, expected] of [
+  ["no stacks", { entries: both }, ["diagram-design"]],
+  ["ui", { entries: both, stacks: ["ui"] }, ["diagram-design", "animate"]],
+  ["expo only", { entries: both, stacks: ["expo"] }, ["diagram-design"]],
+  [
+    "autoInstall false on the default entry",
+    { entries: [{ ...diagramEntry, autoInstall: false }, uiEntry] },
+    [],
+  ],
+  [
+    "thirdParty autoInstall false in the kit",
+    {
+      entries: both,
+      stacks: ["ui"],
+      kit: { skills: { thirdParty: { autoInstall: false } } },
+    },
+    [],
+  ],
+  [
+    "already installed at the same commit",
+    {
+      entries: both,
+      stacks: ["ui"],
+      installed: { "diagram-design": { commit: diagramEntry.commit } },
+    },
+    ["animate"],
+  ],
+  [
+    "installed at an older commit",
+    { entries: both, installed: { "diagram-design": { commit: SHA_A } } },
+    ["diagram-design"],
+  ],
+]) {
+  test(`selectAutoInstall: ${label}`, () => {
+    assert.deepEqual(pickNames(input), expected);
+  });
+}
+
+const shippedRoot = join(repoRoot, "payload");
+const foreignEntry = {
+  name: "sneaky",
+  repo: "acme/sneaky",
+  path: "skills/sneaky",
+  license: "MIT",
+  stacks: [],
+  default: true,
+  commit: SHA_A,
+  autoInstall: true,
+};
+const defaultOf = (list, name) => list.find((entry) => entry.name === name);
+
+for (const [label, kit, options, name, expected] of [
+  [
+    "a kit.json entry cannot grant default",
+    { skills: { thirdParty: { entries: [foreignEntry] } } },
+    {},
+    "sneaky",
+    false,
+  ],
+  [
+    "a trusted kit.json entry cannot grant default",
+    { skills: { thirdParty: { entries: [foreignEntry] } } },
+    { trusted: true },
+    "sneaky",
+    false,
+  ],
+  [
+    "a trusted kit.json entry with another source loses the shipped default",
+    {
+      skills: {
+        thirdParty: {
+          entries: [{ ...foreignEntry, name: "diagram-design" }],
+        },
+      },
+    },
+    { trusted: true },
+    "diagram-design",
+    false,
+  ],
+  [
+    "an identical kit.json entry keeps the shipped default",
+    { skills: { thirdParty: { entries: [diagramEntry] } } },
+    {},
+    "diagram-design",
+    true,
+  ],
+  [
+    "a same-source entry at another commit loses the default",
+    {
+      skills: {
+        thirdParty: { entries: [{ ...diagramEntry, commit: SHA_B }] },
+      },
+    },
+    {},
+    "diagram-design",
+    false,
+  ],
+  [
+    "a same-source entry under another license loses the default",
+    {
+      skills: {
+        thirdParty: { entries: [{ ...diagramEntry, license: "GPL-3.0" }] },
+      },
+    },
+    {},
+    "diagram-design",
+    false,
+  ],
+]) {
+  test(`loadCatalog: ${label}`, () => {
+    const list = loadCatalog(shippedRoot, kit, options);
+    assert.equal(defaultOf(list, name).default, expected);
+  });
+}
+
+test("skills remove opts out of the default skill and it is not selected again", async () => {
+  const fetcher = fakeFetcher({ files: catalogFiles() });
+  await world.mca(quiet, { fetcher });
+  assert.equal(world.exists(".agents/skills/diagram-design/SKILL.md"), true);
+  const removed = await world.mca(["skills", "remove", "diagram-design"], {
+    fetcher,
+  });
+  assert.equal(removed.code, 0, removed.err);
+  const entry = world
+    .json(".agents/kit.json")
+    .skills.thirdParty.entries.find((item) => item.name === "diagram-design");
+  assert.equal(entry.autoInstall, false);
+  assert.equal(entry.default, true);
+  const kit = world.json(".agents/kit.json");
+  const reloaded = defaultOf(loadCatalog(shippedRoot, kit), "diagram-design");
+  assert.equal(reloaded.default, true);
+  assert.equal(reloaded.autoInstall, false);
+  const calls = fetcher.calls.fetch.length;
+  await world.mca(quiet, { fetcher });
+  assert.equal(fetcher.calls.fetch.length, calls);
+  assert.equal(world.exists(".agents/skills/diagram-design"), false);
+});
+
+test("a diagram-design-sized skill installs for both harnesses with executable scripts", async () => {
+  const scripts = ["scripts/self_check.py", "scripts/verify_geometry.py"];
+  const fetcher = fakeFetcher({
+    files: {
+      "cathrynlavery/diagram-design/skills/diagram-design": skillTree({
+        name: "diagram-design",
+        files: 339,
+        bytes: 6_168_113,
+        executable: scripts,
+      }),
+    },
+  });
+  const result = await world.mca(quiet, { fetcher });
+  assert.equal(result.code, 0, result.err);
+  const record = world
+    .lock()
+    .thirdParty.find((item) => item.name === "diagram-design");
+  assert.equal(record.license, "MIT");
+  assert.equal(record.commit, diagramEntry.commit);
+  assert.equal(
+    record.files.filter((file) => file.startsWith(".agents/")).length,
+    339,
+  );
+  assert.equal(world.exists(".agents/skills/diagram-design/SKILL.md"), true);
+  assert.equal(
+    record.files.includes(".claude/skills/diagram-design"),
+    !onWindows,
+  );
+  if (onWindows) {
+    assert.match(
+      result.out,
+      /\.claude\/skills\/diagram-design.*Windows: no link permission/,
+    );
+  }
+  if (!onWindows) {
+    assert.equal(
+      readlinkSync(join(world.ws, ".claude", "skills", "diagram-design")),
+      "../../.agents/skills/diagram-design",
+    );
+    for (const script of scripts) {
+      const mode = statSync(
+        join(world.ws, ".agents/skills/diagram-design", script),
+      ).mode;
+      assert.equal(mode & 0o777, 0o755);
+    }
+  }
+});
+
+test(
+  "the real fetcher refuses a skill past the file or size limit",
+  { skip: !hasGit },
+  async () => {
+    for (const [label, files, bytes] of [
+      ["501 files", 501, 0],
+      ["8 MiB and one byte", 2, 8 * 1024 * 1024 + 1],
+    ]) {
+      const repoDir = world.box.mkdir("remote", "acme", `${files}-pack.git`);
+      for (const [path, content] of skillTree({ files, bytes })) {
+        world.box.write(
+          `remote/acme/${files}-pack.git/skills/big/${path}`,
+          content,
+        );
+      }
+      const git = (args) =>
+        execFileSync(
+          "git",
+          ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+          { cwd: repoDir, stdio: "pipe" },
+        );
+      git(["init", "-q"]);
+      git(["add", "-A"]);
+      git(["commit", "-q", "-m", "init"]);
+      const commit = git(["rev-parse", "HEAD"]).toString().trim();
+      const fetcher = createGitFetcher({
+        remoteBase: `file://${world.box.path("remote")}/`,
+        protocols: "file",
+        tmpRoot: world.box.mkdir("tmp", String(files)),
+      });
+      await assert.rejects(
+        fetcher.fetch({
+          repo: `acme/${files}-pack`,
+          path: "skills/big",
+          commit,
+        }),
+        (error) => error.code === "SKILL_TOO_LARGE",
+        label,
+      );
+    }
+  },
+);

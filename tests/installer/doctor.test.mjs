@@ -9,7 +9,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { currentVersion, versionFolders } from "../../src/installer/engine.mjs";
-import { makeWorld } from "../helpers/mca-fixture.mjs";
+import {
+  diagramFiles,
+  fakeFetcher,
+  makeWorld,
+} from "../helpers/mca-fixture.mjs";
 import { posixOnly, escapeRegExp } from "../helpers/platform.mjs";
 
 let world;
@@ -63,7 +67,7 @@ test("status summarizes engine, version, harnesses, connectors, links and skills
   assert.match(result.out, /\(up to date\)/);
   assert.match(result.out, /Harnesses enabled: claude, antigravity/);
   assert.match(result.out, /Connectors: chrome-devtools: off/);
-  assert.match(result.out, /Links and copies: 27/);
+  assert.match(result.out, /Links and copies: 29/);
   assert.match(result.out, /Third-party skills: none/);
   assert.match(result.out, /Registered: yes/);
 });
@@ -239,3 +243,151 @@ test("MCA-57: init --copy with a non-default engine warns before applying", asyn
   ]);
   assert.match(result.out, /Warning: copy mode with a non-default engine/);
 });
+
+function editKit(edit) {
+  const kit = world.json(".agents/kit.json");
+  edit(kit);
+  world.box.write("ws/.agents/kit.json", JSON.stringify(kit));
+}
+
+const antigravityCases = [
+  [
+    "antigravity-models ok",
+    () => {},
+    "antigravity-models",
+    "OK",
+    /deep inherit, standard inherit, fast flash/,
+  ],
+  [
+    "antigravity-models fail on a model id",
+    (kit) => {
+      kit.tiers.antigravity.deep = "gemini-4-neon-high";
+    },
+    "antigravity-models",
+    "FAIL",
+    /tiers\.antigravity\.deep "gemini-4-neon-high".*inherit, flash_lite, flash, pro/,
+  ],
+  [
+    "antigravity-models warn on the 0.1.x default",
+    (kit) => {
+      kit.tiers.antigravity = {
+        deep: "pro",
+        standard: "flash",
+        fast: "flash_lite",
+      };
+    },
+    "antigravity-models",
+    "WARN",
+    /0\.1\.x default.*mca upgrade/,
+  ],
+  [
+    "antigravity-models warn on the 0.1.x default in another key order",
+    (kit) => {
+      kit.tiers.antigravity = {
+        fast: "flash_lite",
+        deep: "pro",
+        standard: "flash",
+      };
+    },
+    "antigravity-models",
+    "WARN",
+    /0\.1\.x default.*mca upgrade/,
+  ],
+  [
+    "antigravity-tools warn on a misspelled name",
+    (kit) => {
+      kit.tools.antigravity.search = ["grep_serach"];
+    },
+    "antigravity-tools",
+    "WARN",
+    /grep_serach/,
+  ],
+  [
+    "antigravity-tools silent on a legacy name",
+    (kit) => {
+      kit.tools.antigravity.search = ["grep_search"];
+    },
+    "antigravity-tools",
+    "OK",
+    /known/,
+  ],
+];
+
+for (const [name, edit, id, status, pattern] of antigravityCases) {
+  test(`doctor: ${name}`, async () => {
+    editKit(edit);
+    const result = await doctor();
+    assert.equal(result.check(id).status, status, result.out);
+    assert.match(result.check(id).line, pattern);
+  });
+}
+
+test("doctor: antigravity-role-names fails for a reserved overlay role", async () => {
+  world.box.write(
+    "ws/.agents/overlay/roles/research.md",
+    "---\nname: research\ndescription: d\ntier: fast\neffort: low\ntools: [read]\n---\n\nx\n",
+  );
+  const result = await doctor();
+  assert.equal(result.check("antigravity-role-names").status, "FAIL");
+  assert.match(
+    result.check("antigravity-role-names").line,
+    /\.agents\/overlay\/roles\/research\.md/,
+  );
+});
+
+test("doctor: antigravity checks are silent when the harness is off", async () => {
+  editKit((kit) => {
+    kit.harnesses.antigravity.enabled = false;
+  });
+  const result = await doctor();
+  assert.doesNotMatch(result.out, /antigravity-(models|role-names|tools)/);
+});
+
+const defaultSkillCases = [
+  [
+    "warns when a default skill is missing",
+    async () => {},
+    "WARN",
+    /diagram-design is a default skill and not installed; run mca update/,
+  ],
+  [
+    "ok when installed",
+    async () => {
+      await world.mca(["update", "--yes"], {
+        fetcher: fakeFetcher({ files: diagramFiles() }),
+      });
+    },
+    "OK",
+    /every default skill is installed or turned off/,
+  ],
+  [
+    "ok when turned off in kit.json",
+    async () => {
+      editKit((kit) => {
+        kit.skills = { thirdParty: { autoInstall: false } };
+      });
+    },
+    "OK",
+    /every default skill is installed or turned off/,
+  ],
+  [
+    "ok after skills remove",
+    async () => {
+      await world.mca(["update", "--yes"], {
+        fetcher: fakeFetcher({ files: diagramFiles() }),
+      });
+      await world.mca(["skills", "remove", "diagram-design"]);
+    },
+    "OK",
+    /every default skill is installed or turned off/,
+  ],
+];
+
+for (const [name, prepare, status, pattern] of defaultSkillCases) {
+  test(`doctor: default-skills ${name}`, async () => {
+    await prepare();
+    const result = await doctor();
+    assert.equal(result.check("default-skills").status, status, result.out);
+    assert.match(result.check("default-skills").line, pattern);
+  });
+}

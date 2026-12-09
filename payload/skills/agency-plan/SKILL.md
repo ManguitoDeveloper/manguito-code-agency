@@ -20,7 +20,17 @@ Any request beyond a trivial edit: new behavior, a change across files, anything
 7. Add-on roles (checkers, api, db, ui, data, motion, data-ops) are assigned only to steps that need them, with the reason in the step.
 8. Mark steps that touch auth, money, personal data or access control (security pass), steps that animate (motion pass) and steps with a screen (checker click-through).
 9. When `rules.workflow.humanPlanMirror` is on, follow with `agency-human-plan`.
-10. Present the plan path and open questions. Building starts only after the owner approves in their own message; another agent's approval never counts.
+10. Ask at once: the lead (not the planner) does not just report "plan ready". It asks the open questions and the approval in the harness question tool, per "Asking for approval". Building starts only after the owner's own Approve; another agent's approval never counts.
+
+## Asking for approval
+
+- **Tool per harness.** Claude Code: `AskUserQuestion`. Antigravity: `ask_question`. Other harnesses: their own multiple-choice tool. No tool, a non-interactive run, or a tool failure: the same questions as a numbered list in text, recommended option first, ending `Reply approve, revise, or not yet.`
+- **One tab per open question.** Header = the question's tab label; the recommended option first, marked "(Recommended)", then the other options. The harness adds the write-in.
+- **The approval tab, last.** Header `Plan`, question "Approve this plan?", options `Approve`, `Revise`, `Not yet`; none recommended. Give the plan path in the first tab.
+- **Rounds of 4.** At most 4 tabs per call. Extra questions go in rounds of 4; the `Plan` tab rides in the last round, or alone after a full one.
+- **What counts.** Only the owner's own `Approve`. A skipped question, a Claude dialog that closed on timeout, an Antigravity auto-answer or a write-in on the `Plan` tab is `Not yet`: nothing is built.
+- **After the answers.** Answers that change the plan go back to the planner, and the human mirror follows. `Approve` picked together with non-default answers still counts; the `Plan` tab is asked again, alone, only when an answer adds or removes a step. `Revise`: the note goes to the planner. `Not yet`: stop.
+- **Decision walk-throughs** use the same tabs, up to 4 per call, never one question per message.
 
 ## Rules
 

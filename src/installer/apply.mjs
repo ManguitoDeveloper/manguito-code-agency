@@ -48,6 +48,8 @@ import {
   sha256,
   workspaceEngineHome,
 } from "./manifest.mjs";
+import { migrateKitConfig } from "./kit-migrate.mjs";
+import { plainSteps } from "./steps.mjs";
 import { extractBlock } from "./md-block.mjs";
 import { hashInput, isSealed, readFolderInputs } from "./surface.mjs";
 import { configDocuments, isEmptyDocument, mergeDocument } from "./config.mjs";
@@ -168,6 +170,17 @@ function ensureDir(session, rel) {
   session.report.change("mkdir", rel);
 }
 
+function migrateKit(session, current) {
+  const { config, changed, kept } = migrateKitConfig(current);
+  if (changed.length > 0) {
+    writeKitConfig(session, config);
+    session.report.change("update", KIT_REL, changed.join(", "));
+  }
+  for (const { path, note } of kept) {
+    session.report.notice(`kit.json ${path} is hand-edited and kept; ${note}`);
+  }
+}
+
 export function seedWorkspace(session, { engineExplicit, harnessOverride }) {
   const { ws, confinement, report, payloadRoot } = session;
   const seedRoot = join(payloadRoot, "workspace");
@@ -195,6 +208,7 @@ export function seedWorkspace(session, { engineExplicit, harnessOverride }) {
       writeKitConfig(session, current);
       report.change("update", KIT_REL, "engine.home");
     }
+    migrateKit(session, current);
     if (harnessOverride) {
       report.notice(
         "--harness ignored: kit.json already exists; edit harnesses there",
@@ -620,12 +634,26 @@ export function writeLock(session) {
   }
 }
 
+function baseSteps(seedOptions) {
+  return [
+    ["Settling the core folder", settleCore],
+    ["Seeding the workspace files", (s) => seedWorkspace(s, seedOptions)],
+    ["Linking the core and skills", applyLinks],
+    ["Writing agent files", applySync],
+    ["Merging harness settings", applyConfig],
+  ];
+}
+
+export const INIT_STEP_COUNT = baseSteps({}).length + 2;
+
 export function convergeBase(session, seedOptions = {}) {
-  settleCore(session);
-  seedWorkspace(session, seedOptions);
-  applyLinks(session);
-  applySync(session);
-  applyConfig(session);
+  for (const [, run] of baseSteps(seedOptions)) run(session);
+}
+
+async function convergeBaseSteps(session, seedOptions, steps) {
+  for (const [label, run] of baseSteps(seedOptions)) {
+    await steps.step(label, () => run(session));
+  }
 }
 
 export function setConnector(session, name, enabled) {
@@ -689,6 +717,7 @@ export async function applyInit({
   engineExplicit,
   installSkills,
   inputs,
+  steps = plainSteps,
 }) {
   if (!isDeepStrictEqual(readFolderInputs(workspace), inputs)) {
     throw new InstallerError(
@@ -696,13 +725,15 @@ export async function applyInit({
       "settings or files in this folder changed after the plan was shown; nothing was changed, run mca init again to review them",
     );
   }
-  const installed = installVersion({
-    engineHome: engine.path,
-    packageRoot,
-    homedir,
-    workspace,
-    now,
-  });
+  const installed = await steps.step("Installing the engine version", () =>
+    installVersion({
+      engineHome: engine.path,
+      packageRoot,
+      homedir,
+      workspace,
+      now,
+    }),
+  );
   const session = openSession({
     workspace,
     engineDir: installed.engine,
@@ -713,13 +744,15 @@ export async function applyInit({
     vouched: vouchedHashes(packageRoot),
   });
   session.manifest.replaceInputs(inputs);
-  convergeBase(session, { engineExplicit, harnessOverride });
-  if (installSkills) await installSkills(session);
-  writeLock(session);
-  registerWorkspace({
-    workspacePath: session.ws,
-    engineHome: installed.engine,
-    homedir,
+  await convergeBaseSteps(session, { engineExplicit, harnessOverride }, steps);
+  if (installSkills) await installSkills(session, steps);
+  await steps.step("Signing the lock and registering the workspace", () => {
+    writeLock(session);
+    registerWorkspace({
+      workspacePath: session.ws,
+      engineHome: installed.engine,
+      homedir,
+    });
   });
   return { session, installed };
 }

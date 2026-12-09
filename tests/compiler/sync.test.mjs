@@ -421,7 +421,7 @@ for (const [name, path, kit, pattern] of tierCases) {
     run(workspace);
     const text = read(workspace, path);
     assert.doesNotMatch(text, pattern);
-    assert.match(text, /^effort: high$/m);
+    assert.equal(/^effort: high$/m.test(text), name === "claude");
   });
 }
 
@@ -445,10 +445,10 @@ const roleMapCases = [
     true,
   ],
   [
-    "antigravity maps xhigh to high",
+    "antigravity writes no effort",
     ".agents/agents/builder/agent.md",
-    /^effort: high$/m,
-    true,
+    /^effort:/m,
+    false,
   ],
   ["claude keeps xhigh", ".claude/agents/builder.md", /^effort: xhigh$/m, true],
   [

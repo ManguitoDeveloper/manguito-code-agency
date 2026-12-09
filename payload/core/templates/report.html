@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>{{title}}</title>
+    <style>
+      :root {
+        --bg: #ffffff;
+        --surface: #f5f6f8;
+        --text: #1b1f24;
+        --muted: #5b6470;
+        --line: #d9dde3;
+        --accent: #1f5fd6;
+        --good: #1a7f4b;
+        --warn: #9a6700;
+        --bad: #c0302b;
+        --sans:
+          system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+          sans-serif;
+        --mono:
+          ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+          monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #14171b;
+          --surface: #1d2127;
+          --text: #e8eaed;
+          --muted: #9aa3ae;
+          --line: #313740;
+          --accent: #6ea0ff;
+          --good: #4cc38a;
+          --warn: #e0b04a;
+          --bad: #ff7b72;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        -webkit-text-size-adjust: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.6 var(--sans);
+      }
+      .page {
+        max-width: 62rem;
+        margin: 0 auto;
+        padding: 2rem 1.25rem 4rem;
+      }
+      header.report-head {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 1.25rem;
+        margin-bottom: 1.5rem;
+      }
+      header.report-head h1 {
+        margin: 0 0 0.5rem;
+        font-size: 1.9rem;
+        line-height: 1.2;
+      }
+      .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.25rem;
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      .kind {
+        color: var(--accent);
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      nav.contents {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0.75rem 1.25rem;
+        margin-bottom: 2rem;
+      }
+      nav.contents h2 {
+        margin: 0 0 0.25rem;
+        font-size: 0.95rem;
+      }
+      nav.contents ol {
+        margin: 0;
+        padding-left: 1.25rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      section {
+        margin-bottom: 2.25rem;
+      }
+      h2 {
+        font-size: 1.4rem;
+        margin: 0 0 0.75rem;
+      }
+      h3 {
+        font-size: 1.1rem;
+        margin: 1.25rem 0 0.5rem;
+      }
+      p,
+      ul,
+      ol {
+        margin: 0 0 1rem;
+      }
+      code,
+      pre {
+        font-family: var(--mono);
+        font-size: 0.875em;
+      }
+      code {
+        background: var(--surface);
+        padding: 0.1em 0.35em;
+        border-radius: 4px;
+      }
+      pre {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0.75rem 1rem;
+        overflow-x: auto;
+      }
+      pre code {
+        background: none;
+        padding: 0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 0 0 1.25rem;
+        font-size: 0.925rem;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 0.5rem 0.75rem;
+        border-bottom: 1px solid var(--line);
+      }
+      th {
+        background: var(--surface);
+        font-weight: 600;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-left: 4px solid var(--accent);
+        border-radius: 8px;
+        padding: 0.75rem 1rem;
+        margin: 0 0 1rem;
+      }
+      .card.good {
+        border-left-color: var(--good);
+      }
+      .card.warn {
+        border-left-color: var(--warn);
+      }
+      .card.bad {
+        border-left-color: var(--bad);
+      }
+      .card h3 {
+        margin-top: 0;
+      }
+      figure {
+        margin: 0 0 1.5rem;
+        padding: 1rem;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        overflow-x: auto;
+      }
+      figure svg {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        margin: 0 auto;
+      }
+      figcaption {
+        margin-top: 0.5rem;
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      footer.report-foot {
+        border-top: 1px solid var(--line);
+        margin-top: 3rem;
+        padding-top: 1rem;
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+      @media print {
+        :root {
+          --bg: #ffffff;
+          --surface: #ffffff;
+          --text: #000000;
+          --muted: #333333;
+          --line: #bbbbbb;
+          --accent: #000000;
+        }
+        body {
+          font-size: 11pt;
+        }
+        .page {
+          max-width: none;
+          padding: 0;
+        }
+        section,
+        figure,
+        .card,
+        tr {
+          break-inside: avoid;
+        }
+        a {
+          color: inherit;
+          text-decoration: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="report-head">
+        <h1>{{title}}</h1>
+        <div class="meta">
+          <span class="kind">{{kind}}</span>
+          <span>{{source}}</span>
+          <span>{{date}}</span>
+        </div>
+      </header>
+      <nav class="contents" aria-label="Contents">
+        <h2>Contents</h2>
+        {{toc}}
+      </nav>
+      <main>{{body}}</main>
+      <footer class="report-foot">{{footer}}</footer>
+    </div>
+  </body>
+</html>

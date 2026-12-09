@@ -8,7 +8,7 @@
   },
   "tiers": {
     "claude": { "deep": "opus", "standard": "sonnet", "fast": "haiku" },
-    "antigravity": { "deep": "pro", "standard": "flash", "fast": "flash_lite" }
+    "antigravity": { "deep": "inherit", "standard": "inherit", "fast": "flash" }
   },
   "efforts": {
     "claude": {
@@ -16,12 +16,6 @@
       "medium": "medium",
       "high": "high",
       "xhigh": "xhigh"
-    },
-    "antigravity": {
-      "low": "low",
-      "medium": "medium",
-      "high": "high",
-      "xhigh": "high"
     }
   },
   "tools": {

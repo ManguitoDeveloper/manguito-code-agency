@@ -2,6 +2,8 @@
 
 Agent: read this page and follow the steps in order. Do not skip the questions to the user. Never run a remote script or apply anything until the user has said yes.
 
+Your shell is not interactive: every question `mca` would ask is answered no. Ask the user in chat (the question tool of your harness when it has one), and pass `--yes` only after the user said yes. Outside a terminal `mca` prints plain `[i/n] Label...` lines instead of a spinner and no banner; that is normal.
+
 Everything below is pinned to release `v0.1.2`. Do not swap the tag for `main` or any other ref.
 
 ```sh
@@ -48,7 +50,8 @@ Show the user the output in plain words:
 - the engine folder (default `~/Documents/Projects/.manguito-code-agency`; `--engine <dir>` or env `MCA_ENGINE_HOME` changes it; with a custom engine, set `MCA_ENGINE_HOME` in your shell, because `kit.json` alone does not select it)
 - the files that will be created or merged in the workspace (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.agents/`)
 - the links from the workspace into the engine
-- the third-party skills, each with its source repo and license
+- the third-party skills, each with its source repo and license; `diagram-design` is a default skill and appears in every plan (the report skill draws its graphics with it)
+- with Antigravity, one line `Antigravity models: deep inherit, standard inherit, fast flash`, and a line for any `kit.json` migration the run will make
 - every connector the folder's own `.agents/kit.json` enables, with its full command line, any `notify` command, any gate, guard, harness or tools setting it weakens, any third-party skill source or commit, and any file under `.agents/overlay/`: read these out loud, because they come from the folder and not from the kit
 
 Then ask: "Apply this plan?" Wait for a clear yes. A silent or unclear answer is a no.
@@ -78,6 +81,8 @@ Third-party skills: the catalog skills that match the stacks found in your repos
 
 Workspaces installed with 0.1.0 run guard-only until you run `$MCA init` once, because the kit now seals the folder's settings. Running `init` again also rewrites the old shell-form Claude hooks in place. To roll back, use the 0.1.2 CLI (`$MCA upgrade --rollback`); a 0.1.0 installer would add a second, old-style set of hooks.
 
+Default skills: `diagram-design` installs in every workspace, whatever the stack. If the user does not want it, they can pass `--no-third-party` now, or run `$MCA skills remove diagram-design` later, which turns it off for that workspace.
+
 Existing `AGENTS.md`, `CLAUDE.md` and `.claude/settings.json` are merged, not replaced, and the originals are backed up under `.agents/.backup/`.
 
 ## 5. Verify
@@ -87,16 +92,26 @@ $MCA status
 $MCA doctor
 ```
 
-`status` prints the workspace, the engine, the installed version, the enabled harnesses and the links. `doctor` prints one line per check and ends with `Doctor: no failures.` Report any `FAIL` line to the user with its message. Then confirm the agents and skills now listed by your harness.
+`status` prints the workspace, the engine, the installed version, the enabled harnesses and the links (in a terminal it opens with a banner). `doctor` prints one line per check and ends with `Doctor: no failures.` Report any `FAIL` line to the user with its message. Checks new in 0.2.0: `antigravity-models`, `antigravity-role-names`, `antigravity-tools` (Antigravity enabled only) and `default-skills` (`warn` when a default skill is not installed: run `$MCA update`). Then confirm the agents and skills now listed by your harness.
 
 Tell the user, in plain words, what was installed. Then tell them to open the next session from the workspace folder.
+
+## Antigravity models
+
+Antigravity accepts the model aliases `inherit`, `flash_lite`, `flash` and `pro`. The kit writes `inherit` for the deep and standard roles, so they run on the model and effort of your lead session, and `flash` for `explorer`, `device-checker` and `web-checker`. `init` prints these lines at its end. Tell the user:
+
+- Run the lead on Gemini 4 Neon: Medium for build-heavy sessions, High or XHigh for planning.
+- For `planner` or `security-auditor` on another model (Carbon, Claude Opus), open that role as its own session: `agy --agent planner --model <id from agy models>`. Only these two are offered as main agents.
+- Never pass a `Model` argument to `invoke_subagent`; the generated agent files say so.
+- Orchestrator as the lead: what `inherit` does there is unconfirmed.
 
 ## Windows
 
 - Use the npx line (`$MCA`). `install.sh` needs a POSIX shell, so on Windows paste the INSTALL.md line to your agent instead of using curl.
 - Node 22 or newer; `mca` checks it and stops with a message when it is older.
+- Old Windows consoles get an ASCII banner and spinner; outside a terminal the output is plain lines.
 - The workspace gets copies, not links, so no Developer Mode or elevated shell is needed. The engine's `current` pointer is a junction. `$MCA upgrade` refreshes the copies.
-- Third-party skills are written under `.agents/skills/` only. The `.claude/skills/<name>` link needs a link permission Windows does not give by default, so Claude Code does not see them (Antigravity does) and the install report says so. Copies come in the next release.
+- Third-party skills are written under `.agents/skills/` only. The `.claude/skills/<name>` link needs a link permission Windows does not give by default, so Claude Code does not see them (Antigravity does) and the install report says so. This includes `diagram-design`, so on Windows the report skill's graphics only work in Antigravity. Copies come in the next release.
 - Keep the engine under your user profile. `$MCA doctor` warns when it is outside it, or inside a OneDrive folder. If OneDrive moved your Documents folder, pass `--engine <dir>` with a folder outside OneDrive.
 - Claude Code 2.1.139 or newer is needed for the hooks (`$MCA doctor` shows `claude-version`). Antigravity on Windows is unverified.
 - Windows is tested in CI, not by hand.
@@ -104,10 +119,17 @@ Tell the user, in plain words, what was installed. Then tell them to open the ne
 ## Update
 
 ```sh
-$MCA upgrade
+$MCA update
 ```
 
-Use the new release's tag in `MCA` when a newer one exists. `upgrade` installs the new version into the shared engine once and re-syncs every workspace that points at it. A file you edited is not overwritten; the new version is written to `.agents/.upgrade/<path>.new`.
+Use the new release's tag in `MCA` when a newer one exists. `update` installs the new version into the shared engine once, re-syncs every workspace that points at it, then updates this workspace's third-party skills and offers any new default skill, each with its source and license. A file you edited is not overwritten; the new version is written to `.agents/.upgrade/<path>.new`.
+
+- Your shell cannot answer questions: ask the user, then add `--yes` to accept the skill installs and updates.
+- `--all` checks the skills of every workspace registered with the engine, not only this one.
+- Offline or without `git`, the engine and workspaces still update and the skill checks are skipped with a note.
+- With the curl path: `sh install.sh update` (or `curl -fsSL <url of install.sh> | sh -s -- update --yes`; stdin is the pipe, so the command cannot ask and every question is answered no without `--yes`). Only a first argument of `update` switches the command, and the git-work-tree refusal applies to `init` only.
+
+`$MCA upgrade` is the offline form: it moves the engine and re-syncs workspaces without fetching skills, and prints `New default skill <name>; run mca update there` for a workspace that lacks one.
 
 Undo the last upgrade:
 

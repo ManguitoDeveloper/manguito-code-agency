@@ -3,16 +3,47 @@ import { InstallerError, isInside } from "./confine.mjs";
 import {
   currentVersion,
   installVersion,
+  isLocalCheckout,
   listWorkspaces,
   requireEngine,
   rollback as rollbackEngine,
+  snapshotPackage,
+  versionId,
   vouchedHashes,
 } from "./engine.mjs";
 import { convergeBase, openSession, writeLock } from "./apply.mjs";
-import { isValidWorkspace } from "./manifest.mjs";
+import { effectiveKit, isValidWorkspace } from "./manifest.mjs";
+import { pendingDefaults } from "./skills.mjs";
+import { isSealed } from "./surface.mjs";
+import { plainSteps } from "./steps.mjs";
 import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 
-function syncWorkspace({ path, engineDir, homedir, now, vouched }) {
+function noteMissingDefaults(session) {
+  try {
+    const kit = effectiveKit(session.ws, session.payloadRoot);
+    for (const entry of pendingDefaults({
+      payloadRoot: session.payloadRoot,
+      kit,
+      manifest: session.manifest,
+      trusted: isSealed(session.ws, session.manifest.inputs),
+    })) {
+      session.report.notice(
+        `New default skill ${entry.name}; run mca update there`,
+      );
+    }
+  } catch (error) {
+    if (!(error instanceof InstallerError)) throw error;
+  }
+}
+
+function syncWorkspace({
+  path,
+  engineDir,
+  homedir,
+  now,
+  vouched,
+  noteDefaults,
+}) {
   if (!isValidWorkspace(path, engineDir)) {
     return {
       path,
@@ -29,6 +60,7 @@ function syncWorkspace({ path, engineDir, homedir, now, vouched }) {
       vouched,
     });
     convergeBase(session);
+    if (noteDefaults(path)) noteMissingDefaults(session);
     writeLock(session);
     return { path, status: "synced", report: session.report };
   } catch (error) {
@@ -40,22 +72,51 @@ function syncWorkspace({ path, engineDir, homedir, now, vouched }) {
   }
 }
 
-export function runUpgrade({
+async function syncStep(steps, args) {
+  const { path } = args;
+  try {
+    return await steps.step(`Syncing ${path}`, () => {
+      const synced = syncWorkspace(args);
+      if (synced.status === "error")
+        throw Object.assign(new Error(synced.reason), { synced });
+      return synced;
+    });
+  } catch (error) {
+    if (error.synced === undefined) throw error;
+    return error.synced;
+  }
+}
+
+function registeredCount(engineHome, homedir) {
+  try {
+    return listWorkspaces({ engineHome, homedir }).length;
+  } catch {
+    return 0;
+  }
+}
+
+export async function runUpgrade({
   engineHome,
   packageRoot,
   homedir = osHomedir(),
   now = Date.now,
   rollback = false,
   expect,
+  steps = plainSteps,
+  noteDefaults = () => true,
 }) {
   let result;
+  const expected = registeredCount(engineHome, homedir);
+  steps.add(expected);
   if (rollback) {
-    const moved = rollbackEngine({
-      engineHome,
-      homedir,
-      expect,
-      packageRoot,
-    });
+    const moved = await steps.step(`Switching the engine to ${expect}`, () =>
+      rollbackEngine({
+        engineHome,
+        homedir,
+        expect,
+        packageRoot,
+      }),
+    );
     result = {
       engine: moved.engine,
       from: moved.from,
@@ -65,12 +126,19 @@ export function runUpgrade({
       rotated: null,
     };
   } else {
-    const installed = installVersion({
-      engineHome,
-      packageRoot,
-      homedir,
-      now,
+    const target = versionId(snapshotPackage(packageRoot), {
+      local: isLocalCheckout(packageRoot),
     });
+    const installed = await steps.step(
+      `Switching the engine to ${target}`,
+      () =>
+        installVersion({
+          engineHome,
+          packageRoot,
+          homedir,
+          now,
+        }),
+    );
     result = {
       engine: installed.engine,
       from: installed.previous,
@@ -88,8 +156,20 @@ export function runUpgrade({
     );
   }
   const vouched = vouchedHashes(packageRoot);
-  result.workspaces = listWorkspaces({ engineHome: engineDir, homedir }).map(
-    (path) => syncWorkspace({ path, engineDir, homedir, now, vouched }),
-  );
+  const paths = listWorkspaces({ engineHome: engineDir, homedir });
+  steps.add(paths.length - expected);
+  result.workspaces = [];
+  for (const path of paths) {
+    result.workspaces.push(
+      await syncStep(steps, {
+        path,
+        engineDir,
+        homedir,
+        now,
+        vouched,
+        noteDefaults,
+      }),
+    );
+  }
   return result;
 }

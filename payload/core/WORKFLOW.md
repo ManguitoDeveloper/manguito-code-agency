@@ -15,7 +15,8 @@ The full loop behind the short rule in `AGENTS.md`. The user gives requirements;
 - The plan's step table: `Step | Owner | Lane | Needs | Touches | Est.`, plus a critical-path line.
 - The planner assigns add-on roles only to steps that need them, and marks steps that need security, motion or a checker pass.
 - The human mirror (`templates/human-plan/`) is written right after the plan when `rules.workflow.humanPlanMirror` is on.
-- The owner approves in their own message. No product code before that.
+- When the plan (and mirror) is ready, the lead asks for approval at once in the harness question tool: one tab per open question, then a `Plan` tab. See `agency-plan`. Any decision walk-through also uses tabs of up to 4, never one question per message.
+- Only the owner's own Approve counts; a skipped or timed-out question is Not yet. No product code before approval.
 - Findings from later reviews are folded back into the plan, and the mirror is updated.
 
 ## 3. Build

@@ -43,3 +43,16 @@ test("MCA-54: uninstall keeps a role file that lost the generated marker", async
   assert.equal(result.code, 0, result.err);
   assert.equal(world.read(ROLE), "mine now\n");
 });
+
+test("a reserved overlay role name fails init and names the overlay file", async () => {
+  const fresh = makeWorld();
+  fresh.box.write(
+    "ws/.agents/overlay/roles/research.md",
+    ROLE_TEXT.replace(/myrole/g, "research"),
+  );
+  const result = await fresh.mca([...quiet, "--trust-kit-json"]);
+  assert.equal(result.code, 1);
+  assert.equal(fresh.exists(".agents/kit.lock.json"), false);
+  assert.match(result.err, /\.agents\/overlay\/roles\/research\.md/);
+  fresh.cleanup();
+});

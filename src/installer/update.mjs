@@ -1,0 +1,181 @@
+import { homedir as osHomedir } from "node:os";
+import { InstallerError } from "./confine.mjs";
+import { requireEngine } from "./engine.mjs";
+import { openSession, writeLock } from "./apply.mjs";
+import { effectiveKit } from "./manifest.mjs";
+import {
+  NETWORK_CODES,
+  installFetched,
+  loadCatalog,
+  pendingDefaults,
+  updateSkills,
+} from "./skills.mjs";
+import { isSealed } from "./surface.mjs";
+import { runUpgrade } from "./upgrade.mjs";
+import { plainSteps } from "./steps.mjs";
+
+const OFFLINE_NOTE = "Note: skill checks skipped (offline or git unavailable).";
+const NOT_INTERACTIVE_NOTE =
+  "Note: this shell is not interactive, so every question was answered no; rerun with --yes to accept.";
+const OUTSIDE_NOTE =
+  "Note: run mca update inside a workspace to update its skills.";
+
+const PINNED_NOTE = "(pinned by kit.json, not the catalog)";
+
+function sourceLine(entry) {
+  const pinned = entry.pinned ? `  ${PINNED_NOTE}` : "";
+  return `New default skill: ${entry.name}  ${entry.repo}@${entry.commit.slice(0, 8)}  license ${entry.license}  https://github.com/${entry.repo}/tree/${entry.commit}${pinned}`;
+}
+
+async function offerDefaults(session, { kit, trusted, io, fetcher, steps }) {
+  const failures = [];
+  for (const entry of pendingDefaults({
+    payloadRoot: session.payloadRoot,
+    kit,
+    manifest: session.manifest,
+    trusted,
+  })) {
+    io.print(sourceLine(entry));
+    const accepted = await io.confirm(
+      `Install ${entry.name} (${entry.license})?`,
+      { explicit: entry.pinned },
+    );
+    if (!accepted) continue;
+    steps.add(1);
+    try {
+      await steps.step(`Installing ${entry.name}`, async () => {
+        const files = await fetcher.fetch({
+          repo: entry.repo,
+          path: entry.path,
+          commit: entry.commit,
+        });
+        installFetched(session, entry, files);
+      });
+    } catch (error) {
+      if (!(error instanceof InstallerError)) throw error;
+      if (NETWORK_CODES.has(error.code)) throw error;
+      failures.push(`${error.message} [${error.code}]`);
+    }
+  }
+  return failures;
+}
+
+async function updateWorkspaceSkills(path, context) {
+  const { engineDir, homedir, now, fetcher, io, steps } = context;
+  const session = openSession({ workspace: path, engineDir, homedir, now });
+  const kit = effectiveKit(session.ws, session.payloadRoot);
+  const trusted = isSealed(session.ws, session.manifest.inputs);
+  const catalog = loadCatalog(session.payloadRoot, kit, { trusted });
+  const outcome = { offline: false, failures: [] };
+  const attempt = async (work) => {
+    try {
+      await work();
+    } catch (error) {
+      if (!(error instanceof InstallerError)) throw error;
+      if (NETWORK_CODES.has(error.code)) outcome.offline = true;
+      else outcome.failures.push(`${error.message} [${error.code}]`);
+    }
+  };
+  try {
+    await attempt(async () => {
+      const count = await updateSkills(session, {
+        catalog,
+        fetcher,
+        confirm: io.confirm,
+        print: io.print,
+        steps,
+      });
+      if (count > 0) io.print(`Updated ${count} skill(s).`);
+    });
+    if (!outcome.offline) {
+      await attempt(async () => {
+        outcome.failures.push(
+          ...(await offerDefaults(session, {
+            kit,
+            trusted,
+            io,
+            fetcher,
+            steps,
+          })),
+        );
+      });
+    }
+  } finally {
+    writeLock(session);
+  }
+  io.report(session.report);
+  return outcome;
+}
+
+function skillTargets({ upgrade, workspace, all, io }) {
+  const synced = upgrade.workspaces
+    .filter((item) => item.status === "synced")
+    .map((item) => item.path);
+  if (all) return synced;
+  if (workspace === null) {
+    io.print(OUTSIDE_NOTE);
+    return [];
+  }
+  if (!synced.includes(workspace)) {
+    io.print(
+      `Note: ${workspace} is not registered with this engine or did not sync; run mca init there.`,
+    );
+    return [];
+  }
+  return [workspace];
+}
+
+export async function runUpdate({
+  engineHome,
+  packageRoot,
+  homedir = osHomedir(),
+  now = Date.now,
+  steps = plainSteps,
+  workspace = null,
+  all = false,
+  yes = false,
+  interactive = true,
+  fetcher,
+  io,
+}) {
+  const upgrade = await runUpgrade({
+    engineHome,
+    packageRoot,
+    homedir,
+    now,
+    steps,
+    noteDefaults: (path) => !all && path !== workspace,
+  });
+  io.upgraded(upgrade);
+  const engineDir = requireEngine({ engineHome: upgrade.engine, homedir });
+  let asked = 0;
+  const confirm = async (question, { explicit = false } = {}) => {
+    if (yes && !explicit) return true;
+    asked += 1;
+    if (!interactive) return false;
+    return io.confirm(question);
+  };
+  const context = {
+    engineDir,
+    homedir,
+    now,
+    fetcher,
+    steps,
+    io: { ...io, confirm },
+  };
+  const failures = [];
+  let offline = false;
+  for (const path of skillTargets({ upgrade, workspace, all, io })) {
+    if (all) io.print(`Skills in ${path}`);
+    const outcome = await updateWorkspaceSkills(path, context);
+    failures.push(...outcome.failures);
+    if (outcome.offline) {
+      offline = true;
+      break;
+    }
+  }
+  if (offline) io.print(OFFLINE_NOTE);
+  if (asked > 0 && !interactive) io.print(NOT_INTERACTIVE_NOTE);
+  for (const failure of failures) io.printError(`mca: ${failure}`);
+  return { upgrade, failed: failures.length > 0 };
+}

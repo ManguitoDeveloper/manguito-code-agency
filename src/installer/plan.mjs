@@ -21,6 +21,8 @@ import { loadCatalog } from "./skills.mjs";
 import { formatSurface, reviewFolder } from "./surface.mjs";
 import { locateBlock } from "./md-block.mjs";
 import { parseJsonObject } from "./json-merge.mjs";
+import { migrateKitConfig } from "./kit-migrate.mjs";
+import { mergeKit } from "../../payload/core/lib/compiler/kit.mjs";
 import { planSync } from "../../payload/core/lib/compiler/sync.mjs";
 
 export const ROTATION_PLAN_LINE =
@@ -75,8 +77,15 @@ export function describeEngine({ path, versionId }) {
     : `switch current to existing version ${versionId}`;
 }
 
-function describeKit(workspace) {
+function describeKit(workspace, migration) {
   const exists = existsSync(join(workspace, KIT_REL));
+  if (migration !== null && migration.changed.length > 0) {
+    return {
+      action: "update",
+      path: KIT_REL,
+      detail: `migrate ${migration.changed.join(", ")} to the 0.2.0 default`,
+    };
+  }
   return {
     action: exists ? "keep" : "create",
     path: KIT_REL,
@@ -96,7 +105,12 @@ export function buildPlan({
   harnessOverride,
 }) {
   const payloadRoot = join(packageRoot, "payload");
-  const kit = effectiveKit(workspace, payloadRoot, { harnessOverride });
+  const own = readKitConfig(workspace);
+  const migration = own === null ? null : migrateKitConfig(own);
+  const kit =
+    migration === null
+      ? effectiveKit(workspace, payloadRoot, { harnessOverride })
+      : mergeKit(loadDefaults(payloadRoot), migration.config);
   const manifest = createManifest(
     readInitLock(workspace, engineRoot ?? engine.path),
   );
@@ -152,8 +166,12 @@ export function buildPlan({
     },
     versionId,
     harnesses: detection.harnesses,
+    antigravityModels:
+      kit.harnesses?.antigravity?.enabled === true
+        ? kit.tiers?.antigravity
+        : undefined,
     unsupported: detection.unsupported,
-    items: [describeKit(workspace), ...links, ...generated, ...json],
+    items: [describeKit(workspace, migration), ...links, ...generated, ...json],
     kitExisted: existsSync(join(workspace, KIT_REL)),
     surface: reviewFolder({
       workspace,
@@ -221,6 +239,12 @@ export function formatPlan(plan) {
       `Versions in the engine not vouched by this release: ${plan.engine.unvouched.join(", ")} (moved out of versions/ into quarantine/)`,
       ROTATION_PLAN_LINE,
     );
+  }
+  if (plan.antigravityModels !== undefined) {
+    const models = Object.entries(plan.antigravityModels)
+      .map(([tier, model]) => `${tier} ${model === "" ? "(omitted)" : model}`)
+      .join(", ");
+    lines.push(`Antigravity models: ${models}`);
   }
   lines.push("Plan:", ...summarizeItems(plan.items));
   lines.push(...formatSurface(plan.surface));

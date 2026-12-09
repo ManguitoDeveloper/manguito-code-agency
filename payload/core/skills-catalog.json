@@ -8,7 +8,8 @@
       "license": "MIT",
       "stacks": ["ui"],
       "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
-      "autoInstall": true
+      "autoInstall": true,
+      "default": false
     },
     {
       "name": "animation-performance",
@@ -17,7 +18,8 @@
       "license": "MIT",
       "stacks": ["ui"],
       "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
-      "autoInstall": true
+      "autoInstall": true,
+      "default": false
     },
     {
       "name": "animate",
@@ -26,7 +28,8 @@
       "license": "MIT",
       "stacks": ["ui"],
       "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
-      "autoInstall": true
+      "autoInstall": true,
+      "default": false
     },
     {
       "name": "animate-expo",
@@ -35,7 +38,8 @@
       "license": "MIT",
       "stacks": ["expo"],
       "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
-      "autoInstall": true
+      "autoInstall": true,
+      "default": false
     },
     {
       "name": "gestures",
@@ -44,7 +48,8 @@
       "license": "MIT",
       "stacks": ["expo", "react-native"],
       "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
-      "autoInstall": true
+      "autoInstall": true,
+      "default": false
     },
     {
       "name": "impeccable",
@@ -53,7 +58,8 @@
       "license": "Apache-2.0",
       "stacks": ["ui", "web-ui"],
       "commit": "e6337ac1b950fffdc5df80c4fe818a2a7b28ae29",
-      "autoInstall": true
+      "autoInstall": true,
+      "default": false
     },
     {
       "name": "vercel-react-native-skills",
@@ -62,7 +68,8 @@
       "license": "MIT",
       "stacks": ["expo", "react-native"],
       "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
-      "autoInstall": true
+      "autoInstall": true,
+      "default": false
     },
     {
       "name": "react-native-best-practices",
@@ -71,6 +78,17 @@
       "license": "MIT",
       "stacks": ["expo", "react-native"],
       "commit": "59e9d17446a248b21d86f078fcd0bd2d36db1ca4",
+      "autoInstall": true,
+      "default": false
+    },
+    {
+      "name": "diagram-design",
+      "repo": "cathrynlavery/diagram-design",
+      "path": "skills/diagram-design",
+      "license": "MIT",
+      "stacks": [],
+      "default": true,
+      "commit": "c3865e1ff9fad11172e1fc3316ce6b30112c878e",
       "autoInstall": true
     }
   ]

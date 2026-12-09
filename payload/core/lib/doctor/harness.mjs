@@ -1,6 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { antigravityHooks } from "../compiler/hooks/antigravity.mjs";
+import {
+  ALLOWED_TIERS,
+  KNOWN_TOOLS,
+  RESERVED_NAMES,
+} from "../compiler/targets/antigravity.mjs";
 import { claudeHooks } from "../compiler/hooks/claude.mjs";
 import { claudeSettingsRel, mcpRel } from "../compiler/settings/claude.mjs";
 import {
@@ -9,9 +15,16 @@ import {
   readConnectors,
 } from "../compiler/settings/connectors.mjs";
 import { parseJsonObject } from "../json-object.mjs";
+import { overlayNames } from "../safe-path.mjs";
 import { checkClaudeVersion, detectClaudeVersion } from "./claude-version.mjs";
 
 const ANTIGRAVITY_HOOKS_REL = ".agents/hooks.json";
+const OVERLAY_ROLES_REL = ".agents/overlay/roles";
+const OLD_ANTIGRAVITY_TIERS = {
+  deep: "pro",
+  standard: "flash",
+  fast: "flash_lite",
+};
 
 function readJsonObject(path) {
   if (!existsSync(path)) return null;
@@ -139,8 +152,79 @@ export function checkClaude(add, ctx) {
   checkUserConnectors(add, ctx.homedir);
 }
 
+function checkModels(add, kit) {
+  const tiers = kit.tiers?.antigravity ?? {};
+  const bad = Object.entries(tiers).filter(
+    ([, value]) =>
+      value !== "" && !ALLOWED_TIERS.includes(String(value).toLowerCase()),
+  );
+  if (bad.length > 0) {
+    const [tier, value] = bad[0];
+    add(
+      "antigravity-models",
+      "fail",
+      `tiers.antigravity.${tier} "${String(value)}" is not one of ${ALLOWED_TIERS.join(", ")}; Antigravity skips an agent with any other model`,
+    );
+    return;
+  }
+  if (isDeepStrictEqual(tiers, OLD_ANTIGRAVITY_TIERS)) {
+    add(
+      "antigravity-models",
+      "warn",
+      "tiers.antigravity is still the 0.1.x default (deep pro, standard flash, fast flash_lite); run mca upgrade",
+    );
+    return;
+  }
+  const text = Object.entries(tiers)
+    .map(([tier, value]) => `${tier} ${value === "" ? "(omitted)" : value}`)
+    .join(", ");
+  add("antigravity-models", "ok", text);
+}
+
+function overlayFiles(ws) {
+  try {
+    return overlayNames(ws, OVERLAY_ROLES_REL);
+  } catch {
+    return [];
+  }
+}
+
+function checkRoleNames(add, ws) {
+  const reserved = overlayFiles(ws).filter((file) =>
+    RESERVED_NAMES.includes(file.slice(0, -3).toLowerCase()),
+  );
+  if (reserved.length === 0) {
+    add("antigravity-role-names", "ok", "no overlay role uses a reserved name");
+    return;
+  }
+  add(
+    "antigravity-role-names",
+    "fail",
+    `${reserved.map((file) => `${OVERLAY_ROLES_REL}/${file}`).join(", ")} uses a name Antigravity reserves (${RESERVED_NAMES.join(", ")}); rename it`,
+  );
+}
+
+function checkTools(add, kit) {
+  const mapped = Object.values(kit.tools?.antigravity ?? {}).flat();
+  const unknown = [...new Set(mapped)].filter(
+    (name) => !KNOWN_TOOLS.includes(name),
+  );
+  if (unknown.length === 0) {
+    add("antigravity-tools", "ok", "every mapped tool name is known");
+    return;
+  }
+  add(
+    "antigravity-tools",
+    "warn",
+    `tools.antigravity has names unknown to the kit: ${unknown.join(", ")}; an unknown tool name can hang a subagent`,
+  );
+}
+
 export function checkAntigravity(add, { ws, kit }) {
   if (kit.harnesses?.antigravity?.enabled !== true) return;
+  checkModels(add, kit);
+  checkRoleNames(add, ws);
+  checkTools(add, kit);
   const doc = readJsonObject(join(ws, ANTIGRAVITY_HOOKS_REL));
   const missing =
     doc === undefined

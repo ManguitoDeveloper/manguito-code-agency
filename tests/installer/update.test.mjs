@@ -1,0 +1,447 @@
+import { test, describe, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { InstallerError } from "../../src/installer/confine.mjs";
+import { currentVersion } from "../../src/installer/engine.mjs";
+import {
+  DIAGRAM,
+  SHA_B,
+  clonePackage,
+  diagramFiles,
+  failFetchOnce,
+  fakeFetcher,
+  makeWorld,
+  repoRelease,
+} from "../helpers/mca-fixture.mjs";
+
+const SOURCE_LINE = `New default skill: diagram-design  ${DIAGRAM.repo}@${DIAGRAM.commit.slice(0, 8)}  license ${DIAGRAM.license}  https://github.com/${DIAGRAM.repo}/tree/${DIAGRAM.commit}`;
+const QUESTION = "Install diagram-design (MIT)?";
+const SKILL_FILE = ".agents/skills/diagram-design/SKILL.md";
+const quiet = ["init", "--yes", "--no-third-party"];
+
+const fetcherFor = (extra = {}) =>
+  fakeFetcher({ files: diagramFiles(), ...extra });
+
+const kitEntry = (extra = {}) => ({
+  name: "diagram-design",
+  repo: DIAGRAM.repo,
+  path: DIAGRAM.path,
+  license: DIAGRAM.license,
+  commit: "0".repeat(40),
+  autoInstall: true,
+  ...extra,
+});
+
+const mergeKit = (root, skills) => {
+  const file = join(root, ".agents", "kit.json");
+  const kit = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  writeFileSync(
+    file,
+    JSON.stringify({ ...kit, skills: { thirdParty: skills } }),
+  );
+};
+
+let world;
+
+beforeEach(async () => {
+  world = makeWorld();
+  await world.mca(quiet);
+});
+
+afterEach(() => world.cleanup());
+
+function recorder(answer) {
+  const asked = [];
+  return {
+    asked,
+    confirm: async (question) => {
+      asked.push(question);
+      return answer;
+    },
+  };
+}
+
+const installedCommit = (lock) =>
+  lock.thirdParty.find((item) => item.name === "diagram-design")?.commit;
+
+describe("the engine step", () => {
+  test("moves the engine and syncs every registered workspace like upgrade", async () => {
+    const second = world.addWorkspace("ws2");
+    await world.mca([...quiet, "--workspace", second]);
+    const pkg = clonePackage(world.box, {
+      version: "9.9.9",
+      lists: [repoRelease],
+    });
+    const result = await world.mca(["update"], {
+      packageRoot: pkg,
+      fetcher: fetcherFor(),
+      ...recorder(false),
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.equal(currentVersion(world.engine), "9.9.9");
+    assert.equal(world.lock().engineVersion, "9.9.9");
+    assert.match(result.out, /Engine .+ -> 9\.9\.9/);
+    assert.match(result.out, new RegExp(`Workspace ${world.ws}: synced`));
+    assert.match(result.out, new RegExp(`Workspace ${second}: synced`));
+  });
+});
+
+describe("the default skill offer", () => {
+  test("prints source and license, asks, and installs at the pinned commit on yes", async () => {
+    const fetcher = fetcherFor();
+    const answers = recorder(true);
+    const result = await world.mca(["update"], { fetcher, ...answers });
+    assert.equal(result.code, 0, result.err);
+    assert.ok(result.out.includes(SOURCE_LINE), result.out);
+    assert.deepEqual(answers.asked, [QUESTION]);
+    assert.deepEqual(fetcher.calls.fetch, [
+      { repo: DIAGRAM.repo, path: DIAGRAM.path, commit: DIAGRAM.commit },
+    ]);
+    assert.equal(world.exists(SKILL_FILE), true);
+    assert.equal(installedCommit(world.lock()), DIAGRAM.commit);
+  });
+
+  test("installs nothing on no", async () => {
+    const fetcher = fetcherFor();
+    const result = await world.mca(["update"], {
+      fetcher,
+      ...recorder(false),
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.ok(result.out.includes(SOURCE_LINE));
+    assert.equal(fetcher.calls.fetch.length, 0);
+    assert.equal(world.exists(SKILL_FILE), false);
+  });
+
+  test("is not offered again once installed", async () => {
+    await world.mca(["update"], { fetcher: fetcherFor(), ...recorder(true) });
+    const answers = recorder(true);
+    const result = await world.mca(["update"], {
+      fetcher: fetcherFor({ heads: { [DIAGRAM.repo]: DIAGRAM.commit } }),
+      ...answers,
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.deepEqual(answers.asked, []);
+    assert.doesNotMatch(result.out, /New default skill/);
+  });
+
+  const suppressed = [
+    [
+      "after skills remove",
+      async () => {
+        await world.mca(["update"], {
+          fetcher: fetcherFor(),
+          ...recorder(true),
+        });
+        await world.mca(["skills", "remove", "diagram-design"]);
+      },
+    ],
+    [
+      "when kit.json turns third-party installs off",
+      async () => mergeKit(world.ws, { autoInstall: false }),
+    ],
+  ];
+
+  for (const [name, setup] of suppressed) {
+    test(`is not offered ${name}`, async () => {
+      await setup();
+      const answers = recorder(true);
+      const result = await world.mca(["update"], {
+        fetcher: fetcherFor(),
+        ...answers,
+      });
+      assert.equal(result.code, 0, result.err);
+      assert.deepEqual(answers.asked, []);
+      assert.equal(world.exists(SKILL_FILE), false);
+    });
+  }
+
+  test("--yes accepts without asking and still prints the license line", async () => {
+    const answers = recorder(false);
+    const result = await world.mca(["update", "--yes"], {
+      fetcher: fetcherFor(),
+      ...answers,
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.ok(result.out.includes(SOURCE_LINE));
+    assert.deepEqual(answers.asked, []);
+    assert.equal(world.exists(SKILL_FILE), true);
+  });
+
+  test("a non-interactive run without --yes installs nothing and names --yes", async () => {
+    const fetcher = fetcherFor();
+    const result = await world.mca(["update"], {
+      fetcher,
+      interactive: false,
+      ...recorder(false),
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.match(result.out, /Note: .*--yes/);
+    assert.equal(fetcher.calls.fetch.length, 0);
+    assert.equal(world.exists(SKILL_FILE), false);
+  });
+
+  test("a fetched folder that is not a skill fails the run with code 1", async () => {
+    const result = await world.mca(["update", "--yes"], {
+      fetcher: fakeFetcher({
+        files: { [`${DIAGRAM.repo}/${DIAGRAM.path}`]: [["README.md", "x"]] },
+      }),
+    });
+    assert.equal(result.code, 1);
+    assert.match(result.err, /SKILL_MISSING/);
+    assert.equal(world.exists(SKILL_FILE), false);
+  });
+});
+
+const PINNED_NOTE = "(pinned by kit.json, not the catalog)";
+
+describe("the commit a default skill installs at", () => {
+  test("an unsealed kit.json cannot move it off the catalog pin", async () => {
+    mergeKit(world.ws, { entries: [kitEntry()] });
+    const fetcher = fetcherFor();
+    const result = await world.mca(["update", "--yes"], { fetcher });
+    assert.equal(result.code, 0, result.err);
+    assert.deepEqual(fetcher.calls.fetch, [
+      { repo: DIAGRAM.repo, path: DIAGRAM.path, commit: DIAGRAM.commit },
+    ]);
+    assert.ok(result.out.includes(SOURCE_LINE));
+    assert.ok(!result.out.includes(PINNED_NOTE));
+  });
+
+  describe("a sealed kit.json that pins another commit", () => {
+    let sealed;
+
+    beforeEach(async () => {
+      sealed = makeWorld();
+      sealed.box.write(
+        "ws/.agents/kit.json",
+        JSON.stringify({
+          skills: { thirdParty: { entries: [kitEntry({ commit: SHA_B })] } },
+        }),
+      );
+      const init = await sealed.mca([...quiet, "--trust-kit-json"]);
+      assert.equal(init.code, 0, init.err);
+    });
+
+    afterEach(() => sealed.cleanup());
+
+    test("is labelled and asked about even under --yes", async () => {
+      const fetcher = fetcherFor();
+      const answers = recorder(true);
+      const result = await sealed.mca(["update", "--yes"], {
+        fetcher,
+        ...answers,
+      });
+      assert.equal(result.code, 0, result.err);
+      assert.match(result.out, new RegExp(`@${SHA_B.slice(0, 8)}.*pinned by`));
+      assert.ok(result.out.includes(PINNED_NOTE));
+      assert.deepEqual(answers.asked, [QUESTION]);
+      assert.equal(fetcher.calls.fetch[0].commit, SHA_B);
+    });
+
+    test("is not installed when the answer is no", async () => {
+      const fetcher = fetcherFor();
+      const result = await sealed.mca(["update", "--yes"], {
+        fetcher,
+        ...recorder(false),
+      });
+      assert.equal(result.code, 0, result.err);
+      assert.equal(fetcher.calls.fetch.length, 0);
+      assert.equal(sealed.exists(SKILL_FILE), false);
+    });
+
+    test("is not installed by a non-interactive --yes", async () => {
+      const fetcher = fetcherFor();
+      const result = await sealed.mca(["update", "--yes"], {
+        fetcher,
+        interactive: false,
+      });
+      assert.equal(result.code, 0, result.err);
+      assert.equal(fetcher.calls.fetch.length, 0);
+    });
+  });
+});
+
+describe("installed skills", () => {
+  test("a newer upstream commit prints the diff and asks before updating", async () => {
+    await world.mca(["update", "--yes"], { fetcher: fetcherFor() });
+    const answers = recorder(true);
+    const result = await world.mca(["update"], {
+      fetcher: fetcherFor({
+        files: diagramFiles("v2"),
+        heads: { [DIAGRAM.repo]: SHA_B },
+      }),
+      ...answers,
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.match(result.out, /diagram-design: c3865e1f -> bbbbbbbb/);
+    assert.match(result.out, /compare: https:\/\/github\.com\//);
+    assert.deepEqual(answers.asked, ["Update diagram-design?"]);
+    assert.equal(installedCommit(world.lock()), SHA_B);
+    assert.match(world.read(SKILL_FILE), /v2/);
+  });
+});
+
+describe("partial failures", () => {
+  const ANIMATE = "emilkowalski/skills";
+  const animateFiles = (note) => ({
+    [`${ANIMATE}/skills/animate`]: [
+      ["SKILL.md", `---\nname: animate\ndescription: d\n---\n${note}\n`],
+    ],
+  });
+  const withAnimate = (extra = {}) =>
+    fakeFetcher({
+      files: { ...diagramFiles(), ...animateFiles("v2") },
+      heads: { [ANIMATE]: SHA_B },
+      ...extra,
+    });
+  const animateCommit = (lock) =>
+    lock.thirdParty.find((item) => item.name === "animate")?.commit;
+
+  beforeEach(async () => {
+    const added = await world.mca(["skills", "add", "animate"], {
+      fetcher: fakeFetcher({ files: animateFiles("v1") }),
+    });
+    assert.equal(added.code, 0, added.err);
+  });
+
+  test("a skill that fails to update does not stop the default skill offer", async () => {
+    const result = await world.mca(["update", "--yes"], {
+      fetcher: withAnimate({
+        files: {
+          ...diagramFiles(),
+          [`${ANIMATE}/skills/animate`]: [["README.md", "x"]],
+        },
+      }),
+    });
+    assert.equal(result.code, 1);
+    assert.match(result.err, /SKILL_MISSING/);
+    assert.equal(world.exists(SKILL_FILE), true);
+    assert.equal(installedCommit(world.lock()), DIAGRAM.commit);
+  });
+
+  test("an unexpected error in the offer still records the skills already updated", async () => {
+    const fetcher = failFetchOnce(
+      withAnimate(),
+      () => new TypeError("boom"),
+      ({ repo }) => repo === DIAGRAM.repo,
+    );
+    const result = await world.mca(["update", "--yes"], { fetcher });
+    assert.notEqual(result.code, 0);
+    assert.equal(animateCommit(world.lock()), SHA_B);
+    assert.match(world.read(".agents/skills/animate/SKILL.md"), /v2/);
+  });
+
+  test("--all keeps going when one workspace fails and exits 1", async () => {
+    const second = world.addWorkspace("ws2");
+    await world.mca([...quiet, "--workspace", second]);
+    const fetcher = failFetchOnce(
+      withAnimate(),
+      () => new InstallerError("GIT_FAILED", "disk full"),
+      ({ repo }) => repo === DIAGRAM.repo,
+    );
+    const result = await world.mca(["update", "--all", "--yes"], { fetcher });
+    assert.equal(result.code, 1);
+    assert.match(result.err, /disk full \[GIT_FAILED\]/);
+    assert.equal(world.exists(SKILL_FILE), false);
+    assert.equal(existsSync(join(second, SKILL_FILE)), true);
+  });
+});
+
+describe("where it runs", () => {
+  test("outside a workspace it upgrades the engine only and says so", async () => {
+    const fetcher = fetcherFor();
+    const result = await world.mca(["update"], {
+      cwd: world.box.mkdir("elsewhere"),
+      fetcher,
+      ...recorder(true),
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.match(result.out, /Workspace .+: synced/);
+    assert.match(
+      result.out,
+      /Note: run mca update inside a workspace to update its skills\./,
+    );
+    assert.equal(fetcher.calls.fetch.length, 0);
+    assert.equal(fetcher.calls.head.length, 0);
+  });
+
+  test("offline it notes the skipped checks and exits 0", async () => {
+    await world.mca(["update", "--yes"], { fetcher: fetcherFor() });
+    const result = await world.mca(["update", "--yes"], {
+      fetcher: fakeFetcher({ offline: true }),
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.match(
+      result.out,
+      /Note: skill checks skipped \(offline or git unavailable\)\./,
+    );
+  });
+
+  test("offline with a default skill pending notes it and exits 0", async () => {
+    const result = await world.mca(["update", "--yes"], {
+      fetcher: fakeFetcher({ offline: true }),
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.match(result.out, /Note: skill checks skipped/);
+    assert.equal(world.exists(SKILL_FILE), false);
+  });
+
+  test("--rollback is a usage error that names upgrade --rollback", async () => {
+    const result = await world.mca(["update", "--rollback"]);
+    assert.equal(result.code, 2);
+    assert.match(result.err, /mca upgrade --rollback/);
+  });
+});
+
+describe("--all", () => {
+  let second;
+
+  const secondHas = () => existsSync(join(second, SKILL_FILE));
+
+  beforeEach(async () => {
+    second = world.addWorkspace("ws2");
+    await world.mca([...quiet, "--workspace", second]);
+  });
+
+  test("without it only the current workspace is offered the skill", async () => {
+    const answers = recorder(true);
+    await world.mca(["update"], { fetcher: fetcherFor(), ...answers });
+    assert.deepEqual(answers.asked, [QUESTION]);
+    assert.equal(world.exists(SKILL_FILE), true);
+    assert.equal(secondHas(), false);
+  });
+
+  test("with it every registered workspace gets one question round", async () => {
+    const answers = recorder(true);
+    const result = await world.mca(["update", "--all"], {
+      fetcher: fetcherFor(),
+      ...answers,
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.deepEqual(answers.asked, [QUESTION, QUESTION]);
+    assert.equal(world.exists(SKILL_FILE), true);
+    assert.equal(secondHas(), true);
+    assert.ok(result.out.includes(`Skills in ${world.ws}`));
+    assert.ok(result.out.includes(`Skills in ${second}`));
+  });
+
+  test("with it, outside a workspace, still updates every registered one", async () => {
+    const result = await world.mca(["update", "--all", "--yes"], {
+      cwd: world.box.mkdir("elsewhere"),
+      fetcher: fetcherFor(),
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.equal(world.exists(SKILL_FILE), true);
+    assert.equal(secondHas(), true);
+  });
+
+  test("offline it prints the note once and exits 0", async () => {
+    const result = await world.mca(["update", "--all", "--yes"], {
+      fetcher: fakeFetcher({ offline: true }),
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.equal(result.out.match(/Note: skill checks skipped/g).length, 1);
+  });
+});

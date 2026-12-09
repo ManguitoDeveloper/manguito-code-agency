@@ -129,18 +129,28 @@ Canonical role file `core/roles/<name>.md` (or `overlay/roles/<name>.md`), front
 | `name`        | kebab-case                                                          | Matches the file name.                                                                                      |
 | `description` | one line                                                            | Listed on every request; keep short.                                                                        |
 | `tier`        | `deep`, `standard`, `fast`                                          | Mapped through `kit.json` `tiers`.                                                                          |
-| `effort`      | `low`, `medium`, `high`, `xhigh`                                    | Mapped through `kit.json` `efforts`.                                                                        |
+| `effort`      | `low`, `medium`, `high`, `xhigh`                                    | Mapped through `kit.json` `efforts` (Claude only).                                                          |
 | `access`      | `read-only`, `plans-only`, `write`                                  | Constrains the tool list.                                                                                   |
 | `alwaysOn`    | boolean, default `true`                                             | `false` for read-only roles: the harness skips the always-on file where it can, otherwise the body says so. |
 | `tools`       | list of `read`, `search`, `write`, `edit`, `shell`, `web`, `agents` | Translated through `kit.json` `tools`.                                                                      |
 
-| Tier       | Claude   | Antigravity  |
-| ---------- | -------- | ------------ |
-| `deep`     | `opus`   | `pro`        |
-| `standard` | `sonnet` | `flash`      |
-| `fast`     | `haiku`  | `flash_lite` |
+| Tier       | Claude   | Antigravity |
+| ---------- | -------- | ----------- |
+| `deep`     | `opus`   | `inherit`   |
+| `standard` | `sonnet` | `inherit`   |
+| `fast`     | `haiku`  | `flash`     |
 
-Effort maps one-to-one on Claude; Antigravity has no `xhigh`, so it maps to `high`. Tool tables are in the `tools` key of `payload/core/defaults/kit.json`; an abstract tool mapped to an empty list is dropped for that harness, and duplicates are removed in order. Antigravity roles are written with `mainAgent: true` and `subagent: true`. Generated role files carry `generated-by: manguito-code-agency`.
+Effort maps one-to-one on Claude. Antigravity agent files have no `effort` field: its subagents follow the effort the lead session runs at, so the compiler never writes one and `efforts.antigravity` is not read. Tool tables are in the `tools` key of `payload/core/defaults/kit.json`; an abstract tool mapped to an empty list is dropped for that harness, and duplicates are removed in order. Generated role files carry `generated-by: manguito-code-agency`.
+
+Antigravity models. Only the tier aliases `inherit`, `flash_lite`, `flash` and `pro` are valid in `tiers.antigravity`. Any other value, including a concrete model id, makes Antigravity skip the agent, so the compiler refuses it: `sync` stops with an error naming the tier, before any agent file changes (an empty value still omits `model`). The default is `deep: inherit`, `standard: inherit`, `fast: flash`, so planner, security auditor and the other engineers run on the model the lead session uses and the three lean read-only roles (`explorer`, `device-checker`, `web-checker`) run on `flash`. The generated preamble tells the lead to omit `invoke_subagent`'s `Model` argument and never pass `inherit` (passing it is a known Antigravity bug), so each role file sets its own model.
+
+Antigravity picker. Roles are written with `subagent: true` everywhere and `mainAgent: true` only for tier `deep` (`planner`, `security-auditor`), so those two can be opened as their own session; the rest stay subagent-only.
+
+Reserved names. Antigravity reserves `self`, `browser`, `research`, `deepagent` and `review-agent` (compared in lower case). With Antigravity enabled, an overlay role with one of those names is a validation error from `sync` naming `.agents/overlay/roles/<name>.md`; rename the file. No core role uses a reserved name.
+
+Reaching other models. The lead is whatever model the user runs the session on (for the Gemini family, Gemini 4 Neon), and every `inherit` role follows it. For Carbon or Claude Opus on a deep role, open that role as its own session: `agy --agent planner --model <id from agy models>` (the same for `security-auditor`). Concrete ids are never written into agent files. The behaviour behind these choices is described in Google's public Antigravity documentation (antigravity.google/docs).
+
+Migration. `mca init` and `mca upgrade` rewrite `tiers.antigravity` to the new default only when it still equals the 0.1.x default (`deep: pro`, `standard: flash`, `fast: flash_lite`), and drop `efforts.antigravity` only when it still equals the 0.1.x default (`low: low`, `medium: medium`, `high: high`, `xhigh: high`). A hand-edited value is kept, and the run prints a note naming the new default. The rewrite goes through the normal `kit.json` write, so a sealed `kit.json` stays sealed, and `init --dry-run` lists it. `init` with Antigravity enabled prints `Antigravity models: deep inherit, standard inherit, fast flash` in its plan and ends with two lines: run the lead on Gemini 4 Neon, and the `agy --agent` hint above.
 
 | Abstract tool | Claude                  | Antigravity                                      |
 | ------------- | ----------------------- | ------------------------------------------------ |
@@ -152,14 +162,14 @@ Effort maps one-to-one on Claude; Antigravity has no `xhigh`, so it maps to `hig
 | `web`         | `WebFetch`, `WebSearch` | `search_web`                                     |
 | `agents`      | `Agent`                 | `invoke_subagent`, `send_message`, `manage_task` |
 
-The Antigravity names are the ones the harness's own agents use and its built-in docs list. `grep_search`, `find_by_name` and `read_url_content` appear in neither, so they are not used: search runs through `run_command` (`rg`, `find`, `git grep`), and `search` maps to nothing so a role without `shell` never gains a command runner. Every role with `search` except the browser checker also has `shell`.
+The Antigravity names are the ones the harness's own agents use and its built-in docs list. The older `grep_search`, `find_by_name` and `list_dir` left Antigravity's default tool set (CLI 1.2.7) but still work when a role lists them. The kit does not use them by choice: search runs through `run_command` (`rg`, `find`, `git grep`), and `search` maps to nothing so a role without `shell` never gains a command runner. `read_url_content` is not used either. The kit maps only names it knows, because an unknown tool name can hang a subagent; `mca doctor` warns about a `tools.antigravity` name outside that set. Every role with `search` except the browser checker also has `shell`.
 
 Generated files:
 
 | Harness     | Path                             | Frontmatter                                                                                                                                                            |
 | ----------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude      | `.claude/agents/<name>.md`       | `name`, `description`, `model` (omitted when the tier entry is empty), `effort`, `tools` (comma list), `omitClaudeMd: true` when `alwaysOn` is `false`, `generated-by` |
-| Antigravity | `.agents/agents/<name>/agent.md` | `name`, `description`, `model` (omitted when empty), `effort`, `mainAgent`, `subagent`, `tools` (list), `generated-by`                                                 |
+| Antigravity | `.agents/agents/<name>/agent.md` | `name`, `description`, `model` (omitted when empty), `mainAgent`, `subagent`, `tools` (list), `generated-by`                                                           |
 
 Each body is a one-paragraph per-harness preamble (how to spawn a subagent, tool names) and the role body. A role with `alwaysOn: false` whose body does not already open with "Read only your brief and this role." gets that line first. A file that already exists without `generated-by: manguito-code-agency` is skipped and reported, never overwritten.
 
@@ -298,6 +308,7 @@ Third-party skills are never bundled. The engine ships a catalog, `payload/core/
       "path": "<folder inside the repo>",
       "license": "<spdx id>",
       "stacks": ["<stack tag>"],
+      "default": false,
       "commit": "<40-hex commit>",
       "autoInstall": true
     }
@@ -305,31 +316,87 @@ Third-party skills are never bundled. The engine ships a catalog, `payload/core/
 }
 ```
 
-| Field         | Rule                                                                                                                         |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `name`        | Kebab-case; the installed folder name. Unique across catalog and workspace entries (workspace entries win).                  |
-| `repo`        | `owner/repo` on GitHub.                                                                                                      |
-| `path`        | Folder inside the repo holding `SKILL.md`; must not contain `..` or start with `/`.                                          |
-| `license`     | SPDX id, printed before install.                                                                                             |
-| `stacks`      | Stack tags: `expo`, `react-native`, `web-ui`, `ui`. Detected from child repositories.                                        |
-| `commit`      | Exact 40-hex commit the files are fetched at; installed files keep working offline.                                          |
-| `autoInstall` | `true`: installed when any tag in `stacks` is detected in the workspace. `false`: installed only by `mca skills add <name>`. |
+| Field         | Rule                                                                                                                                                                                    |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | Kebab-case; the installed folder name. Unique across catalog and workspace entries (workspace entries win).                                                                             |
+| `repo`        | `owner/repo` on GitHub.                                                                                                                                                                 |
+| `path`        | Folder inside the repo holding `SKILL.md`; must not contain `..` or start with `/`.                                                                                                     |
+| `license`     | SPDX id, printed before install.                                                                                                                                                        |
+| `stacks`      | Stack tags: `expo`, `react-native`, `web-ui`, `ui`. Detected from child repositories.                                                                                                   |
+| `commit`      | Exact 40-hex commit the files are fetched at; installed files keep working offline.                                                                                                     |
+| `default`     | `true`: installed in every workspace, whatever `stacks` holds (a default entry has `stacks: []`). Only the shipped catalog grants it; see below.                                        |
+| `autoInstall` | `true`: installed when `default` is `true` or any tag in `stacks` is detected in the workspace. `false`: installed only by `mca skills add <name>` and the opt-out for a default skill. |
+
+Default skills. The shipped catalog marks `diagram-design` (`cathrynlavery/diagram-design`, folder `skills/diagram-design`, license MIT, pinned to an exact commit) with `default: true`, so `mca init` installs it in every workspace; the dry run lists it with its source and license, and `--no-third-party` or `skills.thirdParty.autoInstall: false` skips it. Only the shipped catalog can grant `default`: a `kit.json` entry keeps the shipped value only when its repo, folder, commit and license all match the shipped entry, and any other entry gets `false`, so a folder's `kit.json` cannot make a skill install everywhere. `mca update` offers a default skill at the shipped commit unless the workspace `kit.json` is sealed and pins another commit; that offer is labelled `(pinned by kit.json, not the catalog)` and is asked about even under `--yes`. `mca skills remove diagram-design` writes the entry into `kit.json` with `autoInstall: false`, which turns the default off for that workspace; `mca update` does not offer it again. `upgrade` never fetches: for a workspace that lacks a default skill it prints `New default skill <name>; run mca update there`, and `mca doctor` warns (`default-skills`). The skill is a folder of at most 500 files and 8 MiB; the kit's fetcher refuses more.
 
 Workspace entries in `kit.json` `skills.thirdParty.entries` use the same shape. Installed skills are recorded in `kit.lock.json` `thirdParty`; `mca skills remove` and `uninstall` delete only those.
+
+### `mca update`
+
+`mca update [--all] [--yes] [--engine <dir>] [--workspace <dir>]` is the one command to run after a release. `mca upgrade` stays the offline engine switch.
+
+| Part                  | `mca upgrade`                                                         | `mca update`                                                                                            |
+| --------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Engine                | Installs this release, switches `current`, asks the rotation question | Same code, same steps                                                                                   |
+| Registered workspaces | Re-synced offline (agent files, links, `kit.json` migration)          | Same                                                                                                    |
+| Network               | None                                                                  | Skill checks and fetches in the current workspace (every registered workspace with `--all`)             |
+| Third-party skills    | Untouched                                                             | Each kit-installed skill: upstream check, diff, question, as `mca skills update`                        |
+| New default skills    | A note per workspace that lacks one                                   | Listed with source, pinned commit and license, then asked one by one and installed at the pinned commit |
+| `--rollback`          | Yes                                                                   | Usage error naming `mca upgrade --rollback`                                                             |
+
+- `--yes` accepts every skill update and every new default skill; the source and license lines still print. Without a terminal and without `--yes`, every question is answered no and a note names `--yes`.
+- Run outside a workspace, it does the engine step only and prints `Note: run mca update inside a workspace to update its skills.`
+- Offline, or with no `git`: the skill steps print `Note: skill checks skipped (offline or git unavailable).` and the exit code stays 0 when the engine step succeeded.
+- Exit code 1 when a workspace sync errored (as `upgrade`) or a skill failed for a reason other than the network; 0 otherwise.
+- Every upstream value it prints has control characters stripped.
+
+## 8a. Reports
+
+The `agency-report` skill turns a kit document into one self-contained HTML page. Pages live only under `.agents/state/reports/`, one file per topic and kind, re-rendered in place.
+
+| Kind       | Input (read only)                                                                                    | Output                                |
+| ---------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `plan`     | `state/plans/<topic>.md` (`plans/markup/<batch>.md` uses topic `markup-<batch>`)                     | `state/reports/<topic>/plan.html`     |
+| `brief`    | `state/human-plan/<topic>/` (`README.md`, `flows.md`, `CHECKLIST.md`, `TESTING.md`, `next-paths.md`) | `state/reports/<topic>/brief.html`    |
+| `findings` | `state/human-plan/<topic>/FINDINGS.md`                                                               | `state/reports/<topic>/findings.html` |
+| `doc`      | One markdown file inside the workspace that the user names                                           | `state/reports/docs/<name>.html`      |
+
+- Each graphic is first written as diagram-design's own file in `state/reports/<topic>/parts/<nn>-<type>.html` (`state/reports/docs/parts/<name>-<nn>-<type>.html` for a doc) and its `<svg>` is embedded with ids prefixed `d<nn>-`. A render replaces the page and its parts.
+- The page starts from the template `core/templates/report.html`, which has the slots `{{title}}`, `{{kind}}`, `{{source}}`, `{{date}}`, `{{toc}}`, `{{body}}` and `{{footer}}`. Its CSS is inline, uses system font stacks only, follows `prefers-color-scheme` and has print styles. diagram-design always renders with `Font source: system` for a report, whatever the saved style says, and that override is never saved.
+- A page has a header (title, kind, workspace-relative source path, render date, the source's status line), a table of contents, the source's sections in order and a footer (style used, checks run or skipped and why). All source text is HTML-escaped; links become `<a>` only for `http(s):` and relative paths, and a relative path starts with a letter, digit, `.` or `#`.
+- Offline: no `<script>`, `<link>`, `@import`, remote `url()` or `<img>` other than raster `data:` URIs (png, jpeg, gif, webp; SVG data URIs are refused everywhere), and none of `<iframe>`, `<object>`, `<embed>`, `<base>`, `<form>` or `<meta http-equiv="refresh">`.
+- Only `self_check.py --offline`, `verify_geometry.py` and `mermaid_extract.py` from the installed diagram-design may run, as `python3 -I`, and only when Python 3 is installed; the footer says when checks were skipped. Without diagram-design the page is written without graphics and the reply says `diagram-design is not installed; run mca update`.
+
+`node .agents/core/bin/agency.mjs report check <file|folder> [--workspace <dir>]` exits 0 with `ok <path>` per file, or exits 1 with one `<path>:<line> <rule>` line per problem. The path must resolve inside `.agents/state/reports/` without a symlink, be a regular `.html` file of at most 5 MB, or a folder (every `.html` under it, parts included). Rules:
+
+| Rule                                                                                | Fails when                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `outside-reports`, `symlink`, `missing`, `not-a-file`, `not-html`, `bad-name`       | The path breaks the confinement above, or a name has a character outside `[A-Za-z0-9._-]`                                                                                                                                                                                                                                 |
+| `too-large`, `encoding`, `no-html-files`                                            | Over 5 MB, not valid UTF-8, or a folder with no `.html`                                                                                                                                                                                                                                                                   |
+| `doctype`, `html-lang`, `meta-charset`, `title`                                     | `<!doctype html>` is not first, or `<html lang>` or a non-empty `<title>` is missing, or there is not exactly one `<meta charset="utf-8">`, first in `<head>` and within the first 1024 bytes                                                                                                                             |
+| `script`, `element-not-allowed`, `markup-in-text-element`                           | A `<script>` or a tag outside the allow-list (`iframe`, `object`, `embed`, `base`, `form` among them), or markup in a text-only element                                                                                                                                                                                   |
+| `external-resource`, `link-scheme`, `link-network-path`, `http-equiv`, `script-url` | An attribute that loads from outside the file (`src`, `srcset`, `poster`, `data`, `action`, `formaction`, `href` on non-`<a>` elements other than `#id`), a link scheme other than `http`/`https`, a scheme-less link starting with two of `/` and `\` or holding a `\`, `http-equiv`, or a `javascript:`/`vbscript:` URL |
+| `event-handler`, `attribute-name`                                                   | An `on*` attribute or a malformed attribute name                                                                                                                                                                                                                                                                          |
+| `css-import`, `css-url`, `css-resource`, `css-script`                               | In `<style>` or `style=`: `@import`, a `url(` other than `#id` or a raster `data:image/` URI, or a resource-loading or scripting construct                                                                                                                                                                                |
+| `duplicate-id`, `control-character`                                                 | A repeated `id`, or a control character other than tab, line feed and carriage return                                                                                                                                                                                                                                     |
+
+`node .agents/core/bin/agency.mjs report open <file>` checks the file first, prints its `file://<absolute path>` link and opens it in the default browser when a desktop session exists (`/usr/bin/open` on macOS, `xdg-open` found only through absolute `PATH` entries on Linux with `DISPLAY` or `WAYLAND_DISPLAY`, `explorer.exe` under `%SystemRoot%` on Windows, started without a shell from the file's folder). Without a desktop session, or with the opener missing, it prints the link and exits 0.
+
+Style. Asked once per workspace, inside `agency-report`, through the harness question tool (tab `Style`: `Default skin`, `Blueprint`, `Mono print`, `Graphite`; the write-in takes a brand URL, a folder or a token list). The answer is stored in diagram-design's own profile mechanism: the marker `<workspace>/.diagram-design` holding exactly `profile: <slug>` (slug `[a-z0-9][a-z0-9-]{0,63}`), and for a preset or a custom brand the profile file `~/.diagram-design/profiles/<slug>.md`. The kit never writes inside `.agents/skills/diagram-design/`, so the installed skill stays unchanged and `mca skills update` sees no local edit. A skipped, timed-out or non-interactive question renders the default skin, saves nothing and is asked again on the next report. `mca uninstall` leaves the marker and the profiles.
 
 ## 9. State folders
 
 All under `.agents/`, seeded from `payload/workspace/state/` and created by `init`, read and written by every agent and both harnesses. `uninstall` and `upgrade` never touch them.
 
-| Folder                  | Holds                                                                                      |
-| ----------------------- | ------------------------------------------------------------------------------------------ |
-| `state/plans`           | Technical plans.                                                                           |
-| `state/plans/reference` | Contracts and specs handed in.                                                             |
-| `state/human-plan`      | `<topic>/` plain-language mirror: README, flows, CHECKLIST, FINDINGS, next-paths, TESTING. |
-| `state/reports`         | Progress, QA, ship and audit reports.                                                      |
-| `state/docs`            | Durable guides.                                                                            |
-| `state/references`      | `<topic>/` pasted screenshots, mockups, assets.                                            |
-| `state/scripts`         | The workspace's own scripts.                                                               |
+| Folder                  | Holds                                                                                                       |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `state/plans`           | Technical plans.                                                                                            |
+| `state/plans/reference` | Contracts and specs handed in.                                                                              |
+| `state/human-plan`      | `<topic>/` plain-language mirror: README, flows, CHECKLIST, FINDINGS, next-paths, TESTING.                  |
+| `state/reports`         | Progress, QA, ship and audit reports; rendered pages in `<topic>/` (parts in `<topic>/parts/`) and `docs/`. |
+| `state/docs`            | Durable guides.                                                                                             |
+| `state/references`      | `<topic>/` pasted screenshots, mockups, assets.                                                             |
+| `state/scripts`         | The workspace's own scripts.                                                                                |
 
 One kebab-case topic name is used across plans, human-plan and references. Agents open only the files they are pointed to, never a whole folder.
 
@@ -486,4 +553,21 @@ Common options: `--workspace <dir>`, `--author <role>`, `--harness <id>`, `--ses
 
 ## 15. `doctor`
 
-`mca doctor` and `node .agents/core/bin/agency.mjs doctor` print one line per check (`OK`, `WARN`, `FAIL`) and exit 1 on any `FAIL`. The workspace checks live in `payload/core/lib/doctor/` and run in both: engine version against the lock, links and copies, generated files against the lock, `AGENTS.md` budget, `@AGENTS.md` import, kit hook entries in `.claude/settings.json` (`hooks-claude`) and `.agents/hooks.json` (`hooks-antigravity`), Claude auto memory off, connectors wired, memory folder health (`memory`: index older than its entries, stale `.lock`) and the Claude Code version for exec-form hooks (`claude-version`; `mca init` prints the same warning at its end). `mca doctor` adds the engine checks that need the installer: permissions, `MANIFEST.json` drift, registry, git work tree, harness detection, the lock signature (`lock-signature`), sealed inputs (`inputs-sealed`), vouched engine code (`engine-drift`, `engine-vouched`), links in kit paths (`kit-links`), git repositories in kit folders (`kit-git`), hook trust (`hook-trust`) and the engine location (`engine-location`: on Windows an engine outside the user profile or inside OneDrive warns).
+`mca doctor` and `node .agents/core/bin/agency.mjs doctor` print one line per check (`OK`, `WARN`, `FAIL`) and exit 1 on any `FAIL`. The workspace checks live in `payload/core/lib/doctor/` and run in both: engine version against the lock, links and copies, generated files against the lock, `AGENTS.md` budget, `@AGENTS.md` import, kit hook entries in `.claude/settings.json` (`hooks-claude`) and `.agents/hooks.json` (`hooks-antigravity`), Claude auto memory off, connectors wired, memory folder health (`memory`: index older than its entries, stale `.lock`) and the Claude Code version for exec-form hooks (`claude-version`; `mca init` prints the same warning at its end) and, with Antigravity enabled, three checks on the generated agents: `antigravity-models` (`FAIL` for a `tiers.antigravity` value outside `inherit`, `flash_lite`, `flash`, `pro`; `WARN` while it is still the 0.1.x default, fixed by `mca upgrade`), `antigravity-role-names` (`FAIL` for an overlay role with a reserved name) and `antigravity-tools` (`WARN` for a `tools.antigravity` name the kit does not know). `mca doctor` adds the engine checks that need the installer: `default-skills` (`WARN` per default skill that is not installed and not turned off, naming `mca update`), permissions, `MANIFEST.json` drift, registry, git work tree, harness detection, the lock signature (`lock-signature`), sealed inputs (`inputs-sealed`), vouched engine code (`engine-drift`, `engine-vouched`), links in kit paths (`kit-links`), git repositories in kit folders (`kit-git`), hook trust (`hook-trust`) and the engine location (`engine-location`: on Windows an engine outside the user profile or inside OneDrive warns).
+
+## 16. CLI output
+
+`src/output/` holds every terminal decision; commands never print escape codes themselves.
+
+| Part                  | Rule                                                                                                                                                                                                                               |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Terminal              | Interactive only when stdout is a terminal and `TERM` is not `dumb`. Colour needs that plus a terminal that reports colour support and `NO_COLOR` unset or empty. Colour depth (1, 4, 8, 24 bit) is read from the stream.          |
+| Glyphs                | Unicode everywhere except Windows consoles that are not Windows Terminal, VS Code or ConEmu; there the spinner is `\|/-`, the end marks are `ok` and `failed`, and the banner uses its ASCII art.                                  |
+| Step lines            | `init`, `upgrade` (and `--rollback`) and `skills add`, `update` and `list` print one numbered line per step, `[3/8] Linking the core and skills...`. The total can grow when it is known only later.                               |
+| Terminal steps        | The line ends with a spinner while the step runs, then `✓`; a failing step ends with `✗` and the command's error follows. Output and questions during a step clear the line first, so a question never sits on a spinner.          |
+| Outside a terminal    | Each step prints its `[i/n] Label...` line once, with no spinner, colour or cursor control, so logs and pipes stay readable.                                                                                                       |
+| Banner                | A logo and info block (version, engine, harnesses, role and skill counts, models per harness) printed above the plan on `init` and above the lines on `status`, only in a terminal. Narrow terminals stack the art above the info. |
+| `NO_COLOR`            | No colour codes anywhere; spinner and banner stay.                                                                                                                                                                                 |
+| `status` and `doctor` | `status` prints the same lines as 0.1.2 outside a terminal; the banner is the only addition, in a terminal. `doctor` keeps its `OK`/`WARN`/`FAIL` lines.                                                                           |
+
+Every line the CLI prints has control characters and escape sequences stripped first, including plan lines, file names and upstream text.

@@ -1,4 +1,5 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import {
   existsSync,
   lstatSync,
@@ -12,9 +13,11 @@ import { join, posix } from "node:path";
 import { moveAside } from "./backup.mjs";
 import { InstallerError } from "./confine.mjs";
 import { entryDigest } from "../../payload/core/lib/digest.mjs";
+import { isUnprintable } from "../../payload/core/lib/printable.mjs";
 import { listTree } from "./links.mjs";
 import { NAME_RE, claudeLink, skillRoot } from "./lock-guard.mjs";
 import { hashInput, isSealed } from "./surface.mjs";
+import { plainSteps } from "./steps.mjs";
 import {
   KIT_REL,
   byName,
@@ -89,37 +92,50 @@ export function validateEntry(entry, options) {
     path: entry.path,
     license: entry.license,
     stacks,
+    default: entry.default === true,
     commit: entry.commit,
     autoInstall: entry.autoInstall === true,
   };
 }
 
-export function loadCatalog(payloadRoot, kit, { trusted = false } = {}) {
+function readShipped(payloadRoot) {
   const file = join(payloadRoot, "core", "skills-catalog.json");
-  let base = [];
-  if (existsSync(file)) {
-    const parsed = JSON.parse(readFileSync(file, "utf8"));
-    if (!Number.isInteger(parsed.schema) || parsed.schema > 1) {
-      throw new InstallerError(
-        "CATALOG_SCHEMA_NEWER",
-        "skills-catalog.json uses a newer schema",
-      );
-    }
-    base = parsed.skills ?? [];
+  if (!existsSync(file)) return [];
+  const parsed = JSON.parse(readFileSync(file, "utf8"));
+  if (!Number.isInteger(parsed.schema) || parsed.schema > 1) {
+    throw new InstallerError(
+      "CATALOG_SCHEMA_NEWER",
+      "skills-catalog.json uses a newer schema",
+    );
   }
+  return (parsed.skills ?? []).map((raw) => validateEntry(raw));
+}
+
+function sameSkill(a, b) {
+  return (
+    a.repo === b.repo &&
+    a.path === b.path &&
+    a.commit === b.commit &&
+    a.license === b.license
+  );
+}
+
+export function loadCatalog(payloadRoot, kit, { trusted = false } = {}) {
   const extra = kit.skills?.thirdParty?.entries ?? [];
   const merged = new Map();
-  for (const raw of base) {
-    const entry = validateEntry(raw);
-    merged.set(entry.name, entry);
-  }
+  for (const entry of readShipped(payloadRoot)) merged.set(entry.name, entry);
   for (const raw of extra) {
-    const entry = validateEntry(raw, { allowEmpty: true });
-    const shipped = merged.get(entry.name);
+    const parsed = validateEntry(raw, { allowEmpty: true });
+    const shipped = merged.get(parsed.name);
     const sameSource =
       shipped !== undefined &&
-      shipped.repo === entry.repo &&
-      shipped.path === entry.path;
+      shipped.repo === parsed.repo &&
+      shipped.path === parsed.path;
+    const entry = {
+      ...parsed,
+      default:
+        shipped !== undefined && sameSkill(shipped, parsed) && shipped.default,
+    };
     if (shipped === undefined || sameSource || trusted) {
       merged.set(entry.name, entry);
     }
@@ -190,10 +206,37 @@ export function selectAutoInstall({ catalog, stacks, kit, manifest }) {
   if (kit.skills?.thirdParty?.autoInstall === false) return [];
   return catalog.filter((entry) => {
     if (!entry.autoInstall) return false;
-    if (!entry.stacks.some((stack) => stacks.includes(stack))) return false;
+    const wanted =
+      entry.default || entry.stacks.some((stack) => stacks.includes(stack));
+    if (!wanted) return false;
     const installed = manifest.thirdPartyGet(entry.name);
     return !(installed && installed.commit === entry.commit);
   });
+}
+
+export function pendingDefaults({
+  payloadRoot,
+  kit,
+  manifest,
+  trusted = false,
+}) {
+  if (kit.skills?.thirdParty?.autoInstall === false) return [];
+  const catalog = loadCatalog(payloadRoot, kit, { trusted });
+  const offers = [];
+  for (const shipped of readShipped(payloadRoot)) {
+    if (!shipped.default || !shipped.autoInstall) continue;
+    if (manifest.thirdPartyGet(shipped.name)) continue;
+    const current = catalog.find((entry) => entry.name === shipped.name);
+    if (current.autoInstall !== true) continue;
+    if (sameSkill(current, shipped)) {
+      offers.push({ ...shipped, pinned: false });
+    } else if (trusted) {
+      offers.push({ ...current, pinned: true });
+    } else {
+      offers.push({ ...shipped, pinned: false });
+    }
+  }
+  return offers;
 }
 
 function fetchFailed(repo, commit, detail) {
@@ -203,15 +246,19 @@ function fetchFailed(repo, commit, detail) {
   );
 }
 
-function runGit(git, args, { cwd, env, timeoutMs }) {
+const execFileAsync = promisify(execFile);
+
+async function runGit(git, args, { cwd, env, timeoutMs }) {
   try {
-    return execFileSync(git, args, {
+    const pending = execFileAsync(git, args, {
       cwd,
       env,
       encoding: "utf8",
       timeout: timeoutMs,
-      stdio: ["ignore", "pipe", "pipe"],
     });
+    pending.child.stdin?.end();
+    const { stdout } = await pending;
+    return stdout;
   } catch (error) {
     if (error.code === "ENOENT") {
       throw new InstallerError("GIT_MISSING", "git is not installed");
@@ -285,11 +332,11 @@ export function createGitFetcher({
       const dir = mkdtempSync(join(tmpRoot, "mca-fetch-"));
       const run = (args) => runGit(git, args, { cwd: dir, env, timeoutMs });
       try {
-        run(["init", "-q", "--template="]);
-        run(["remote", "add", "origin", remote(repo)]);
+        await run(["init", "-q", "--template="]);
+        await run(["remote", "add", "origin", remote(repo)]);
         if (path !== "")
-          run(["sparse-checkout", "set", "--no-cone", `/${path}`]);
-        run([
+          await run(["sparse-checkout", "set", "--no-cone", `/${path}`]);
+        await run([
           "fetch",
           "-q",
           "--depth",
@@ -298,7 +345,7 @@ export function createGitFetcher({
           "origin",
           commit,
         ]);
-        run([
+        await run([
           "-c",
           "core.symlinks=false",
           "checkout",
@@ -319,7 +366,7 @@ export function createGitFetcher({
     async head({ repo }) {
       validateRepo(repo);
       try {
-        const out = runGit(git, ["ls-remote", remote(repo), "HEAD"], {
+        const out = await runGit(git, ["ls-remote", remote(repo), "HEAD"], {
           cwd: tmpRoot,
           env,
           timeoutMs,
@@ -339,9 +386,10 @@ export function createGitFetcher({
 function assertFileShape(files) {
   for (const file of files) {
     const parts = file.path.split("/");
-    if (parts.some((part) => part === "" || part === "." || part === "..")) {
-      throw invalid(`Unsafe file path in skill: ${file.path}`);
-    }
+    const unsafe =
+      parts.some((part) => part === "" || part === "." || part === "..") ||
+      [...file.path].some((char) => isUnprintable(char, { keepTab: false }));
+    if (unsafe) throw invalid(`Unsafe file path in skill: ${file.path}`);
   }
   if (!files.some((file) => file.path === "SKILL.md")) {
     throw new InstallerError(
@@ -494,17 +542,28 @@ function upsertKitEntry(session, entry) {
   session.report.change("update", KIT_REL, `skills entry ${entry.name}`);
 }
 
-const NETWORK_CODES = new Set(["FETCH_FAILED", "GIT_MISSING"]);
+export const NETWORK_CODES = new Set(["FETCH_FAILED", "GIT_MISSING"]);
 
-export async function installAuto(session, entries, fetcher) {
-  for (const entry of entries) {
+export async function installAuto(
+  session,
+  entries,
+  fetcher,
+  steps = plainSteps,
+) {
+  steps.add(entries.length);
+  for (const [index, entry] of entries.entries()) {
     try {
-      const files = await fetcher.fetch({
-        repo: entry.repo,
-        path: entry.path,
-        commit: entry.commit,
-      });
-      installFetched(session, entry, files);
+      await steps.step(
+        `Installing ${entry.name} (${index + 1}/${entries.length})`,
+        async () => {
+          const files = await fetcher.fetch({
+            repo: entry.repo,
+            path: entry.path,
+            commit: entry.commit,
+          });
+          installFetched(session, entry, files);
+        },
+      );
     } catch (error) {
       if (!(error instanceof InstallerError)) throw error;
       if (NETWORK_CODES.has(error.code)) {
@@ -518,7 +577,17 @@ export async function installAuto(session, entries, fetcher) {
   }
 }
 
-export async function listSkills(session, { catalog, fetcher }) {
+export async function listSkills(
+  session,
+  { catalog, fetcher, steps = plainSteps },
+) {
+  steps.add(1);
+  return steps.step("Checking installed skills against upstream", () =>
+    collectSkills(session, { catalog, fetcher }),
+  );
+}
+
+async function collectSkills(session, { catalog, fetcher }) {
   const heads = new Map();
   let offline = false;
   const rows = [];
@@ -560,9 +629,13 @@ export function parseSkillSpec(spec) {
   return { repo, path, name };
 }
 
-export async function addSkill(session, { spec, catalog, fetcher, confirm }) {
+export async function addSkill(
+  session,
+  { spec, catalog, fetcher, confirm, steps = plainSteps },
+) {
   const known = catalog.find((entry) => entry.name === spec);
   let entry = known;
+  steps.add(known ? 2 : 3);
   if (!known) {
     const parsed = parseSkillSpec(spec);
     if (parsed === null) {
@@ -571,7 +644,10 @@ export async function addSkill(session, { spec, catalog, fetcher, confirm }) {
         `Unknown skill ${spec}; use a catalog name or owner/repo[/path]`,
       );
     }
-    const commit = await fetcher.head({ repo: parsed.repo });
+    const commit = await steps.step(
+      `Resolving the latest commit of ${parsed.repo}`,
+      () => fetcher.head({ repo: parsed.repo }),
+    );
     entry = validateEntry(
       {
         ...parsed,
@@ -590,12 +666,16 @@ export async function addSkill(session, { spec, catalog, fetcher, confirm }) {
       return false;
     }
   }
-  const files = await fetcher.fetch({
-    repo: entry.repo,
-    path: entry.path,
-    commit: entry.commit,
-  });
-  const done = installFetched(session, entry, files);
+  const files = await steps.step(`Fetching ${entry.name}`, () =>
+    fetcher.fetch({
+      repo: entry.repo,
+      path: entry.path,
+      commit: entry.commit,
+    }),
+  );
+  const done = await steps.step(`Installing ${entry.name}`, () =>
+    installFetched(session, entry, files),
+  );
   if (done && !known) upsertKitEntry(session, entry);
   return done;
 }
@@ -615,7 +695,7 @@ function summarize(installed, files) {
 
 export async function updateSkills(
   session,
-  { name, catalog, fetcher, confirm, print },
+  { name, catalog, fetcher, confirm, print, steps = plainSteps },
 ) {
   const owned = session.manifest
     .thirdPartyList()
@@ -626,43 +706,50 @@ export async function updateSkills(
       `${name} is not a kit-installed skill`,
     );
   }
+  steps.add(owned.length);
   let updated = 0;
   for (const item of owned) {
-    const head = await fetcher.head({ repo: item.repo });
-    if (head === item.commit) {
-      print(`${item.name}: up to date (${item.commit.slice(0, 8)})`);
-      continue;
-    }
-    const base = catalog.find((entry) => entry.name === item.name);
-    if (!base) {
-      throw new InstallerError(
-        "SKILL_UNKNOWN",
-        `${item.name} has no source entry in the catalog or kit.json`,
-      );
-    }
-    const next = { ...base, commit: head, license: item.license };
-    const files = await fetcher.fetch({
-      repo: next.repo,
-      path: next.path,
-      commit: head,
-    });
-    const diff = summarize(join(session.ws, skillRoot(item.name)), files);
-    print(
-      `${item.name}: ${item.commit.slice(0, 8)} -> ${head.slice(0, 8)} (${diff.added.length} added, ${diff.changed.length} changed, ${diff.removed.length} removed)`,
+    const applied = await steps.step(`Checking ${item.name}`, () =>
+      updateOne(session, { item, catalog, fetcher, confirm, print }),
     );
-    print(
-      `  compare: https://github.com/${item.repo}/compare/${item.commit}...${head}`,
-    );
-    for (const path of diff.added) print(`  + ${path}`);
-    for (const path of diff.changed) print(`  ~ ${path}`);
-    for (const path of diff.removed) print(`  - ${path}`);
-    if (!(await confirm(`Update ${item.name}?`))) continue;
-    if (installFetched(session, next, files)) {
-      upsertKitEntry(session, next);
-      updated += 1;
-    }
+    if (applied) updated += 1;
   }
   return updated;
+}
+
+async function updateOne(session, { item, catalog, fetcher, confirm, print }) {
+  const head = await fetcher.head({ repo: item.repo });
+  if (head === item.commit) {
+    print(`${item.name}: up to date (${item.commit.slice(0, 8)})`);
+    return false;
+  }
+  const base = catalog.find((entry) => entry.name === item.name);
+  if (!base) {
+    throw new InstallerError(
+      "SKILL_UNKNOWN",
+      `${item.name} has no source entry in the catalog or kit.json`,
+    );
+  }
+  const next = { ...base, commit: head, license: item.license };
+  const files = await fetcher.fetch({
+    repo: next.repo,
+    path: next.path,
+    commit: head,
+  });
+  const diff = summarize(join(session.ws, skillRoot(item.name)), files);
+  print(
+    `${item.name}: ${item.commit.slice(0, 8)} -> ${head.slice(0, 8)} (${diff.added.length} added, ${diff.changed.length} changed, ${diff.removed.length} removed)`,
+  );
+  print(
+    `  compare: https://github.com/${item.repo}/compare/${item.commit}...${head}`,
+  );
+  for (const path of diff.added) print(`  + ${path}`);
+  for (const path of diff.changed) print(`  ~ ${path}`);
+  for (const path of diff.removed) print(`  - ${path}`);
+  if (!(await confirm(`Update ${item.name}?`))) return false;
+  if (!installFetched(session, next, files)) return false;
+  upsertKitEntry(session, next);
+  return true;
 }
 
 export function removeSkill(session, { name, catalog }) {
