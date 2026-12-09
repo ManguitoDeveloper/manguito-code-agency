@@ -490,12 +490,14 @@ export function createPowerShellChecker(host) {
     if (!parsed.ok) return result("ask", UNREADABLE);
     host.count(parsed.segments);
     const state = { cwd: startCwd, known: true, stack: [] };
+    let asked = null;
     for (const segment of parsed.segments) {
       host.tick();
       const verdict = checkSegment(segment, state, depth);
-      if (verdict) return verdict;
+      if (verdict?.action === "block") return verdict;
+      asked ??= verdict;
     }
-    return null;
+    return asked;
   }
 
   return check;

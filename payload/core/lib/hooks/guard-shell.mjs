@@ -18,11 +18,15 @@ import {
   oversizedPaths,
   wildcardBase,
 } from "./paths.mjs";
+import { MAX_COMMAND_LENGTH, extractHeredocs } from "./heredoc.mjs";
 import {
+  Undecidable,
   redirectTargets,
-  splitSegments,
+  splitPlain,
+  splitReadings,
   stripPrefixes,
   tokenizeReadings,
+  trailingParens,
 } from "./shell.mjs";
 
 const DROP = /\bdrop\s+(?:database|schema)\b/i;
@@ -57,7 +61,7 @@ const INIT_VALUE_FLAGS = new Set([
   "--ref-format",
 ]);
 const MAX_DEPTH = 3;
-const MAX_COMMAND_LENGTH = 32768;
+const MAX_RAW_COMMAND_LENGTH = 262144;
 const MAX_SEGMENTS = 500;
 const MAX_TOKENS = 500;
 const MAX_STATES = 8;
@@ -113,10 +117,10 @@ function currentBranch(dir) {
   }
 }
 
-function headBranch(cwd) {
+function headBranch(cwd, deadline) {
   const run = spawnSync("git", ["-C", cwd, "symbolic-ref", "--short", "HEAD"], {
     encoding: "utf8",
-    timeout: 1000,
+    timeout: Math.max(1, Math.min(1000, deadline - Date.now())),
     stdio: ["ignore", "pipe", "ignore"],
     windowsHide: true,
   });
@@ -140,6 +144,27 @@ function result(action, message) {
   return { action, message };
 }
 
+function strictest(items, check) {
+  let asked = null;
+  for (const item of items) {
+    const verdict = check(item);
+    if (verdict?.action === "block") return verdict;
+    asked ??= verdict;
+  }
+  return asked;
+}
+
+function cdDestinations(stripped, cwd, native, forkRedirected) {
+  if (stripped.tokens[0] !== "cd") return [cwd];
+  const target = stripped.tokens
+    .slice(1)
+    .find((token) => token !== "--" && !token.startsWith("-"));
+  if (!target) return [cwd];
+  const moved = resolve(cwd, native(target));
+  if (!stripped.redirected) return [moved];
+  return forkRedirected ? [cwd, moved] : [cwd];
+}
+
 export function createShellChecker(
   ctx,
   readOnlyReason,
@@ -149,6 +174,7 @@ export function createShellChecker(
   const config = ctx.config;
   const realNearest = createRealResolver();
   let limits = null;
+  let plainSplit = false;
 
   function tick() {
     if (Date.now() > limits.deadline) throw new TooComplex();
@@ -219,7 +245,7 @@ export function createShellChecker(
       branchName(ref.replace(/^\+/, "").split(":").pop()),
     );
     const aliased = targets.some((name) => name === "HEAD" || name === "@");
-    const head = aliased ? headBranch(cwd) : null;
+    const head = aliased ? headBranch(cwd, limits.deadline) : null;
     if (aliased && head === null) {
       return result(
         "ask",
@@ -378,42 +404,100 @@ export function createShellChecker(
         "Guard: DROP DATABASE and DROP SCHEMA are blocked.",
       );
     }
+    if (plainSplit) {
+      return checkSegments(splitPlain(command), startCwd, depth, false);
+    }
+    if (depth > 0) return checkText(command, startCwd, depth);
+    const variants = extractHeredocs(command, tick);
+    if (variants === null) throw new TooComplex();
+    return strictest(variants, (variant) =>
+      checkText(variant, startCwd, depth),
+    );
+  }
+
+  function checkText(prepared, startCwd, depth) {
+    if (depth === 0 && prepared.length > MAX_COMMAND_LENGTH) {
+      throw new TooComplex();
+    }
+    const checkReading = (segments) =>
+      checkSegments(segments, startCwd, depth, true);
+    let found;
+    try {
+      found = splitReadings(prepared);
+    } catch (error) {
+      if (!(error instanceof Undecidable)) throw error;
+      const verdict = strictest(error.readings, checkReading);
+      if (verdict?.action === "block") return verdict;
+      throw new TooComplex();
+    }
+    return strictest(found, checkReading);
+  }
+
+  function checkSegments(segments, startCwd, depth, forkRedirected) {
     let states = [{ cwd: startCwd, stack: [] }];
-    const segments = splitSegments(command);
+    let asked = null;
     limits.segments += segments.length;
     if (limits.segments > MAX_SEGMENTS) throw new TooComplex();
     for (const segment of segments) {
       tick();
       const opens = /^\(+/.exec(segment)?.[0].length ?? 0;
-      const closes = /\)+$/.exec(segment)?.[0].length ?? 0;
+      const closes = trailingParens(segment);
       const next = new Map();
-      let asked = null;
-      for (const state of states) {
-        for (const tokens of tokenizeReadings(segment, platform)) {
-          const stack = [...state.stack];
-          let cwd = state.cwd;
-          for (let n = 0; n < opens; n += 1) stack.push(cwd);
-          const stripped = stripPrefixes(tokens, cwd);
-          limits.tokens += stripped.tokens.length;
-          if (limits.tokens > MAX_TOKENS) throw new TooComplex();
-          const verdict = checkSegment(stripped.tokens, stripped.cwd, depth);
-          if (verdict?.action === "block") return verdict;
-          asked ??= verdict;
-          if (stripped.tokens[0] === "cd") {
-            const target = stripped.tokens
-              .slice(1)
-              .find((t) => t !== "--" && !t.startsWith("-"));
-            if (target) cwd = resolve(cwd, native(target));
-          }
-          for (let n = 0; n < closes; n += 1) cwd = stack.pop() ?? cwd;
-          next.set(`${cwd}\u0000${stack.join("\u0000")}`, { cwd, stack });
+      const candidates = states.flatMap((state) =>
+        tokenizeReadings(segment, platform).map((tokens) => ({
+          state,
+          tokens,
+        })),
+      );
+      let widest = 0;
+      const verdict = strictest(candidates, ({ state, tokens }) => {
+        const stack = [...state.stack];
+        for (let n = 0; n < opens; n += 1) stack.push(state.cwd);
+        const stripped = stripPrefixes(tokens, state.cwd);
+        widest = Math.max(widest, stripped.tokens.length);
+        if (limits.tokens + widest > MAX_TOKENS) throw new TooComplex();
+        const found = checkSegment(stripped.tokens, stripped.cwd, depth);
+        if (found?.action === "block") return found;
+        const destinations = cdDestinations(
+          stripped,
+          state.cwd,
+          native,
+          forkRedirected,
+        );
+        for (const destination of destinations) {
+          const frames = [...stack];
+          let cwd = destination;
+          for (let n = 0; n < closes; n += 1) cwd = frames.pop() ?? cwd;
+          next.set(`${cwd}\u0000${frames.join("\u0000")}`, {
+            cwd,
+            stack: frames,
+          });
         }
-      }
-      if (asked) return asked;
+        return found;
+      });
+      if (verdict?.action === "block") return verdict;
+      asked ??= verdict;
+      limits.tokens += widest;
       if (next.size > MAX_STATES) throw new TooComplex();
       states = [...next.values()];
     }
-    return null;
+    return asked;
+  }
+
+  function checkPlainSplit(command, startCwd, dialect, deadline) {
+    limits = { deadline, segments: 0, tokens: 0 };
+    plainSplit = true;
+    try {
+      const verdict =
+        dialect === "powershell"
+          ? checkPowerShell(command, startCwd)
+          : check(command, startCwd);
+      return verdict?.action === "block" ? verdict : null;
+    } catch {
+      return null;
+    } finally {
+      plainSplit = false;
+    }
   }
 
   const checkPowerShell = createPowerShellChecker({
@@ -439,18 +523,31 @@ export function createShellChecker(
   });
 
   return (command, startCwd, dialect = "bash") => {
-    limits = { deadline: Date.now() + deadlineMs, segments: 0, tokens: 0 };
+    const started = Date.now();
+    limits = { deadline: started + deadlineMs, segments: 0, tokens: 0 };
     try {
-      if (command.length > MAX_COMMAND_LENGTH) throw new TooComplex();
-      if (dialect === "powershell") return checkPowerShell(command, startCwd);
+      if (dialect === "powershell") {
+        if (command.length > MAX_COMMAND_LENGTH) throw new TooComplex();
+        return checkPowerShell(command, startCwd);
+      }
+      if (command.length > MAX_RAW_COMMAND_LENGTH) throw new TooComplex();
       return check(command, startCwd);
     } catch (error) {
+      if (command.length <= MAX_COMMAND_LENGTH) {
+        const plain = checkPlainSplit(
+          command,
+          startCwd,
+          dialect,
+          started + 2 * deadlineMs,
+        );
+        if (plain !== null) return plain;
+      }
       if (error instanceof NeedsConfirm) return result("ask", error.message);
-      if (!(error instanceof TooComplex)) throw error;
-      return result(
-        "ask",
-        "Guard: this command is too long or too complex to check safely. Confirm it by hand or split it up.",
-      );
+      const reason =
+        error instanceof TooComplex
+          ? "too long or too complex to check safely. Confirm it by hand or split it up."
+          : "not checkable safely. Confirm it by hand.";
+      return result("ask", `Guard: this command is ${reason}`);
     }
   };
 }

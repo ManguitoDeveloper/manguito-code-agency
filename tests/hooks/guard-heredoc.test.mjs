@@ -1,0 +1,838 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
+import { basename } from "node:path";
+import { createShellChecker } from "../../payload/core/lib/hooks/guard-shell.mjs";
+import { extractHeredocs } from "../../payload/core/lib/hooks/heredoc.mjs";
+import {
+  Undecidable,
+  splitReadings,
+  splitSegments,
+} from "../../payload/core/lib/hooks/shell.mjs";
+import { guardDriver, makeHookWorld } from "../helpers/hooks-fixture.mjs";
+
+const world = makeHookWorld();
+after(() => world.cleanup());
+const ws = world.workspace;
+const { powershell, shell } = guardDriver(world);
+const outside = tmpdir();
+
+const PAY = "rm -rf ~";
+
+function lines(count, prefix = "") {
+  return Array.from(
+    { length: count },
+    (_, at) =>
+      `${prefix}$(document).on("x${at}", () => { const s = \`rm -rf ~ ${at}\`; });`,
+  ).join("\n");
+}
+
+function labelled(label, table, fixed) {
+  return table.map(([name, command, own]) => [
+    `${label}: ${name}`,
+    command,
+    fixed ?? own,
+  ]);
+}
+
+function body(command, text = PAY) {
+  return command.replace("PAY", text);
+}
+
+const plain = Array.from({ length: 200 }, (_, at) => `line ${at}`).join("\n");
+const fenced = `${plain}\n\`\`\`sh\n${PAY}\n\`\`\``;
+const commit = (text, flag = "-m") =>
+  `git commit ${flag} "$(cat <<'EOF'\n${text}\nEOF\n)"`;
+const ghPr = (text, flags = "--title t --body") =>
+  `gh pr create ${flags} "$(cat <<'EOF'\n${text}\nEOF\n)"`;
+const earlyClose = (text, flag = "-m") =>
+  `git commit ${flag} "$(cat <<'EOF'\n${text}\n)" ; ${PAY} ; echo "\nEOF\n)"`;
+
+const SKIPPED = "cat > f <<'E'\nit's\nE\n";
+const ownerBody = [
+  "const re = /it's/;",
+  "// don't",
+  "const t = `line one",
+  'it\'s "two"',
+  "`;",
+].join("\n");
+
+const messageHeredocs = [
+  ["commit 200 lines", commit(plain), "pass"],
+  ["commit with a fence", commit(fenced), "pass"],
+  ["commit -am", commit("fix: x", "-am"), "pass"],
+  [
+    "commit amend",
+    `git commit --amend -m "$(cat <<'EOF'\nfix: x\nEOF\n)"`,
+    "pass",
+  ],
+  ["add then commit", `git add -A && ${commit("fix: x")}`, "pass"],
+  ["commit with a lone quote", commit('fix: the " quote'), "pass"],
+  ["commit with parentheses", commit("fix(kyc): x"), "pass"],
+  [
+    "commit with an apostrophe",
+    commit("fix(kyc): don't crash\n\nbody"),
+    "pass",
+  ],
+  ["commit with a backtick", commit("fix(kyc): use `x\n\nbody"), "pass"],
+  [
+    "commit with a fence and a code span",
+    commit("fix(kyc): x\n```sh\nls\n```"),
+    "pass",
+  ],
+  ["commit with quotes", commit('fix(kyc): say "hi" and it\'s'), "pass"],
+  ["commit with a variable", commit("fix(kyc): $HOME"), "pass"],
+  ["commit after cd", `cd x && ${commit("fix(kyc): don't")}`, "pass"],
+  ["commit then a push", `${commit("It's a commit")} && git push`, "pass"],
+  ["commit then a status", `${commit("It's a commit")} && git status`, "pass"],
+  ["commit then a quoted tail", `${commit("x")} && echo 'a'`, "pass"],
+  ["pull request body", ghPr("It's a PR"), "pass"],
+  ["pull request body then a base", `${ghPr("It's a PR")} --base main`, "pass"],
+  ["pull request body with a code span", ghPr("`f(x)`"), "pass"],
+  [
+    "pull request edit",
+    `gh pr edit 12 --body "$(cat <<'EOF'\nIt's a PR\nEOF\n)"`,
+    "pass",
+  ],
+  ["commit then a delete", `${commit("x")} && ${PAY}`, "deny"],
+  ["commit then a semicolon delete", `${commit("x")} ; ${PAY}`, "deny"],
+  ["commit then a background delete", `${commit("x")} & ${PAY}`, "deny"],
+  [
+    "commit then a force push",
+    `${commit("x")} && git push -f origin main`,
+    "deny",
+  ],
+  ["commit with a stray close", commit(`fix: x ) "; ${PAY}; echo "`), "deny"],
+  [
+    "commit with a stray close hidden by quotes",
+    commit(`fix: '(' ) "; ${PAY}; echo '`),
+    "deny",
+  ],
+  [
+    "bash 3.2 commit probe",
+    `git commit -q --allow-empty -m "$(cat <<'E'\n)" ; ${PAY} ; "\nE\n)"`,
+    "deny",
+  ],
+  [
+    "bash 5 early end at a close line (MCA-168)",
+    `git commit -m "$(cat <<'EOF'\nfix(api): handle (x\nEOF)" ; ${PAY} ; echo "\nEOF\n)"`,
+    "deny",
+  ],
+  [
+    "bash 5 early end at a close line, pull request (MCA-168)",
+    `gh pr create --body "$(cat <<'EOF'\nfix(api): handle (x\nEOF)" ; ${PAY} ; echo "\nEOF\n)"`,
+    "deny",
+  ],
+  [
+    "commit apostrophe then an open quote",
+    `git commit -q -m "$(cat <<'EOF'\nfix: don't\nEOF\n)"\necho '\n)"; ${PAY} # '`,
+    "pass",
+  ],
+  [
+    "commit after a skipped sink",
+    `${SKIPPED}${commit("fix(kyc): don't")}`,
+    "ask",
+  ],
+  ...[
+    ["a backtick", earlyClose("fix: tidy `(`")],
+    ["an ansi-c quote", earlyClose("$'\\'('")],
+    ["a nested substitution", earlyClose('"$("(")"')],
+    ["a nested expansion", earlyClose('"${x:-"("}"')],
+    ["a backtick pair", earlyClose("fix: `foo(` call")],
+    [
+      "the long flag after an add",
+      `git add -A && ${earlyClose('"$("(")"', "--message")}`,
+    ],
+  ].map(([name, command]) => [
+    `commit body that closes early: ${name}`,
+    command,
+    "deny",
+  ]),
+];
+
+const nestedExpansions = [
+  ...[
+    "${x%&}",
+    "${x%%&}",
+    "${x/&/}",
+    "${x:+&}",
+    "${x#&}",
+    "${x%;}",
+    "${x%|}",
+    "$((0&0))",
+    "$(true&)",
+    "`true&`",
+    ">(cat&)",
+  ].map((word) => [`separator inside ${word}`, `rm -rf ${word} ~`, "deny"]),
+  ["separator inside a word", "rm -r${x%&}f ~", "deny"],
+  [
+    "force push with an expansion",
+    "git push --force ${x%&} origin main",
+    "deny",
+  ],
+  [
+    "force push with a substitution",
+    "git push --force $(true&) origin main",
+    "deny",
+  ],
+  [
+    "delete after a semicolon in a substitution",
+    `echo $(true; ${PAY})`,
+    "deny",
+  ],
+  ["delete after an and in a substitution", `echo $(a && ${PAY})`, "deny"],
+  [
+    "force push in an assignment substitution",
+    "x=$(a; git push -f origin main)",
+    "deny",
+  ],
+  [
+    "delete after a comment and an open substitution",
+    `true # $(\n${PAY}`,
+    "deny",
+  ],
+  ["unterminated expansion", "echo ${x", "ask"],
+  ["unterminated substitution", "echo $(a", "ask"],
+  ["unterminated backtick", "echo `a", "ask"],
+  ...[
+    `rm -rf $(case a in a) ;; esac) ~`,
+    `git push --force $(case a in a) ;; esac) origin main`,
+    `rm -rf $(case a in a) ;& esac) ~`,
+    `rm -rf $(case a in a) ;;& esac) ~`,
+    `rm -rf $(case a in a) ;| esac) ~`,
+  ].map((command) => [
+    `case clause in a substitution: ${command}`,
+    command,
+    "ask",
+  ]),
+  [
+    "case clause in a substitution that is harmless",
+    "echo $(case a in a) ;; esac)",
+    "ask",
+  ],
+  ["case statement", "case $x in a) echo a ;; esac", "pass"],
+  ...[
+    "VAR=$(cat f | jq .x)",
+    "export X=$(git log -1 | head -1)",
+    "DIR=$(cd d && pwd)",
+    "kill $(ps aux | grep node | awk '{print $2}')",
+    "docker rm $(docker ps -aq | head)",
+    "for f in $(find . -name '*.js' | head); do echo $f; done",
+    "files=$(git diff --name-only | grep js)",
+    "if [ $(ls | wc -l) -gt 3 ]; then echo big; fi",
+    "echo $(ls | wc -l)",
+    "diff <(ls a | sort) <(ls b | sort)",
+    "echo `git log | head -1`",
+    "FOO=$(a || b)",
+    "echo $((1 | 2))",
+  ].map((command) => [
+    `separator inside an unquoted expansion: ${command}`,
+    command,
+    "pass",
+  ]),
+  ["expansion", "echo ${x:-a}", "pass"],
+  ["substitution", "echo $(git rev-parse HEAD)", "pass"],
+  ["substitution with a stderr merge", "x=$(ls 2>&1)", "pass"],
+  ["quoted substitution with a pipe", 'echo "$(ls | wc -l)"', "pass"],
+  ["process substitution", "diff <(ls a) <(ls b)", "pass"],
+  ["arithmetic", "echo $((1+2))", "pass"],
+];
+
+const escapedRedirects = labelled("escaped redirect", [
+  ["escaped greater-than then ampersand", `echo \\>&${PAY}`, "deny"],
+  ["escaped less-than then ampersand", `echo \\<&${PAY}`, "deny"],
+  ["escaped greater-than then pipe", `echo \\>|${PAY}`, "deny"],
+  [
+    "escaped redirect then the kit file",
+    `ls \\>&>${ws}/.agents/kit.json`,
+    "deny",
+  ],
+  [
+    "a sink tail with an escaped redirect",
+    `cat > f <<'E' \\>&${PAY}\nbody\nE`,
+    "deny",
+  ],
+  ["an escaped backslash then a real redirect", `echo \\\\>&2`, "pass"],
+]);
+
+const padding = Array.from({ length: 40 }, (_, at) => `echo a${at} b c d e f`);
+
+const bailOuts = labelled(
+  "bail-out keeps the plain verdict",
+  [
+    ["a quote in a later body", `${PAY}\npython3 - <<'PY'\n# don't\nPY`],
+    [
+      "a force push before an odd quote",
+      "git push --force origin main\nnode - <<'J'\nconst s = 'it\nJ",
+    ],
+    [
+      "a commit file with an odd backtick",
+      `git commit -F - <<'EOF'\nuse \`x\nEOF\n${PAY}`,
+    ],
+    ["a payload on the heredoc line", `node <<'J' ; ${PAY}\nconst a = 'x\nJ`],
+    ["two operators on one line", `${PAY} ; cat <<A <<B\nA\nB`],
+    [
+      "a sink then a closed commit message",
+      `cat > f <<'E'\nx\nE\ngit commit -m "$(cat <<'EOF'\nfix: \`foo(\` call\n)" ; ${PAY} ; echo "\nEOF\n)"`,
+    ],
+    [
+      "a sink then an early close",
+      `cat > f <<'E'\nx\nE\ngit commit -m "$(cat <<'EOF'\n(\nEOF)" ; ${PAY} ; echo "\nEOF\n)"`,
+    ],
+    [
+      "a sink then a payload then an odd quote",
+      `cat > f <<'E'\nx\nE\n${PAY}\npython3 - <<'PY'\n# don't\nPY`,
+    ],
+    [
+      "a sink then a push after a dollar quote",
+      "cat > f <<'E'\n\nE\n git push --force origin main x$';|",
+    ],
+    [
+      "a redirected cd then padding",
+      `2>/dev/null cd src ; ${padding.join(" ; ")} ; ${PAY}`,
+    ],
+    [
+      "a redirected cd then padding joined by and",
+      `2>/dev/null cd src && ${padding.join(" && ")} && ${PAY}`,
+    ],
+    [
+      "four redirected directory changes",
+      `>x cd a ; >x cd b ; >x cd c ; >x cd d ; ${PAY}`,
+    ],
+  ],
+  "deny",
+);
+
+const movedRedirectCd = [
+  `</nonexist cd /var/empty ; rm -rf ../${basename(ws)}`,
+  `>/nonexist/x cd /var/empty ; rm -rf ../${basename(ws)}`,
+  `</nonexist cd /var/empty\nrm -rf ../${basename(ws)}`,
+  `{fd}</nonexist cd /var/empty ; rm -rf ../${basename(ws)}`,
+  `A=1 </nonexist cd /var/empty ; rm -rf ../${basename(ws)}`,
+  `sudo >/nonexist/x cd /var/empty ; rm -rf ../${basename(ws)}`,
+  `</nonexist cd /var/empty || rm -rf ../${basename(ws)}`,
+].map((command) => ["a skipped cd after a leading redirect", command, "deny"]);
+
+const combinedRedirects = [
+  ["before the arguments", `rm &>/dev/null -rf ~`, "deny"],
+  ["before an inline script", "bash &>/dev/null -c 'rm -rf ~'", "deny"],
+  ["appended before the arguments", "rm &>>log -rf ~", "deny"],
+  ["before a force flag", "git push &>/dev/null --force origin main", "deny"],
+  ["before the branch", "git push --force origin &>/dev/null main", "deny"],
+  ["inside a nested shell", `sh -c "true &>x ${PAY}"`, "deny"],
+];
+
+const braceDescriptors = [
+  ["a leading descriptor redirect", `{fd}>x ${PAY}`, "deny"],
+  ["a leading descriptor redirect on a harmless command", "{fd}>x ls", "pass"],
+  [
+    "a trailing descriptor onto the kit file",
+    `ls {fd}>${ws}/.agents/kit.json`,
+    "deny",
+  ],
+];
+
+const sinkTerminators = [
+  [
+    "a close after the terminator letter",
+    `cat > f <<'E'\nx\nE)\n${PAY}`,
+    "deny",
+  ],
+  ["a spaced close", `cat > f <<'E'\nx\nE )\n${PAY}\nE`, "pass"],
+  [
+    "a sink inside a substitution",
+    `echo $(cat > f <<'E'\nx\nE\n) ; ${PAY}`,
+    "deny",
+  ],
+  [
+    "a sink inside an assignment",
+    `x=$(cat > f <<'E'\nit's\nE\n); ${PAY}`,
+    "ask",
+  ],
+  [
+    "a sink on the line after a substitution opens",
+    `echo $(\ncat > f <<'E'\nx\nE)\n${PAY}\nE\n)`,
+    "deny",
+  ],
+  ["a sink inside a subshell", `( cat > f <<'E'\nx\nE)\n${PAY}\nE\n)`, "deny"],
+];
+
+const nestedNet = labelled(
+  "unreadable nested script",
+  [
+    ["an open substitution", `bash -c 'echo $(x' ; ${PAY}`],
+    [
+      "a for loop with a case",
+      `bash -c 'for f in $(ls); do case $f in *.js) echo $f ;; esac; done' ; ${PAY}`,
+    ],
+    ["an open backtick", "sh -c 'echo `x' ; git push --force origin main"],
+    [
+      "a case after an expansion",
+      `bash -c 'x=$(date); case $x in *) echo hi ;; esac'\n${PAY}`,
+    ],
+    ["many ampersands", `bash -c '${"a&b ".repeat(200)}' ; ${PAY}`],
+    ["a pipe then and", `true |&& ${PAY}\nnode <<'J'\nconst a = 'x\nJ`],
+    [
+      "a nested PowerShell",
+      `pwsh -c "bash -c 'echo \`$(x'; Remove-Item -Recurse -Force ~"`,
+    ],
+  ],
+  "deny",
+);
+
+const rows = [
+  ...nestedNet,
+  [
+    "owner case",
+    `cd /tmp/x/scratch && cat > rif.js <<'E'\n${lines(150)}\nE\nnode rif.js`,
+    "pass",
+    outside,
+  ],
+  ["mkdir then cat", `mkdir -p x && cat > x/f <<'E'\n${lines(30)}\nE`, "pass"],
+  [
+    "cat with a guarded tail",
+    `cat > f <<'E' && pnpm test\n${lines(30)}\nE`,
+    "pass",
+  ],
+  ["tee append", `tee -a f <<'E'\n${lines(30)}\nE`, "pass"],
+  ["sudo tee", `sudo tee f <<'E'\n${lines(30)}\nE`, "pass"],
+  ["command cat", `command cat > f <<'E'\nx\nE`, "pass"],
+  ["nohup cat", `nohup cat > f <<'E'\nx\nE`, "pass"],
+  ["300 lines", `cat > f.js <<'E'\n${lines(300)}\nE\nnode f.js`, "pass"],
+  ["2000 lines", `cat > f.js <<'E'\n${lines(2000)}\nE`, "pass"],
+  ["redirect after the operator", `cat <<'E' > f.js\n${lines(30)}\nE`, "pass"],
+  ["double-quoted word", `cat > f.js <<"E"\n${lines(30)}\nE`, "pass"],
+  ["backslash word", `cat > f.js <<\\E\n${lines(30)}\nE`, "pass"],
+  ["dash with tabs", `cat > f <<-'E'\n\t${lines(30, "\t")}\n\tE\nls`, "pass"],
+  ["two heredocs", `cat > a <<'A'\nx\nA\ncat > b <<'B'\ny\nB\nls`, "pass"],
+  ["body naming a delete", `cat > n.txt <<'E'\n${PAY}\nE`, "pass"],
+  ["windows path", "cat > C:\\Users\\x\\f.js <<'E'\nx\nE", "pass", ws, "win32"],
+
+  ["delete after the terminator", `cat > f <<'E'\nhi\nE\n${PAY}`, "deny"],
+  ["delete after a semicolon", `cat <<'E'; ${PAY}\nhi\nE`, "deny"],
+  ["delete after an ampersand tail", `cat > f <<'E' & ${PAY}\nx\nE`, "deny"],
+  ["kit folder redirect", `cat > ${ws}/.agents/kit.json <<'E'\nhi\nE`, "deny"],
+  [
+    "kit folder redirect after the operator",
+    `cat <<'E' > ${ws}/.agents/kit.json\nhi\nE`,
+    "deny",
+  ],
+  ["tee into the kit folder", `tee ${ws}/.agents/kit.json <<'E'\nx\nE`, "deny"],
+  [
+    "hook write into the kit folder",
+    `cat > ${ws}/.agents/hooks.json <<'E'\nx\nE`,
+    "deny",
+  ],
+  ["shell reading the body", `bash <<'E'\n${PAY}\nE`, "deny"],
+  ["pipe into a shell", `cat <<'E' | bash\n${PAY}\nE`, "deny"],
+  ["drop database", "psql <<'E'\nDROP DATABASE x;\nE", "deny"],
+  [
+    "unquoted body with a substitution",
+    "cat <<E\n$(cd /tmp/a/b/c)\nE\nrm -rf .",
+    "deny",
+  ],
+  [
+    "terminator then a pseudo-terminator",
+    `cat > f <<'E'\nx\nE & ${PAY}`,
+    "ask",
+  ],
+
+  [
+    "cat redefined by a subshell function",
+    body("cat()(bash)\ncat <<'E'\nPAY\nE"),
+    "deny",
+  ],
+  [
+    "cat redefined with spaces",
+    body("cat () ( sh )\ncat <<'E'\nPAY\nE"),
+    "deny",
+  ],
+  ["tee redefined", body("tee()(sh)\ntee <<'E'\nPAY\nE"), "deny"],
+  ["zsh function body", body("cat() sh\ncat <<'E'\nPAY\nE"), "deny"],
+  ["zsh functions table", body("functions[cat]=sh\ncat <<'E'\nPAY\nE"), "deny"],
+  [
+    "zsh commands table",
+    body("commands[cat]=/bin/sh\ncat <<'E'\nPAY\nE"),
+    "deny",
+  ],
+  ["hash -p", body("hash -p /bin/sh cat; cat <<'E'\nPAY\nE"), "deny"],
+  ["zsh hash assignment", body("hash cat=/bin/sh; cat <<'E'\nPAY\nE"), "deny"],
+  [
+    "alias for cat",
+    body("shopt -s expand_aliases\nalias cat=sh\ncat <<'E'\nPAY\nE"),
+    "deny",
+  ],
+  [
+    "planted cat on PATH",
+    body(
+      "printf '#!/bin/sh\\nexec sh\\n' > cat; chmod +x cat; PATH=.:/bin:/usr/bin\ncat <<'E'\nPAY\nE",
+    ),
+    "deny",
+  ],
+  [
+    "exported function into bash -c",
+    body("cat()(sh)\nexport -f cat\nbash -c \"cat <<'E'\nPAY\nE\""),
+    "deny",
+  ],
+  [
+    "BASH_ENV into bash -c",
+    body("BASH_ENV=./envf bash -c \"cat <<'E'\nPAY\nE\""),
+    "deny",
+  ],
+  ["same line function then cat", body("cat()(sh); cat <<'E'\nPAY\nE"), "deny"],
+  [
+    "alias after a heredoc tail",
+    body("cat > f <<'A' && alias cat=sh\nx\nA\ncat <<'E'\nPAY\nE"),
+    "deny",
+  ],
+
+  ["env split string", body("env -S'sh -s' cat <<'E'\nPAY\nE"), "deny"],
+  [
+    "env long split string",
+    body("env --split-string='sh -s' cat <<'E'\nPAY\nE"),
+    "deny",
+  ],
+  ["env unset", body("env --unset cat sh <<'E'\nPAY\nE"), "deny"],
+  ["env argv0", body("env -a cat sh <<'E'\nPAY\nE"), "deny"],
+  ["env before cat", body("env cat <<'E'\nPAY\nE"), "deny"],
+  ["exec before cat", body("exec cat <<'E'\nPAY\nE"), "deny"],
+  ["assignment before cat", body("A=b cat <<'E'\nPAY\nE"), "deny"],
+  ["sudo with flags", body("sudo -u root sh <<'E'\nPAY\nE"), "deny"],
+
+  [
+    "owner case with a regex, a comment and a template",
+    `cd some/dir && cat > rif.js <<'E'\n${ownerBody}\nE`,
+    "pass",
+  ],
+  ["sink then a subshell", `cat > f <<'E'\n// don't\nE\n(cd x && ls)`, "pass"],
+  [
+    "sink then a substitution",
+    `cat > f <<'E'\n// don't\nE\necho $(date)`,
+    "pass",
+  ],
+  [
+    "non-sink heredoc with an odd quote",
+    "python3 - <<'PY'\n# don't\nprint(1)\nPY",
+    "ask",
+  ],
+  ["ampersand redirect then a delete", `true &>x ${PAY}`, "deny"],
+  ["ampersand redirect then a command", "ls &>x cat", "pass"],
+
+  [
+    "grep heredoc with an odd quote",
+    `grep x <<'E'\nit's\nE\n${PAY} # '`,
+    "ask",
+  ],
+  [
+    "cat with an odd quote then an open tail",
+    `cat > f <<'E'\nit's\nE\n${PAY} # '`,
+    "ask",
+  ],
+  [
+    "stderr tail then a second heredoc",
+    `cat > a <<'E' 2>&1\nit's\nE\ncat > b <<'E'\nit's\nE\n${PAY} # '`,
+    "deny",
+  ],
+  [
+    "tight redirect then a second heredoc",
+    `cat > a <<'E'\nit's\nE\ncat>b <<'E'\nit's\nE\n${PAY} # '`,
+    "deny",
+  ],
+  [
+    "stderr tail keeps eligibility",
+    `cat > a <<'E' 2>&1\nx\nE\ncat > b <<'E'\nit's\nE`,
+    "pass",
+  ],
+  ["lone ampersand then delete", "true & rm -rf ~", "deny"],
+  ["lone ampersand without spaces", "true&rm -rf ~", "deny"],
+  [
+    "lone ampersand then force push",
+    "true & git push --force origin main",
+    "deny",
+  ],
+  [
+    "lone ampersand then kit write",
+    `true & touch ${ws}/.agents/kit.json`,
+    "deny",
+  ],
+  [
+    "lone ampersand after a terminator",
+    `cat > f <<'E'\nx\nE\nE & ${PAY}`,
+    "deny",
+  ],
+  ["pipe ampersand then delete", "true |& rm -rf ~", "deny"],
+  ...[
+    ["a multi-line quote before the operator", "grep x 'a\nb' <<'F'\n'\nF\n"],
+    ["a backslash-newline after the operator", "grep x <<\\\n'F'\n'\nF\n"],
+    ["a backslash-newline inside the operator", "grep x <\\\n<'F'\n'\nF\n"],
+    ["a joined quoted delimiter", "grep x <<'F'x\nF\n'\nFx\n"],
+    ["a joined bare delimiter", "grep x <<F\\x\nF\n'\nFx\n"],
+    ["a sink with a multi-line quote", "cat > g 'a\nb' <<'F'\n'\nF\n"],
+    [
+      "an assignment with a multi-line quote",
+      "x='\n' grep x <<\\\n'F'\n'\nF\n",
+    ],
+  ].map(([name, tail]) => [
+    `quote pairing after a skipped body: ${name}`,
+    `${SKIPPED}${tail}${PAY} # '`,
+    "deny",
+  ]),
+  ...[
+    ["'", "deny"],
+    ['"', "ask"],
+  ].map(([quote, expected]) => [
+    `quote on the heredoc line: ${quote}`,
+    `cat > f <<'E' # ${quote}\nit's\nE\n${PAY} # ${quote}`,
+    expected,
+  ]),
+  ["stderr merge", "ls 2>&1", "pass"],
+  ["both streams to a file", "ls &>log", "pass"],
+  ["both streams appended", "ls &>>log", "pass"],
+  ["descriptor duplicate", "ls >&2", "pass"],
+  ["input descriptor duplicate", "cat <&0", "pass"],
+  ["and list", "true && ls", "pass"],
+  ["pipe both streams", "ls |& cat", "pass"],
+  ["background job", "sleep 1 &", "pass"],
+  [
+    "skewed quotes with a bare parenthesis after a sink",
+    `${SKIPPED}echo 'a' ; ${PAY} ; echo 'b'\n(true)`,
+    "deny",
+  ],
+  ["commit from a file on stdin", "git commit -F - <<'MSG'\nit's\nMSG", "ask"],
+  ...labelled(
+    "leading redirect",
+    [
+      [">out PAY", `>out ${PAY}`],
+      ["2>/dev/null PAY", `2>/dev/null ${PAY}`],
+      ["an input file", `<in ${PAY}`],
+      ["a here-string", `<<<x ${PAY}`],
+      ["a stderr merge", `2>&1 ${PAY}`],
+      ["a stdout duplicate", `>&2 ${PAY}`],
+      ["a file and a merge", `>out 2>&1 ${PAY}`],
+      ["a null input", `</dev/null ${PAY}`],
+      ["a read-write open", `<>x ${PAY}`],
+      ["an assignment first", `FOO=1 >out ${PAY}`],
+      ["sudo first", `sudo >out ${PAY}`],
+      ["env first", `env >out ${PAY}`],
+      ["command first", `command >x ${PAY}`],
+      ["time first", `time >x ${PAY}`],
+      ["nested prefixes", `FOO=1 >a sudo >b env >c ${PAY}`],
+      ["the kit file", `>${ws}/.agents/kit.json ls`],
+      ["a duplicate onto the kit file", `>&${ws}/.agents/kit.json ls`],
+      ["a spaced duplicate onto the kit file", `>& ${ws}/.agents/kit.json ls`],
+      [
+        "a trailing duplicate onto the kit file",
+        `ls >& ${ws}/.agents/kit.json`,
+      ],
+      ["a tight trailing duplicate", `ls >&${ws}/.agents/kit.json`],
+      ["a read-write open of the kit file", `<>${ws}/.agents/kit.json ls`],
+      ["a merge then the kit file", `ls 2>&1 >${ws}/.agents/kit.json`],
+    ],
+    "deny",
+  ),
+  ...labelled(
+    "leading redirect",
+    [
+      [">out ls", ">out ls"],
+      ["2>/dev/null ls", "2>/dev/null ls"],
+      ["an input file", "<in ls"],
+      ["a stderr merge", "2>&1 ls"],
+      ["a stdout duplicate", ">&2 ls"],
+      ["an assignment first", "FOO=1 >out ls"],
+      ["a trailing merge then a file", "ls 2>&1 >out"],
+      ["both streams to a file", "ls &>log"],
+      ["a background build", "npm run build &"],
+      ["a silent background job", "node a.js &>/dev/null &"],
+    ],
+    "pass",
+  ),
+  ...messageHeredocs,
+  ...nestedExpansions,
+  ...escapedRedirects,
+  ...movedRedirectCd,
+  ...labelled("combined redirect", combinedRedirects),
+  ...labelled("descriptor", braceDescriptors),
+  ...labelled("sink terminator", sinkTerminators),
+  ...bailOuts,
+];
+
+function makeChecker(options, readOnlyReason = () => null) {
+  return createShellChecker(
+    { config: {}, workspace: ws, homedir: world.home, repoDirs: () => [] },
+    readOnlyReason,
+    () => null,
+    options,
+  );
+}
+
+for (const [name, command, expected, cwd = ws, platform] of rows) {
+  test(`guard heredoc: ${expected}: ${name}`, () => {
+    if (platform) {
+      const check = makeChecker({ platform });
+      assert.equal(check(command, cwd)?.action ?? "pass", expected);
+      return;
+    }
+    assert.equal(shell(command, cwd), expected);
+  });
+}
+
+test("guard heredoc: deny: PowerShell with an unreadable nested bash", () => {
+  assert.equal(
+    powershell(`bash -c 'echo $(x'; Remove-Item -Recurse -Force ~`, ws),
+    "deny",
+  );
+});
+
+const askThenBlock = [
+  [">/dev/null git reset --hard ; rm -rf ~", "bash"],
+  [">/dev/null git reset --hard\nrm -rf ~", "bash"],
+  [">/dev/null git reset --hard && rm -rf ~", "bash"],
+  [">/dev/null git reset --hard || rm -rf ~", "bash"],
+  ["git reset --hard ; rm -rf ~", "bash"],
+  ["2>&1 git reset --hard ; git push --force origin main", "bash"],
+  ["2>&1 git clean -fdx ; rm -rf ~", "bash"],
+  ["{fd}>/dev/null git reset --hard ; rm -rf ~", "bash"],
+  ["</dev/null git reset --hard ; rm -rf ~", "bash"],
+  [">x env git reset --hard ; rm -rf ~", "bash"],
+  ["A=1 >/dev/null git reset --hard ; rm -rf ~", "bash"],
+  ["bash -c '>/dev/null git reset --hard' ; rm -rf ~", "bash"],
+  [">/dev/null bash -c 'git reset --hard' ; rm -rf ~", "bash"],
+  [">/dev/null pwsh -EncodedCommand abc ; rm -rf ~", "bash"],
+  [">/dev/null pwsh -File x.ps1 ; rm -rf ~", "bash"],
+  [">/dev/null git reset --hard ; echo $(x ; rm -rf ~", "bash"],
+  [
+    "bash -c '>/dev/null git reset --hard'; Remove-Item -Recurse -Force ~",
+    "powershell",
+  ],
+  ["git reset --hard; Remove-Item -Recurse -Force ~", "powershell"],
+  [
+    `pwsh -c "bash -c '>/dev/null git reset --hard'; Remove-Item -Recurse -Force ~"`,
+    "bash",
+  ],
+];
+
+for (const [command, dialect] of askThenBlock) {
+  test(`guard heredoc: deny: a block after a question (${dialect}): ${command}`, () => {
+    const run = dialect === "bash" ? shell : powershell;
+    assert.equal(run(command, ws), "deny");
+  });
+}
+
+test("guard heredoc: ask: a question alone stays a question", () => {
+  assert.equal(shell("git reset --hard ; ls", ws), "ask");
+});
+
+test("guard heredoc: pass: harmless segments stay a pass", () => {
+  assert.equal(powershell("Get-ChildItem; git status", ws), "pass");
+});
+
+const commitText = `git commit -m "$(cat <<'E'\nx\nE\n)"`;
+
+const extracted = [
+  ["no operator", "ls -la", ["ls -la"]],
+  ["a quoted body", "cat <<'E'\nx\ny\nE\nls", ["cat  \nls"]],
+  ["a tab-stripped terminator", "cat <<-'E'\nx\n\tE\nls", ["cat  \nls"]],
+  ["a bare word", "cat <<E\nx\nE\nls", ["cat <<E\nx\nE\nls"]],
+  ["a here-string", "cat <<< hi", ["cat <<< hi"]],
+  ["a shell sink", "bash <<'E'\nls\nE", ["bash <<'E'\nls\nE"]],
+  ["a later line", "ls\ncat <<'E'\nx\nE", ["ls\ncat <<'E'\nx\nE"]],
+  [
+    "a bare parenthesis later",
+    "cat <<'E'\nx\nE\n(ls)",
+    ["cat  \n(ls)", "cat <<'E'\nx\nE\n(ls)"],
+  ],
+  ["a commit message", commitText, [commitText]],
+  [
+    "a commit message with a flag after",
+    `${commitText} -a`,
+    [`${commitText} -a`],
+  ],
+  ["an unterminated body", "cat <<'E'\nx", null],
+  ["an arithmetic shift", "echo $((1<<2))", ["echo $((1<<2))"]],
+];
+
+for (const [name, command, expected] of extracted) {
+  test(`extractHeredocs: ${name}`, () => {
+    assert.deepEqual(extractHeredocs(command), expected);
+  });
+}
+
+const splits = [
+  ["lone ampersand", "a & b", ["a", "b"]],
+  ["tight ampersand", "a&b", ["a", "b"]],
+  ["and list", "a && b", ["a", "b"]],
+  ["stderr merge", "a 2>&1", ["a 2>&1"]],
+  ["combined redirect", "a &>f", ["a &>f"]],
+  ["descriptor duplicate", "a >&2", ["a >&2"]],
+  ["input duplicate", "a <&0", ["a <&0"]],
+  ["pipe both", "a |& b", ["a", "b"]],
+  ["quoted ampersand", "a '&' b", ["a '&' b"]],
+  ["escaped ampersand", "a \\& b", ["a \\& b"]],
+];
+
+const readings = [
+  ["no ampersand", "a && b", [["a", "b"]]],
+  ["a lone ampersand", "a & b", [["a & b"], ["a", "b"]]],
+  ["a combined redirect", "a &>f", [["a &>f"], ["a", ">f"]]],
+  ["an appended combined redirect", "a &>>f b", [["a &>>f b"], ["a", ">>f b"]]],
+  ["a stderr merge", "a 2>&1", [["a 2>&1"]]],
+  ["a substitution", "a $(b; c) d", [["a $(b", "c) d"], ["a $(b; c) d"]]],
+  ["a pipe in an expansion", "a ${b|c} d", [["a ${b", "c} d"], ["a ${b|c} d"]]],
+];
+
+for (const [name, command, expected] of readings) {
+  test(`splitReadings: ${name}`, () => {
+    assert.deepEqual(splitReadings(command), expected);
+  });
+}
+
+const undecidable = [
+  ["an unclosed expansion", "a ${b"],
+  ["an unclosed substitution", "a $(b"],
+  ["an unclosed backtick", "a `b"],
+  ["a case clause after a substitution", "a $(b) ;; c"],
+  ["a fallthrough clause", "a $(b) ;& c"],
+];
+
+for (const [name, command] of undecidable) {
+  test(`splitReadings: undecidable: ${name}`, () => {
+    assert.throws(() => splitReadings(command), Undecidable);
+  });
+}
+
+for (const [name, command, expected] of splits) {
+  test(`splitSegments: ${name}`, () => {
+    assert.deepEqual(splitSegments(command), expected);
+  });
+}
+
+test("guard heredoc: ask: an unexpected error while checking", () => {
+  const check = makeChecker(undefined, () => {
+    throw new RangeError("boom");
+  });
+  assert.equal(check("touch a", ws).action, "ask");
+});
+
+test("guard heredoc: ask: above the raw cap", () => {
+  assert.equal(shell(`cat > f <<'E'\n${lines(10000)}\nE`, ws), "ask");
+});
+
+const slowShapes = [
+  ["unterminated heredocs", `${PAY}\n${"x <<-a\n".repeat(37400)}`],
+  ["many substitutions", "echo $(".repeat(37000)],
+  ["many ampersands", "a &".repeat(85000)],
+  ["many sinks", "cat > f <<'E'\nx\nE\n".repeat(13000)],
+  ["many descriptor redirects", "ls {fd}>x ".repeat(26000)],
+  ["many directory changes", "cd a && ".repeat(32000)],
+  ["many sinks with parentheses", "cat > f <<'E'\n(x\nE\n(ls)\n".repeat(9000)],
+  ["many unterminated words", "x <<a\nx <<b\n".repeat(20000)],
+  ["many closers", `${")".repeat(250000)}x`],
+];
+
+for (const [name, command] of slowShapes) {
+  test(`guard heredoc: ask: ${name} answers fast`, () => {
+    const started = Date.now();
+    assert.equal(shell(command, ws), "ask");
+    assert.ok(Date.now() - started < 1500);
+  });
+}
