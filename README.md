@@ -46,7 +46,7 @@ To update later, run `mca update` (see [Update](#update)); with the curl path, `
 npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.0 update
 ```
 
-`mca update` is one command: it moves the engine to this release, re-syncs the workspaces that point at it, then checks the third-party skills of the current workspace and offers any new default skill. Each install asks first and shows the source and license. Flags: `--all` (the skills of every registered workspace, not only this one), `--yes` (accept every question; leave it out when you want to be asked). Outside a terminal every question is answered no and the command says so; rerun with `--yes` to accept. With no network or no `git`, the engine and workspaces still update and the skill checks are skipped with a note. The step counter knows the engine step and every registered workspace up front; skill steps are added once the skills to check are known, so an `update` total can grow after the sync steps. `mca upgrade` is the offline form: it never fetches skills, and it prints `New default skill <name>; run mca update there` when a workspace lacks one. `mca upgrade --rollback` goes back one version; `update` has no rollback. With the curl path: `curl -fsSL .../install.sh | sh -s -- update --yes`, because stdin is the pipe and the command cannot ask; without `--yes` it installs no skill.
+`mca update` is one command: it moves the engine to this release, re-syncs the workspaces that point at it, then checks the third-party skills of the current workspace and offers any new default skill and any new skill that fits a stack found in your repos (for example the design skills for a web or app repo). Each install asks first and shows the source and license. Flags: `--all` (the skills of every registered workspace, not only this one), `--yes` (accept every question; leave it out when you want to be asked). Outside a terminal every question is answered no and the command says so; rerun with `--yes` to accept. With no network or no `git`, the engine and workspaces still update and the skill checks are skipped with a note. The step counter knows the engine step and every registered workspace up front; skill steps are added once the skills to check are known, so an `update` total can grow after the sync steps. `mca upgrade` is the offline form: it never fetches skills, and it prints `New default skill <name>; run mca update there` (or `New skill for your stack <name>; ...`) when a workspace lacks one. `mca upgrade --rollback` goes back one version; `update` has no rollback. With the curl path: `curl -fsSL .../install.sh | sh -s -- update --yes`, because stdin is the pipe and the command cannot ask; without `--yes` it installs no skill.
 
 ## How it works
 
@@ -77,7 +77,7 @@ Every workspace links to the one engine, so one `upgrade` updates them all. Rule
 ## What you get
 
 - **15 roles.** 7 are the core crew: `planner`, `explorer`, `feature-engineer`, `devops-engineer`, `qa-engineer`, `code-reviewer`, `security-auditor`. 8 are add-ons: `web-checker`, `device-checker`, `api-engineer`, `db-engineer`, `ui-design-specialist`, `data-engineer`, `motion-reviewer`, `data-ops-engineer`.
-- **14 skills**, all prefixed `agency-`: `plan`, `review`, `review-motion`, `test`, `explore`, `ship`, `memory`, `human-plan`, `markup`, `accessibility`, `visual-qa`, `report`, `setup`, `doctor`.
+- **15 skills**, all prefixed `agency-`: `plan`, `review`, `review-motion`, `test`, `explore`, `ship`, `memory`, `human-plan`, `markup`, `accessibility`, `visual-qa`, `improve-design`, `report`, `setup`, `doctor`. `improve-design` runs a look-and-feel pass in numbered rounds: references, design skills by stack, before and after captures, a critique score, review, gate and your check. `report` also draws a `rounds` page that shows each round's captures side by side.
 - **Rules**: workflow, coding standards, git, reply shape, memory.
 - **Hooks** that enforce the hard rules: plan gate, comment gate, guard, idle-chat guard, checklist gate. The idle-chat guard holds one prompt when a long chat has been idle past the cache window, so you choose between sending it, compacting, or a new chat. The checklist gate holds the end of a turn once when files changed but an open human-plan `CHECKLIST.md` was not updated.
 
@@ -148,16 +148,16 @@ To change a role or a rule for one workspace, put a file in `.agents/overlay/rol
 
 `mca` is the installer CLI, and it is not on your PATH. Run it with the npx line from the install section (add the command after the tag), or with `node <engine>/current/bin/mca.mjs <command>`, the line `init` prints. The table lists the commands by name.
 
-| Command                                 | Does                                                                                                                                                                                           |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mca init`                              | Install or refresh the workspace. Flags: `--dry-run`, `--yes`, `--copy`, `--harness`, `--engine`, `--workspace`, `--allow-few-repos`, `--no-third-party`, `--force`, `--trust-kit-json`        |
-| `mca upgrade [--rollback [--yes]]`      | Move the engine to this release and re-sync workspaces; `--rollback` names the target version and asks first                                                                                   |
-| `mca update [--all] [--yes]`            | Upgrade the engine, re-sync workspaces, update the skills of this workspace (`--all`: every workspace) and offer new default skills. Offline, it updates the engine and skips the skill checks |
-| `mca uninstall`                         | Remove the kit from the workspace. Flags: `--yes`, `--force`, `--purge`, `--remove-engine`, `--engine`                                                                                         |
-| `mca status`                            | Workspace, engine, version, harnesses, links                                                                                                                                                   |
-| `mca doctor`                            | Health checks, one line each                                                                                                                                                                   |
-| `mca connectors [list\|on\|off <name>]` | Toggle MCP connectors                                                                                                                                                                          |
-| `mca skills list\|add\|update\|remove`  | Manage third-party skills. `remove diagram-design` turns that default off for the workspace. Flags: `--yes`, `--force` (overwrite local edits)                                                 |
+| Command                                 | Does                                                                                                                                                                                                     |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mca init`                              | Install or refresh the workspace. Flags: `--dry-run`, `--yes`, `--copy`, `--harness`, `--engine`, `--workspace`, `--allow-few-repos`, `--no-third-party`, `--force`, `--trust-kit-json`                  |
+| `mca upgrade [--rollback [--yes]]`      | Move the engine to this release and re-sync workspaces; `--rollback` names the target version and asks first                                                                                             |
+| `mca update [--all] [--yes]`            | Upgrade the engine, re-sync workspaces, update the skills of this workspace (`--all`: every workspace) and offer new default and stack skills. Offline, it updates the engine and skips the skill checks |
+| `mca uninstall`                         | Remove the kit from the workspace. Flags: `--yes`, `--force`, `--purge`, `--remove-engine`, `--engine`                                                                                                   |
+| `mca status`                            | Workspace, engine, version, harnesses, links                                                                                                                                                             |
+| `mca doctor`                            | Health checks, one line each; `stack-skills` warns when a skill that fits your stack is not installed                                                                                                    |
+| `mca connectors [list\|on\|off <name>]` | Toggle MCP connectors                                                                                                                                                                                    |
+| `mca skills list\|add\|update\|remove`  | Manage third-party skills. `remove <name>` also works on a catalog skill that is not installed: it turns the offer off for the workspace. Flags: `--yes`, `--force` (overwrite local edits)              |
 
 In a terminal, `init`, `upgrade`, `update` and `skills` print numbered steps (`[3/8] Linking the core and skills...`) with a spinner, `init` and `status` open with a banner, and colour follows `NO_COLOR`. Outside a terminal (pipes, logs, CI) each step is one plain `[i/n] Label...` line, there is no banner, and `status` prints what it printed in 0.1.2. Old Windows consoles get an ASCII spinner and banner. See [docs/contracts.md](docs/contracts.md) section 16.
 
@@ -171,22 +171,25 @@ In a terminal, `init`, `upgrade`, `update` and `skills` print numbered steps (`[
 | `agency.mjs gate comments --diff <repo> [base]`           | List the comments and casts a branch adds in `<repo>`                              |
 | `agency.mjs report check <file\|folder>`                  | Prove a rendered report page needs no network (`<path>:<line> <rule>` per problem) |
 | `agency.mjs report open <file>`                           | Open a report page in the default browser and print its `file://` link             |
+| `agency.mjs report embed <image>`                         | Print an image from the workspace as a `data:` URI for a report page               |
+| `agency.mjs report inline <file>`                         | Replace every `embed:<path>` image source in a report page with its `data:` URI    |
 | `agency.mjs memory add\|update\|supersede\|list\|rebuild` | Read and write the shared notes in `.agents/memory/`                               |
 | `agency.mjs test-slot -- <command...>`                    | Run one test command at a time per workspace across sessions                       |
 
 ## Third-party skills
 
-Third-party skills are never bundled. The kit keeps a catalog of exact commits. `diagram-design` is a default skill: it installs in every workspace; the others only where their stack is found. The dry run lists each one with its source and license first. Skip them with `--no-third-party`, or turn them off in `kit.json`.
+Third-party skills are never bundled. The kit keeps a catalog of exact commits. `diagram-design` is a default skill: it installs in every workspace; the others only where their stack is found. `mca update` offers the ones added in a later release. The dry run lists each one with its source and license first. Skip them with `--no-third-party`, or turn them off in `kit.json`.
 
-| Skills                                                                              | Source                                                                                | License    |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------- |
-| `review-animations`, `animation-performance`, `animate`, `animate-expo`, `gestures` | [emilkowalski/skills](https://github.com/emilkowalski/skills)                         | MIT        |
-| `impeccable`                                                                        | [pbakaus/impeccable](https://github.com/pbakaus/impeccable)                           | Apache-2.0 |
-| `diagram-design` (bundles MIT icon sets and CC0 icon sets)                          | [cathrynlavery/diagram-design](https://github.com/cathrynlavery/diagram-design)       | MIT        |
-| `vercel-react-native-skills`                                                        | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills)               | MIT        |
-| `react-native-best-practices`                                                       | [callstackincubator/agent-skills](https://github.com/callstackincubator/agent-skills) | MIT        |
+| Skills                                                                                                                       | Source                                                                                | License    |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------- |
+| `review-animations`, `animation-performance`, `animate`, `animate-expo`, `gestures`, `emil-design-eng`, `improve-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills)                         | MIT        |
+| `impeccable`                                                                                                                 | [pbakaus/impeccable](https://github.com/pbakaus/impeccable)                           | Apache-2.0 |
+| `design-taste-frontend-v1` (web only)                                                                                        | [Leonxlnx/taste-skill-classics](https://github.com/Leonxlnx/taste-skill-classics)     | MIT        |
+| `diagram-design` (bundles MIT icon sets and CC0 icon sets)                                                                   | [cathrynlavery/diagram-design](https://github.com/cathrynlavery/diagram-design)       | MIT        |
+| `vercel-react-native-skills`                                                                                                 | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills)               | MIT        |
+| `react-native-best-practices`                                                                                                | [callstackincubator/agent-skills](https://github.com/callstackincubator/agent-skills) | MIT        |
 
-To opt out of the default, run `mca skills remove diagram-design`; the kit then stops offering it in that workspace. The core skill `agency-report` uses it to draw report pages, and writes them without graphics when it is missing.
+To opt out of a default or stack skill, run `mca skills remove <name>` (for example `diagram-design`); the kit then stops offering it in that workspace. `design-taste-frontend-v1` pushes opinionated defaults for web design; remove it the same way if you do not want them. The core skill `agency-report` uses `diagram-design` to draw report pages, and writes them without graphics when it is missing.
 
 Thanks to their authors. Each skill keeps its own license.
 

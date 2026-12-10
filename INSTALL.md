@@ -81,6 +81,10 @@ Third-party skills: the catalog skills that match the stacks found in your repos
 
 Workspaces installed with 0.1.0 run guard-only until you run `$MCA init` once, because the kit now seals the folder's settings. Running `init` again also rewrites the old shell-form Claude hooks in place. To roll back, use the 0.2.0 CLI (`$MCA upgrade --rollback`); a 0.1.0 installer would add a second, old-style set of hooks.
 
+Stack skills: `emil-design-eng` and `improve-animations` (for app and web UI repos) and `design-taste-frontend-v1` (web UI repos only) install when their stack is found. The dry run lists each with its source and license. `design-taste-frontend-v1` sets opinionated design defaults; `$MCA skills remove design-taste-frontend-v1` turns it off.
+
+Report pages: the kit's `agency-report` skill writes images as `embed:<path>` placeholders and `node .agents/core/bin/agency.mjs report inline <page>` swaps them for `data:` URIs before `report check`.
+
 Default skills: `diagram-design` installs in every workspace, whatever the stack. If the user does not want it, they can pass `--no-third-party` now, or run `$MCA skills remove diagram-design` later, which turns it off for that workspace.
 
 Existing `AGENTS.md`, `CLAUDE.md` and `.claude/settings.json` are merged, not replaced, and the originals are backed up under `.agents/.backup/`.
@@ -92,7 +96,7 @@ $MCA status
 $MCA doctor
 ```
 
-`status` prints the workspace, the engine, the installed version, the enabled harnesses and the links (in a terminal it opens with a banner). `doctor` prints one line per check and ends with `Doctor: no failures.` Report any `FAIL` line to the user with its message. Checks new in 0.2.0: `antigravity-models`, `antigravity-role-names`, `antigravity-tools` (Antigravity enabled only) and `default-skills` (`warn` when a default skill is not installed: run `$MCA update`). Then confirm the agents and skills now listed by your harness.
+`status` prints the workspace, the engine, the installed version, the enabled harnesses and the links (in a terminal it opens with a banner). `doctor` prints one line per check and ends with `Doctor: no failures.` Report any `FAIL` line to the user with its message. Checks new in 0.2.0: `antigravity-models`, `antigravity-role-names`, `antigravity-tools` (Antigravity enabled only), and `default-skills` (`warn` when a default skill is not installed: run `$MCA update`). New in 0.2.1: `stack-skills` (`warn` when a skill that fits the stack is not installed: run `$MCA update`, or `$MCA skills remove <name>` to stop the offer; this works even when the skill was never installed). Then confirm the agents and skills now listed by your harness.
 
 Tell the user, in plain words, what was installed. Then tell them to open the next session from the workspace folder.
 
@@ -122,14 +126,14 @@ Antigravity accepts the model aliases `inherit`, `flash_lite`, `flash` and `pro`
 $MCA update
 ```
 
-Use the new release's tag in `MCA` when a newer one exists. `update` installs the new version into the shared engine once, re-syncs every workspace that points at it, then updates this workspace's third-party skills and offers any new default skill, each with its source and license. A file you edited is not overwritten; the new version is written to `.agents/.upgrade/<path>.new`.
+Use the new release's tag in `MCA` when a newer one exists. `update` installs the new version into the shared engine once, re-syncs every workspace that points at it, then updates this workspace's third-party skills and offers any new default skill and any new skill that fits a stack found in this workspace's repos, each with its source and license. A file you edited is not overwritten; the new version is written to `.agents/.upgrade/<path>.new`.
 
 - Your shell cannot answer questions: ask the user, then add `--yes` to accept the skill installs and updates.
 - `--all` checks the skills of every workspace registered with the engine, not only this one.
 - Offline or without `git`, the engine and workspaces still update and the skill checks are skipped with a note.
 - With the curl path: `sh install.sh update` (or `curl -fsSL <url of install.sh> | sh -s -- update --yes`; stdin is the pipe, so the command cannot ask and every question is answered no without `--yes`). Only a first argument of `update` switches the command, and the git-work-tree refusal applies to `init` only.
 
-`$MCA upgrade` is the offline form: it moves the engine and re-syncs workspaces without fetching skills, and prints `New default skill <name>; run mca update there` for a workspace that lacks one.
+`$MCA upgrade` is the offline form: it moves the engine and re-syncs workspaces without fetching skills, and prints `New default skill <name>; run mca update there` (or `New skill for your stack <name>; ...`) for a workspace that lacks one.
 
 Undo the last upgrade:
 
@@ -167,6 +171,8 @@ Use `--engine <dir>` (or its alias `--engine-dir <dir>`) when the engine is not 
 | Skills or agents do not show up                | The filesystem may not follow symlinks. Do a dry run with `--copy`, ask, then run `$MCA init --copy --yes`. `doctor` lists broken links.                                                                                                                       |
 | Engine folder not found or moved               | Run `init` again with `--engine <dir>`, or set `MCA_ENGINE_HOME`. The default parent folder must exist; the installer never creates it.                                                                                                                        |
 | Engine path refused                            | It must be user-owned, not world-writable, not `/`, not your home folder and not inside a git repo.                                                                                                                                                            |
+| A stack skill was offered and declined         | Nothing is installed and `doctor` keeps warning `stack-skills`. Run `$MCA update` and accept, or `$MCA skills remove <name>` to stop the offer (it works for a skill that was never installed).                                                                |
+| A rounds report page is split                  | A page over 5 MiB is written as one page per screen, linked from the round page. This is expected; open the round page.                                                                                                                                        |
 | Skill fetch failed                             | `git` is missing or the network is down. Nothing is changed. Run `$MCA skills update` later, or install with `--no-third-party`.                                                                                                                               |
 | A file was skipped                             | It exists and the kit does not own it. The report names it. Move or rename it, then run `init` again.                                                                                                                                                          |
 | `LOCK_UNTRUSTED`                               | The install record was not written by this engine's key (a copied folder, a lost `lock.key`). Run `$MCA init`; it rebuilds the record and recognises the kit's own links, copies, blocks and settings.                                                         |
