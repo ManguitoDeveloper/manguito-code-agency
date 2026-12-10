@@ -4,10 +4,10 @@ Agent: read this page and follow the steps in order. Do not skip the questions t
 
 Your shell is not interactive: every question `mca` would ask is answered no. Ask the user in chat (the question tool of your harness when it has one), and pass `--yes` only after the user said yes. Outside a terminal `mca` prints plain `[i/n] Label...` lines instead of a spinner and no banner; that is normal.
 
-Everything below is pinned to release `v0.2.0`. Do not swap the tag for `main` or any other ref.
+Everything below is pinned to release `v0.2.1`. Do not swap the tag for `main` or any other ref.
 
 ```sh
-MCA="npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.0"
+MCA="npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.1"
 ```
 
 ## 1. Check where this session was opened
@@ -204,7 +204,7 @@ Use `--engine <dir>` (or its alias `--engine-dir <dir>`) when the engine is not 
 
 Use this only when Node 22+ cannot be installed. You get the roles, rules and skills as files; you do not get the generated agent files, merged settings or hooks.
 
-1. Download the release archive `https://github.com/ManguitoDeveloper/manguito-code-agency/archive/refs/tags/v0.2.0.tar.gz` and unpack it in a folder outside any git repo, for example next to your workspace. This is the engine.
+1. Download the release archive `https://github.com/ManguitoDeveloper/manguito-code-agency/archive/refs/tags/v0.2.1.tar.gz` and unpack it in a folder outside any git repo, for example next to your workspace. This is the engine.
 2. In the workspace, create `.agents/` and `.agents/skills/`.
 3. Link (or copy) `<engine>/payload/core` to `.agents/core`, and each folder in `<engine>/payload/skills/` to `.agents/skills/<name>`.
 4. For Claude Code, link each skill again into `.claude/skills/<name>`.

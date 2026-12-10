@@ -14,24 +14,24 @@ v1 targets Claude Code and Antigravity. See [docs/harnesses.md](docs/harnesses.m
 
 ## Quick start
 
-Open a session from the workspace folder (a plain folder that holds your repos, not a repo itself). Pick one path. All use release `v0.2.0`.
+Open a session from the workspace folder (a plain folder that holds your repos, not a repo itself). Pick one path. All use release `v0.2.1`.
 
 1. **Paste into an agent (recommended).** The agent checks the folder, shows the plan, and asks before it applies anything.
 
    ```
-   Read https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.2.0/INSTALL.md and follow it to set up this workspace.
+   Read https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.2.1/INSTALL.md and follow it to set up this workspace.
    ```
 
 2. **npx.** Runs the installer directly.
 
    ```sh
-   npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.0 init
+   npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.1 init
    ```
 
 3. **curl.** Checks Node 22+, refuses to run inside a git work tree, then runs the npx command above. Flags pass through: `... | sh -s -- --dry-run`.
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.2.0/install.sh | sh
+   curl -fsSL https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.2.1/install.sh | sh
    ```
 
 Requires Node 22 or newer (`mca` checks it). Add `--dry-run` to `init` to see the plan without writing anything. `init` ends with a note on which model to run the lead on in Antigravity.
@@ -43,7 +43,7 @@ To update later, run `mca update` (see [Update](#update)); with the curl path, `
 ## Update
 
 ```sh
-npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.0 update
+npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.1 update
 ```
 
 `mca update` is one command: it moves the engine to this release, re-syncs the workspaces that point at it, then checks the third-party skills of the current workspace and offers any new default skill and any new skill that fits a stack found in your repos (for example the design skills for a web or app repo). Each install asks first and shows the source and license. Flags: `--all` (the skills of every registered workspace, not only this one), `--yes` (accept every question; leave it out when you want to be asked). Outside a terminal every question is answered no and the command says so; rerun with `--yes` to accept. With no network or no `git`, the engine and workspaces still update and the skill checks are skipped with a note. The step counter knows the engine step and every registered workspace up front; skill steps are added once the skills to check are known, so an `update` total can grow after the sync steps. `mca upgrade` is the offline form: it never fetches skills, and it prints `New default skill <name>; run mca update there` (or `New skill for your stack <name>; ...`) when a workspace lacks one. `mca upgrade --rollback` goes back one version; `update` has no rollback. With the curl path: `curl -fsSL .../install.sh | sh -s -- update --yes`, because stdin is the pipe and the command cannot ask; without `--yes` it installs no skill.
@@ -196,7 +196,7 @@ Thanks to their authors. Each skill keeps its own license.
 ## Uninstall
 
 ```sh
-npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.0 uninstall
+npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.1 uninstall
 ```
 
 It removes links, generated agents and the kit's blocks and keys, and restores what it replaced. Edited files, `kit.json`, `overlay/`, `state/` and `memory/` stay. `--purge` removes `state/` and `memory/` too. `--remove-engine` removes the shared engine. The diagram-design style choice (the `.diagram-design` marker in the workspace and the profiles under `~/.diagram-design/`) stays: it is the skill's own file, not the kit's.
