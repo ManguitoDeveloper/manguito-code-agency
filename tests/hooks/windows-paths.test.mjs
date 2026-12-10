@@ -6,7 +6,7 @@ import {
   wildcardBase,
 } from "../../payload/core/lib/hooks/paths.mjs";
 import { guardDriver, makeHookWorld } from "../helpers/hooks-fixture.mjs";
-import { windowsOnly } from "../helpers/platform.mjs";
+import { windowsOnly, winPath } from "../helpers/platform.mjs";
 
 const canonical = [
   [
@@ -93,6 +93,33 @@ const wildcards = [
   ["a question mark", "/a/b?c/d", "/a"],
   ["a double star", "/a/**", "/a"],
   ["backslashes", "C:\\ws\\sub\\*.txt", "C:\\ws\\sub"],
+  ["an extended path", "\\\\?\\C:\\ws\\kit.json", "\\\\?\\C:\\ws\\kit.json"],
+  ["a device path", "\\\\.\\C:\\ws\\kit.json", "\\\\.\\C:\\ws\\kit.json"],
+  ["an extended path with slashes", "//?/C:/ws/kit.json", "//?/C:/ws/kit.json"],
+  ["a device path with slashes", "//./C:/ws/kit.json", "//./C:/ws/kit.json"],
+  ["a star after an extended path", "\\\\?\\C:\\ws\\*", "\\\\?\\C:\\ws"],
+  [
+    "a star after a device path",
+    "\\\\.\\C:\\ws\\sub\\*.txt",
+    "\\\\.\\C:\\ws\\sub",
+  ],
+  [
+    "a star after an extended path with slashes",
+    "//?/C:/ws/sub/*",
+    "//?/C:/ws/sub",
+  ],
+  ["a drive star after an extended path", "\\\\?\\C:\\*", "\\\\?\\C:/"],
+  ["a star right after the prefix", "\\\\?\\*", "\\\\?\\"],
+  [
+    "a star in an extended share",
+    "\\\\?\\UNC\\srv\\sh\\*",
+    "\\\\?\\UNC\\srv\\sh",
+  ],
+  [
+    "a question mark in a segment after the prefix",
+    "\\\\?\\C:\\a?c",
+    "\\\\?\\C:/",
+  ],
 ];
 
 for (const [name, input, expected] of wildcards) {
@@ -152,3 +179,29 @@ test(
     assert.equal(write("\\\\localhost\\c$\\x\\y.txt"), "ask");
   },
 );
+
+const deviceForms = [
+  ["extended", (path) => `\\\\?\\${winPath(path)}`],
+  ["device", (path) => `\\\\.\\${winPath(path)}`],
+  ["extended with slashes", (path) => `//?/${path.replaceAll("\\", "/")}`],
+  ["device with slashes", (path) => `//./${path.replaceAll("\\", "/")}`],
+];
+
+for (const [name, form] of deviceForms) {
+  const kit = form(`${ws}/.agents/kit.json`);
+  const rows = [
+    ["Set-Content", `Set-Content -Path '${kit}' -Value x`],
+    ["a redirect", `echo x > '${kit}'`],
+    ["Remove-Item", `Remove-Item '${kit}'`],
+    ["cmd del", `cmd /c "del ${kit}"`],
+  ];
+  for (const [command, text] of rows) {
+    test(
+      `PowerShell blocks ${command} on an ${name} kit path`,
+      windowsOnly("device prefixes only resolve on Windows"),
+      () => {
+        assert.equal(powershell(text, ws), "deny");
+      },
+    );
+  }
+}

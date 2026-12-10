@@ -1,8 +1,9 @@
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { ENGINE_KIT } from "../../workspace-trust.mjs";
 import { matchesAny } from "../glob.mjs";
 import { createShellChecker } from "../guard-shell.mjs";
+import { readRegularFile } from "../regular-file.mjs";
 import {
   NeedsConfirm,
   canonicalPath,
@@ -60,7 +61,7 @@ function isDirectory(path) {
 function holdsEngineMarker(dir) {
   try {
     return (
-      JSON.parse(readFileSync(join(dir, "engine.json"), "utf8")).kit ===
+      JSON.parse(readRegularFile(join(dir, "engine.json"), 65536) ?? "").kit ===
       ENGINE_KIT
     );
   } catch {

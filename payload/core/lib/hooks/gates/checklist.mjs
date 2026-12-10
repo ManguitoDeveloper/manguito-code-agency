@@ -1,12 +1,14 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { git } from "../git.mjs";
 import { relativePosix } from "../paths.mjs";
+import { readRegularFile } from "../regular-file.mjs";
 import { resolveInWorkspace } from "../../safe-path.mjs";
 import { lastHumanEntry, readEntries } from "../transcript.mjs";
 
 const DAY_MS = 86_400_000;
 const DEADLINE_MS = 3000;
+const MAX_CHECKLIST_BYTES = 1024 * 1024;
 const CLOSED = /^(?:done|waiting|skipped|cancelled|canceled|dropped|n\/a)\b/;
 const OPT_OUT =
   "To turn this check off, set gates.checklist.enabled to false in .agents/kit.json or set AGENCY_SKIP_CHECKLIST=1.";
@@ -122,7 +124,10 @@ function openTopics(root, cutoff) {
     const file = join(root, name, "CHECKLIST.md");
     try {
       const { mtimeMs } = statSync(file);
-      if (mtimeMs >= cutoff && openRows(readFileSync(file, "utf8")) > 0) {
+      if (
+        mtimeMs >= cutoff &&
+        openRows(readRegularFile(file, MAX_CHECKLIST_BYTES) ?? "") > 0
+      ) {
         found.push({ name, file, mtimeMs });
       }
     } catch {

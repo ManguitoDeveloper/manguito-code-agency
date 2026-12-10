@@ -34,7 +34,9 @@ function runGates(event, ctx) {
     if (config?.enabled !== true) continue;
     if (ctx.env[skipVariable(gate.key)] === "1") continue;
     try {
-      results.push(gate.run(event, { ...ctx, config }));
+      const result = gate.run(event, { ...ctx, config });
+      results.push(result);
+      if (gate.key === "guard" && result?.action === "block") break;
     } catch {
       continue;
     }

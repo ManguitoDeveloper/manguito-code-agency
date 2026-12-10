@@ -1,11 +1,13 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { matchesAny } from "../glob.mjs";
 import { relativePosix } from "../paths.mjs";
+import { readRegularFile } from "../regular-file.mjs";
 
 const DAY_MS = 86_400_000;
 const GENERIC_NAME =
   /^(index|types|styles|utils|constants|schema|schemas)\.[a-z]+$/;
+const MAX_PLAN_BYTES = 1024 * 1024;
 const SKIPPED_PLANS = new Set(["TEMPLATE.md", "README.md"]);
 
 function planFiles(dir) {
@@ -26,7 +28,8 @@ function plansCover(plans, rel, windowDays) {
   return plans.some((file) => {
     try {
       if (statSync(file).mtimeMs >= cutoff) return true;
-      const text = readFileSync(file, "utf8");
+      const text = readRegularFile(file, MAX_PLAN_BYTES);
+      if (text === null) return false;
       return text.includes(repoRel) || (nameCounts && text.includes(name));
     } catch {
       return false;

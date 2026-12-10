@@ -4,12 +4,17 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { commandOperands } from "../../payload/core/lib/hooks/shell-flags.mjs";
 import { guardDriver, makeHookWorld } from "../helpers/hooks-fixture.mjs";
+import { assertLinear } from "../helpers/linear-time.mjs";
+import {
+  SPAWNED_PATHS,
+  assertSpawnedDecision,
+} from "../helpers/spawned-guard.mjs";
 
 const world = makeHookWorld();
 after(() => world.cleanup());
 const ws = world.workspace;
 writeFileSync(join(ws, "alpha", ".git", "HEAD"), "ref: refs/heads/main\n");
-const { shell, powershell, timed } = guardDriver(world);
+const { shell, powershell } = guardDriver(world);
 const alpha = join(ws, "alpha");
 
 function antigravity(command) {
@@ -94,12 +99,10 @@ for (const [label, run] of harnesses) {
       : [...walked, ...backstopped, ...redirected];
   describe(`nested shell walk, ${label}`, () => {
     for (const [name, command] of rows(forms)) {
-      test(`denies ${name} within 50 ms`, () => {
-        const { decision, ms } = timed(() =>
-          label === "Antigravity" ? run(command) : run(command, alpha),
-        );
+      test(`denies ${name}`, () => {
+        const decision =
+          label === "Antigravity" ? run(command) : run(command, alpha);
         assert.equal(decision, "deny");
-        assert.ok(ms < 50, `${ms} ms`);
       });
     }
   });
@@ -161,11 +164,43 @@ describe("nested shell walk keeps every 0.2.0 deny", () => {
 });
 
 describe("nested shell walk is linear", () => {
-  test("a 30k -ccc token stays under 50 ms in-process", () => {
-    const args = [`-${"c".repeat(30000)}`, "x", "-oooo", "y"];
-    const started = Date.now();
-    commandOperands(args, "bash");
-    const ms = Date.now() - started;
-    assert.ok(ms < 50, `${ms} ms`);
-  });
+  const repeated = (tokens, size) => {
+    const copies = Math.ceil(size / tokens.length);
+    return Array.from({ length: copies }, () => tokens).flat();
+  };
+  const rows = [
+    [
+      "a long -ccc token",
+      (size) => [`-${"c".repeat(size)}`, "x", "-oooo", "y"],
+    ],
+    ["a long operand", (size) => ["-c", "a".repeat(size)]],
+    ["many -oc clusters", (size) => repeated(["-oc", "errexit"], size)],
+    ...walked.map(([form, prefix]) => [
+      `${form} repeated`,
+      (size) => repeated(prefix.split(" ").slice(1), size),
+    ]),
+  ];
+  for (const [name, build] of rows) {
+    test(`${name} grows linearly`, () => {
+      assertLinear((size) => {
+        const args = build(size);
+        return () => commandOperands(args, "bash");
+      });
+    });
+  }
+});
+
+describe("spawned hook", () => {
+  const SPAWNED = [
+    ["bash -lc", "bash -lc 'rm -rf ~'"],
+    ["bash -oc errexit -c", "bash -oc errexit -c 'git push -f origin main'"],
+    ["ksh -T 1 -c", "ksh -T 1 -c 'rm -rf ~'"],
+  ];
+  for (const path of SPAWNED_PATHS) {
+    for (const [name, command] of SPAWNED) {
+      test(`${path}: ${name} is denied inside the kill budget`, () => {
+        assertSpawnedDecision(world, path, command, "deny");
+      });
+    }
+  }
 });

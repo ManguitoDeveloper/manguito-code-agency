@@ -120,13 +120,15 @@ export function canonicalPath(text, platform = process.platform) {
 }
 
 export function wildcardBase(text) {
-  const parts = text.split(/([\\/]+)/);
+  const prefix = DEVICE_PREFIX.exec(text)?.[0] ?? "";
+  const body = text.slice(prefix.length);
+  const parts = body.split(/([\\/]+)/);
   const wild = parts.findIndex(
     (part, at) => at % 2 === 0 && /[*?[]/.test(part),
   );
   if (wild === -1) return text;
-  if (wild === 0) return ".";
+  if (wild === 0) return prefix === "" ? "." : prefix;
   const base = parts.slice(0, wild - 1).join("");
-  if (base === "") return parts[1][0];
-  return /^[A-Za-z]:$/.test(base) ? `${base}/` : base;
+  if (base === "") return prefix === "" ? parts[1][0] : prefix;
+  return prefix + (/^[A-Za-z]:$/.test(base) ? `${base}/` : base);
 }

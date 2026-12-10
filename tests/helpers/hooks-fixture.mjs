@@ -1,4 +1,5 @@
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -8,6 +9,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -28,6 +30,36 @@ const fixturesDir = join(
   "fixtures",
 );
 const LINE_COMMENT = ` ${"/".repeat(2)} narration`;
+
+function judgedCommand(stdin) {
+  try {
+    const input = JSON.parse(stdin);
+    const command =
+      input.tool_input?.command ?? input.toolCall?.args?.CommandLine;
+    return typeof command === "string" ? command : null;
+  } catch {
+    return null;
+  }
+}
+
+function corpusLine(command, world) {
+  const text = command
+    .split(world.workspace)
+    .join("{ws}")
+    .split(world.home)
+    .join("{home}");
+  const leaks = [tmpdir(), realpathSync.native(tmpdir()), homedir()];
+  return leaks.some((leak) => text.includes(leak)) ? null : text;
+}
+
+function recordCorpus(world, stdin) {
+  const out = process.env.MCA_GUARD_CORPUS_OUT;
+  if (!out) return;
+  const command = judgedCommand(stdin);
+  if (command === null || command === "") return;
+  const line = corpusLine(command, world);
+  if (line !== null) appendFileSync(out, `${JSON.stringify(line)}\n`);
+}
 
 export const EMPTY_LOCK = {
   schema: 1,
@@ -83,6 +115,7 @@ export function makeHookWorld({ kit = {}, files = {} } = {}) {
   registerWorkspace(workspace, engine);
   const env = {
     HOME: home,
+    USERPROFILE: home,
     MCA_ENGINE_HOME: engine,
     AGENCY_HOOKS_DIR: hooksDir,
   };
@@ -105,6 +138,7 @@ export function makeHookWorld({ kit = {}, files = {} } = {}) {
     },
     silent: (harness, event) => adapters[harness].passOutput(event),
     run(harness, event, stdin, extraEnv = {}) {
+      recordCorpus(made, stdin);
       return runHook({
         harness,
         event,
@@ -118,6 +152,7 @@ export function makeHookWorld({ kit = {}, files = {} } = {}) {
       stdin,
       { cwd = workspace, bin = agencyBin, extraEnv = {} } = {},
     ) {
+      recordCorpus(made, stdin);
       const started = process.hrtime.bigint();
       const result = spawnSync(
         process.execPath,
@@ -183,6 +218,22 @@ export function guardDriver(world) {
           tool_input: { command },
         }),
       ),
+    antigravity: (command, cwd = world.workspace) => {
+      const out = world.run(
+        "antigravity",
+        "pre-tool",
+        world.fixture("antigravity", "pre-tool-run-command", {
+          cwd,
+          toolCall: {
+            id: "call-1",
+            name: "run_command",
+            args: { CommandLine: command },
+          },
+        }),
+      );
+      const decision = JSON.parse(out).decision;
+      return decision === "allow" ? "pass" : decision;
+    },
     write: (path, content = "x", tool = "Write") =>
       decide(
         world.fixture("claude", "pre-tool-write", {

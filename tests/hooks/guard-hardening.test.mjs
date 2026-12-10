@@ -155,10 +155,6 @@ const slowRows = [
       }),
   ],
   ["one 32 KB shell token", () => shell(`touch ${"a".repeat(32_000)}`)],
-  [
-    "a long token before a protected redirect",
-    () => shell(`touch ${"a/".repeat(15_500)}; echo x > .mcp.json`),
-  ],
 ];
 
 for (const [name, call] of slowRows) {
@@ -168,6 +164,14 @@ for (const [name, call] of slowRows) {
     assert.ok(ms < 1000, `${ms} ms`);
   });
 }
+
+test("guard denies within a second a protected redirect after a long token", () => {
+  const { decision, ms } = timed(() =>
+    shell(`touch ${"a/".repeat(15_500)}; echo x > .mcp.json`),
+  );
+  assert.equal(decision, "deny");
+  assert.ok(ms < 1000, `${ms} ms`);
+});
 
 test("guard still passes a call with a handful of ordinary paths", () => {
   assert.equal(

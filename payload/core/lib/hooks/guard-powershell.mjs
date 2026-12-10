@@ -1,10 +1,15 @@
-import { readCmd } from "./guard-cmd.mjs";
+import { cmdParts, cmdScripts, cmdTokens, readCmd } from "./guard-cmd.mjs";
 import { wildcardBase } from "./paths.mjs";
-import { SHELLS, commandOperands } from "./shell-flags.mjs";
+import {
+  FLOOR_SHELLS,
+  commandOperands,
+  inlineCommands,
+  shellName,
+} from "./shell-flags.mjs";
 import { splitPowerShell, splitRedirects } from "./powershell.mjs";
+import { isWrapper, programName } from "./wrappers.mjs";
 
 const DROP = /\bdrop\s+(?:database|schema)\b/i;
-const EXTENSION = /\.(?:exe|cmd|bat|ps1|com)$/;
 const HOME_FORM =
   /^(?:~|\$home|\$\{home\}|\$env:(?:userprofile|home)|\$\{env:(?:userprofile|home)\})(?=[\\/]|$)/i;
 const NULL_SINK = /^\$null$/i;
@@ -137,13 +142,6 @@ function inlineValue(word) {
 
 function prefixOf(name, candidates, min = 2) {
   return name.length >= min && candidates.some((full) => full.startsWith(name));
-}
-
-function programName(word) {
-  return word.text
-    .replace(/^.*[\\/]/, "")
-    .toLowerCase()
-    .replace(EXTENSION, "");
 }
 
 function plain(text, word) {
@@ -356,10 +354,13 @@ export function createPowerShellChecker(host) {
       ),
       ...spec.into.map((word) => (cwd) => checkInto(resolvable(word), cwd)),
     ];
+    let asked = null;
     for (const run of checks) {
-      const verdict = run(state.cwd);
-      if (verdict) return verdict;
+      const verdict = host.settle(() => run(state.cwd));
+      if (verdict?.action === "block") return verdict;
+      asked ??= verdict;
     }
+    if (asked !== null) return asked;
     if (texts.some((text) => PROVIDER_PATH.test(text))) {
       return result("ask", PROVIDER);
     }
@@ -379,27 +380,55 @@ export function createPowerShellChecker(host) {
     return at === -1 ? [] : [at + 1];
   }
 
-  function nestedBash(rest, cwd, depth, shell) {
+  function shellReads(rest, shell) {
+    const floor = host.floor();
+    const texts = rest.map((word) => word.text);
     const operands = [
       ...new Set([
-        ...commandOperands(
-          rest.map((word) => word.text),
-          shell,
-        ),
+        ...commandOperands(texts, shell, { floor }),
         ...legacyOperand(rest),
       ]),
     ]
       .filter((at) => at < rest.length)
       .sort((a, b) => a - b);
-    if (operands.length === 0) return null;
+    const inline = floor
+      ? []
+      : inlineCommands(texts, shell).map(({ at, text }) => ({
+          at,
+          word: { ...rest[at], text },
+        }));
+    const reads = [
+      ...operands.map((at) => ({ at, word: rest[at] })),
+      ...inline,
+    ];
+    return reads.flatMap(({ at, word }) => {
+      const after = rest.slice(at + 1);
+      if (after.length === 0) return [[word]];
+      return floor ? [[word, ...after]] : [[word, ...after], [word]];
+    });
+  }
+
+  function shellOf(name, text) {
+    if (host.floor()) return FLOOR_SHELLS.has(name) ? name : null;
+    return shellName(text);
+  }
+
+  function nestedBash(rest, cwd, depth, shell) {
+    const reads = shellReads(rest, shell);
+    if (reads.length === 0) return null;
     if (depth >= MAX_DEPTH) return result("ask", UNREADABLE);
     let asked = null;
-    for (const at of operands) {
-      const verdict = host.bash(joinWords(rest.slice(at)), cwd, depth + 1);
+    for (const words of reads) {
+      const verdict = host.bash(joinWords(words), cwd, depth + 1);
       if (verdict?.action === "block") return verdict;
       asked ??= verdict;
     }
     return asked;
+  }
+
+  function nestedWrapper(rest, cwd, depth) {
+    if (depth >= MAX_DEPTH) return result("ask", UNREADABLE);
+    return host.bash(joinWords(rest), cwd, depth + 1);
   }
 
   function nestedPowerShell(rest, cwd, depth) {
@@ -413,36 +442,86 @@ export function createPowerShellChecker(host) {
     return check(joinWords(rest.slice(start)), cwd, depth + 1);
   }
 
-  function nestedCmd(rest, state, segment) {
+  function cmdBashReadings(part, first) {
+    const lead = part.trimStart();
+    const end = lead.search(/\s/);
+    const word = end === -1 ? lead : lead.slice(0, end);
+    const readings = [lead];
+    const name = programName(first);
+    if (!word.includes('"') && name !== word) {
+      readings.push(`${name}${lead.slice(word.length)}`);
+    }
+    return readings;
+  }
+
+  function checkCmdPart(part, state, depth) {
+    const tokens = cmdTokens(part);
+    if (tokens.length === 0) return null;
+    const first = tokens[0].replace(/^[@(]+/, "");
+    let asked = null;
+    if (programName(first) === "git") {
+      const pushed = host.checkGit([first, ...tokens.slice(1)], state.cwd);
+      if (pushed?.action === "block") return pushed;
+      asked = pushed;
+    }
+    if (depth >= MAX_DEPTH) return asked ?? result("ask", CMD_UNREADABLE);
+    for (const reading of cmdBashReadings(part, first)) {
+      const verdict = host.settle(() =>
+        host.bash(reading, state.cwd, depth + 1),
+      );
+      if (verdict?.action === "block") return verdict;
+      asked ??= verdict;
+    }
+    return asked;
+  }
+
+  function checkCmd(script, state, segment, depth) {
+    const { specs, unreadable } = readCmd(script);
+    let asked = unreadable ? result("ask", CMD_UNREADABLE) : null;
+    for (const spec of specs) {
+      host.tick();
+      const verdict = host.settle(() =>
+        checkSpec({ ...spec, into: [] }, state, segment),
+      );
+      if (verdict?.action === "block") return verdict;
+      asked ??= verdict;
+    }
+    for (const part of host.floor() ? [] : cmdParts(script)) {
+      host.tick();
+      const verdict = checkCmdPart(part, state, depth);
+      if (verdict?.action === "block") return verdict;
+      asked ??= verdict;
+    }
+    return asked;
+  }
+
+  function legacyCmdScripts(rest) {
     const at = rest.findIndex(
       (word) => !word.quoted && /^\/[ck]$/i.test(word.text),
     );
-    if (at === -1) return null;
-    const specs = readCmd(
+    if (at === -1) return [];
+    return [
       rest
         .slice(at + 1)
         .map((word) => word.text)
         .join(" "),
-    );
-    if (specs === null) return result("ask", CMD_UNREADABLE);
-    for (const spec of specs) {
-      const verdict = checkSpec({ ...spec, into: [] }, state, segment);
-      if (verdict) return verdict;
-    }
-    return null;
+    ];
   }
 
-  function checkSegment(segment, state, depth) {
-    let words = segment.words;
-    if (
-      words[0].text.startsWith("$") &&
-      /^[+\-*/]?=$/.test(words[1]?.text ?? "")
-    ) {
-      words = words.slice(2);
+  function nestedCmd(rest, state, segment, depth) {
+    const scripts = legacyCmdScripts(rest);
+    if (!host.floor())
+      scripts.push(...cmdScripts(rest.map((word) => word.text)));
+    let asked = null;
+    for (const script of new Set(scripts)) {
+      const verdict = checkCmd(script, state, segment, depth);
+      if (verdict?.action === "block") return verdict;
+      asked ??= verdict;
     }
-    const { rest, targets } = splitRedirects(words);
-    const redirected = checkRedirects(targets, state);
-    if (redirected) return redirected;
+    return asked;
+  }
+
+  function checkCommand(rest, segment, state, depth) {
     if (rest.length === 0) return null;
     if (rest.some((word) => !word.quoted && STATIC_CALL.test(word.text))) {
       return result("ask", STATIC);
@@ -453,11 +532,15 @@ export function createPowerShellChecker(host) {
         ? result("ask", DYNAMIC_COMMAND)
         : null;
     }
-    const name = programName(first);
+    const name = programName(first.text);
     if (ALWAYS_ASK.has(name)) return result("ask", ALWAYS_ASK.get(name));
-    if (SHELLS.has(name)) return nestedBash(args, state.cwd, depth, name);
+    if (!host.floor() && isWrapper(name)) {
+      return nestedWrapper(rest, state.cwd, depth);
+    }
+    const shell = shellOf(name, first.text);
+    if (shell !== null) return nestedBash(args, state.cwd, depth, shell);
     if (POWERSHELLS.has(name)) return nestedPowerShell(args, state.cwd, depth);
-    if (name === "cmd") return nestedCmd(args, state, segment);
+    if (name === "cmd") return nestedCmd(args, state, segment, depth);
     if (name === "git") {
       return host.checkGit(
         rest.map((word) => word.text),
@@ -476,6 +559,22 @@ export function createPowerShellChecker(host) {
       return result("ask", NO_PATH);
     }
     return checkSpec(spec, state, segment);
+  }
+
+  function checkSegment(segment, state, depth) {
+    let words = segment.words;
+    if (
+      words[0].text.startsWith("$") &&
+      /^[+\-*/]?=$/.test(words[1]?.text ?? "")
+    ) {
+      words = words.slice(2);
+    }
+    const { rest, targets } = splitRedirects(words);
+    const redirected = checkRedirects(targets, state);
+    if (redirected?.action === "block") return redirected;
+    const ran = host.settle(() => checkCommand(rest, segment, state, depth));
+    if (ran?.action === "block") return ran;
+    return redirected ?? ran;
   }
 
   function move(name, args, state) {
@@ -514,12 +613,12 @@ export function createPowerShellChecker(host) {
     let asked = null;
     for (const segment of parsed.segments) {
       host.tick();
-      const verdict = checkSegment(segment, state, depth);
+      const verdict = host.settle(() => checkSegment(segment, state, depth));
       if (verdict?.action === "block") return verdict;
       asked ??= verdict;
     }
     return asked;
   }
 
-  return check;
+  return { check, checkCmd };
 }

@@ -1,21 +1,18 @@
-import { readFileSync } from "node:fs";
 import { currentEngineVersion } from "../config.mjs";
 import { readVerifiedLock } from "../../lock-verify.mjs";
 import { memoryPaths } from "../../memory/paths.mjs";
 import { rebuildIfStale } from "../../memory/store.mjs";
+import { readRegularFile } from "../regular-file.mjs";
 import { lastHumanEntry, readEntries } from "../transcript.mjs";
 
 const IMPORTS_MEMORY = new Set(["claude"]);
 const MAX_MEMORY_CHARS = 8000;
+const MAX_MEMORY_BYTES = 1024 * 1024;
 const CORRECTION =
   /^\s*(?:no\b|nope\b|don'?t\b|do not\b|stop\b|wrong\b|that'?s (?:not|wrong)|not what i\b|i (?:said|told you|asked)\b|actually\b|never\b|why did you\b)/i;
 
 function readText(path) {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return "";
-  }
+  return readRegularFile(path, MAX_MEMORY_BYTES) ?? "";
 }
 
 function refreshIndex(ctx) {

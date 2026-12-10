@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
+import { ASSIGNMENT, parseWrapper } from "./wrappers.mjs";
 
 const SHELL_ESCAPABLE = /[\s'"$`&;|()<>*?\\]/;
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const FD_PREFIX = String.raw`(?:\d*|\{[A-Za-z_][A-Za-z0-9_]*\})`;
 const REDIRECT_OPERATOR = new RegExp(
   `^${FD_PREFIX}(?:>&|<&|>>|>\\||>|<>|<<<|<)`,
@@ -10,6 +10,10 @@ const WRITE_OPERATOR = new RegExp(`^(?:${FD_PREFIX}(?:>&|>>|>\\||>|<>)|&>>?)`);
 const DESCRIPTOR_WORD = /^(?:\d+-?|-)$/;
 const CLOSER_BY_OPENER = { "{": "}", "(": ")", "[": "]" };
 const SEPARATORS = new Set(["&", ";", "|", "\n"]);
+const MAX_UNKNOWN_VALUES = 4;
+const MAX_WRAPPER_STEPS = 256;
+const TOO_MANY_WRAPPERS =
+  "Guard: this command stacks too many wrappers to read. Confirm it by hand.";
 
 export class Undecidable extends Error {
   constructor(readings = []) {
@@ -173,16 +177,60 @@ export function trailingParens(text) {
   return count;
 }
 
-export function tokenize(segment, platform = process.platform) {
+function bodyEnd(text) {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === ")" || text[end - 1].trim() === "")) {
+    end -= 1;
+  }
+  return end;
+}
+
+export function tokenize(
+  segment,
+  platform = process.platform,
+  { framed = false } = {},
+) {
   const opened = segment.replace(/^\(+/, "");
-  const text = opened.slice(0, opened.length - trailingParens(opened)).trim();
+  const text = framed
+    ? opened
+    : opened.slice(0, opened.length - trailingParens(opened)).trim();
+  const end = framed ? bodyEnd(text) : text.length;
   const tokens = [];
+  const frames = [];
   let current = "";
   let inToken = false;
   let quote = null;
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
-    if (quote === "'") {
+    const found = framed && quote === null ? openerAt(text, i) : null;
+    const opener = frames.length > 0 || found?.text[0] === "$" ? found : null;
+    if (opener !== null) {
+      inToken = true;
+      frames.push(opener.closer);
+      current += opener.text;
+      i += 1;
+    } else if (frames.length > 0) {
+      current += ch;
+      if (quote === "'") {
+        if (ch === "'") quote = null;
+      } else if (quote === '"') {
+        if (ch === "\\" && i + 1 < text.length) {
+          i += 1;
+          current += text[i];
+        } else if (ch === '"') {
+          quote = null;
+        }
+      } else if (ch === "\\" && i + 1 < text.length) {
+        i += 1;
+        current += text[i];
+      } else if (ch === "'" || ch === '"') {
+        quote = ch;
+      } else if (ch === "`") {
+        toggleBacktick(frames);
+      } else {
+        trackFrame(frames, ch);
+      }
+    } else if (quote === "'") {
       if (ch === "'") quote = null;
       else current += ch;
     } else if (quote === '"') {
@@ -199,6 +247,12 @@ export function tokenize(segment, platform = process.platform) {
       } else {
         current += ch;
       }
+    } else if (framed && ch === "`") {
+      inToken = true;
+      frames.push("`");
+      current += ch;
+    } else if (framed && ch === ")" && i >= end) {
+      break;
     } else if (/\s/.test(ch)) {
       if (inToken) tokens.push(current);
       current = "";
@@ -223,14 +277,19 @@ export function tokenize(segment, platform = process.platform) {
   return tokens;
 }
 
+export function tokenizeFloor(segment, platform = process.platform) {
+  const platforms = platform === "win32" ? [platform, "linux"] : [platform];
+  return unique(platforms.map((reading) => tokenize(segment, reading)));
+}
+
 export function tokenizeReadings(segment, platform = process.platform) {
-  const literal = tokenize(segment, platform);
-  if (platform !== "win32") return [literal];
-  const bash = tokenize(segment, "linux");
-  const same =
-    literal.length === bash.length &&
-    literal.every((token, at) => token === bash[at]);
-  return same ? [literal] : [literal, bash];
+  const base = tokenizeFloor(segment, platform);
+  if (!(segment.includes("$") || segment.includes("`"))) return base;
+  const platforms = platform === "win32" ? [platform, "linux"] : [platform];
+  const framed = platforms.map((reading) =>
+    tokenize(segment, reading, { framed: true }),
+  );
+  return unique([...base, ...framed]);
 }
 
 function moveLeadingRedirects(tokens) {
@@ -298,6 +357,100 @@ export function stripPrefixes(tokens, cwd) {
       redirected: current.redirected || moved.moved,
     };
   }
+}
+
+function plainResolve(base, path) {
+  return resolve(base, path);
+}
+
+function skipAssignments(tokens) {
+  let index = 0;
+  while (index < tokens.length && ASSIGNMENT.test(tokens[index])) index += 1;
+  return tokens.slice(index);
+}
+
+function unwrapFrom(start, resolveDir) {
+  const done = [];
+  const pending = [start];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    const body = skipAssignments(current.tokens);
+    const moved = moveLeadingRedirects(body);
+    if (moved.moved && !REDIRECT_OPERATOR.test(moved.tokens[0] ?? "")) {
+      pending.push({ ...current, tokens: moved.tokens, redirected: true });
+      continue;
+    }
+    const parsed =
+      body.length === 0 ? null : parseWrapper(body, current.cwd, resolveDir);
+    if (parsed === null || current.steps >= MAX_WRAPPER_STEPS) {
+      done.push({
+        tokens: body,
+        cwd: current.cwd,
+        redirected: current.redirected,
+        nested: current.nested,
+        writes: current.writes,
+        asks:
+          parsed === null ? current.asks : [...current.asks, TOO_MANY_WRAPPERS],
+      });
+      continue;
+    }
+    const values = current.forks > 0 && parsed.unknown ? MAX_UNKNOWN_VALUES : 0;
+    for (let extra = 0; extra <= values; extra += 1) {
+      const reading =
+        extra === 0
+          ? parsed
+          : parseWrapper(body, current.cwd, resolveDir, extra);
+      pending.push({
+        tokens: reading.rest,
+        cwd: reading.cwd,
+        redirected: current.redirected,
+        nested: [...current.nested, ...reading.nested],
+        writes: [...current.writes, ...reading.writes],
+        asks: [...current.asks, ...reading.asks],
+        forks: values > 0 ? 0 : current.forks,
+        steps: current.steps + 1,
+      });
+    }
+  }
+  return done;
+}
+
+export function stripReadings(
+  tokens,
+  cwd,
+  resolveDir = plainResolve,
+  { floor = false } = {},
+) {
+  const base = {
+    ...stripPrefixes(tokens, cwd),
+    nested: [],
+    writes: [],
+    asks: [],
+  };
+  const readings = [{ ...base, floor: true }];
+  if (floor) return readings;
+  const wrapped = unwrapFrom(
+    {
+      tokens,
+      cwd,
+      redirected: false,
+      nested: [],
+      writes: [],
+      asks: [],
+      forks: 1,
+      steps: 0,
+    },
+    resolveDir,
+  );
+  const known = new Set([JSON.stringify(base)]);
+  for (const reading of wrapped) {
+    const key = JSON.stringify(reading);
+    if (!known.has(key)) {
+      known.add(key);
+      readings.push({ ...reading, floor: false });
+    }
+  }
+  return readings;
 }
 
 export function redirectTargets(tokens) {
