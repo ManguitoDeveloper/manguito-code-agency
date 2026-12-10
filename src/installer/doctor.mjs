@@ -28,6 +28,7 @@ import {
   readLock,
 } from "./manifest.mjs";
 import { detectStacks, pendingOffers } from "./skills.mjs";
+import { skillRoot } from "./lock-guard.mjs";
 import { findChildRepos } from "./detect.mjs";
 import { trustedEngineDirs } from "../../payload/core/lib/workspace-trust.mjs";
 import { kitSafetyProblems } from "./kit-safety.mjs";
@@ -195,6 +196,14 @@ function checkHookTrust(add, ws, homedir) {
   );
 }
 
+function offerMessage(ws, entry, what) {
+  const dest = skillRoot(entry.name);
+  if (lstatSync(join(ws, dest), { throwIfNoEntry: false }) === undefined) {
+    return `${entry.name} ${what}; run mca update`;
+  }
+  return `${entry.name} ${what}: ${dest} exists and the kit did not install it; run mca update to re-record it when it matches the pinned files, otherwise move it aside, or run mca skills remove ${entry.name} to keep yours`;
+}
+
 function checkSkillOffers(add, { ws, root, lock }) {
   const kit = effectiveKit(ws, root);
   let pending;
@@ -216,14 +225,14 @@ function checkSkillOffers(add, { ws, root, lock }) {
     offers: pending.filter((entry) => entry.kind === "default"),
     okMessage: "every default skill is installed or turned off",
     warn: (entry) =>
-      `${entry.name} is a default skill and not installed; run mca update`,
+      offerMessage(ws, entry, "is a default skill and not installed"),
   });
   reportOffers(add, {
     id: "stack-skills",
     offers: pending.filter((entry) => entry.kind === "stack"),
     okMessage: "every skill for your stack is installed or turned off",
     warn: (entry) =>
-      `${entry.name} fits your stack and is not installed; run mca update`,
+      offerMessage(ws, entry, "fits your stack and is not installed"),
   });
 }
 

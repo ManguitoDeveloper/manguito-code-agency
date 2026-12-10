@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs";
 import { homedir as osHomedir } from "node:os";
+import { join } from "node:path";
 import { InstallerError } from "./confine.mjs";
 import { requireEngine } from "./engine.mjs";
 import { openSession, writeLock } from "./apply.mjs";
@@ -117,6 +119,17 @@ async function updateWorkspaceSkills(path, context) {
   return outcome;
 }
 
+function unsyncedNote(upgrade, workspace) {
+  const listed = upgrade.workspaces.find((item) => item.path === workspace);
+  if (listed !== undefined) {
+    return `Note: ${workspace} did not sync (${listed.reason}); run mca init there.`;
+  }
+  if (existsSync(join(workspace, ".agents", "kit.json"))) {
+    return `Note: ${workspace} is a kit workspace that is not registered with this engine; run mca init there.`;
+  }
+  return `Note: ${workspace} is not a kit workspace; run mca init there.`;
+}
+
 function skillTargets({ upgrade, workspace, all, io }) {
   const synced = upgrade.workspaces
     .filter((item) => item.status === "synced")
@@ -127,9 +140,7 @@ function skillTargets({ upgrade, workspace, all, io }) {
     return [];
   }
   if (!synced.includes(workspace)) {
-    io.print(
-      `Note: ${workspace} is not registered with this engine or did not sync; run mca init there.`,
-    );
+    io.print(unsyncedNote(upgrade, workspace));
     return [];
   }
   return [workspace];

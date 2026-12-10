@@ -12,6 +12,7 @@ import {
   repoRoot,
   writeExpoApp,
 } from "../helpers/mca-fixture.mjs";
+import { onWindows } from "../helpers/platform.mjs";
 import { ESC, SGR, makeStream, makeTimers } from "../helpers/fake-terminal.mjs";
 
 const catalog = JSON.parse(
@@ -45,7 +46,7 @@ beforeEach(() => {
 
 afterEach(() => world.cleanup());
 
-function tty(env = {}, platform = undefined) {
+function tty(env = {}, platform = "linux") {
   const writes = [];
   const timers = makeTimers();
   const stream = makeStream({ writes });
@@ -329,8 +330,8 @@ describe("TTY upgrade, rollback and update --all", () => {
       { fetcher: fakeFetcher({ files: catalogFiles() }) },
       [
         /Switching the engine to .+… ✓/,
-        /Syncing .+\/ws… ✓/,
-        /Syncing .+\/ws2… ✓/,
+        /Syncing .+[\\/]ws… ✓/,
+        /Syncing .+[\\/]ws2… ✓/,
         /Installing diagram-design… ✓/,
       ],
     ],
@@ -428,7 +429,8 @@ describe("skills update", () => {
 
 describe("the readline question", () => {
   test("is printed without bidi controls or escapes", async () => {
-    const bidi = makeWorld({ workspace: `ws‮${ESC}[2K` });
+    const escapes = onWindows ? "" : `${ESC}[2K`;
+    const bidi = makeWorld({ workspace: `ws‮${escapes}` });
     await bidi.mca(quiet);
     const input = new PassThrough();
     const output = new PassThrough();

@@ -2,6 +2,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync } from "node:fs";
+import { join } from "node:path";
 import {
   makeWorld,
   packageVersion,
@@ -21,7 +22,7 @@ const quiet = ["init", "--yes", "--no-third-party"];
 test("init ends with the exact command that runs the kit CLI", async () => {
   const result = await world.mca(quiet);
   assert.equal(result.code, 0, result.err);
-  const shim = `${world.engine}/current/bin/mca.mjs`;
+  const shim = join(world.engine, "current", "bin", "mca.mjs");
   const lines = result.out.trimEnd().split("\n");
   assert.ok(
     lines.at(-1).startsWith(`Run the kit CLI with: node "${shim}" <command>`),

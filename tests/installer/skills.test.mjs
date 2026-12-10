@@ -1,7 +1,16 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readlinkSync, statSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   claudeLinkable,
@@ -26,7 +35,7 @@ import {
   snapshotTree,
   writeExpoApp,
 } from "../helpers/mca-fixture.mjs";
-import { onWindows } from "../helpers/platform.mjs";
+import { onWindows, posixOnly } from "../helpers/platform.mjs";
 import { skillTree } from "../helpers/skill-tree.mjs";
 
 const catalog = JSON.parse(
@@ -1249,3 +1258,203 @@ test(
     }
   },
 );
+
+const pinnedFetcher = () =>
+  fakeFetcher({
+    files: catalogFiles(),
+    heads: Object.fromEntries(catalog.map((e) => [e.repo, e.commit])),
+  });
+
+const animateFiles = (note = "v1") =>
+  catalogFiles(note)[
+    `${catalog.find((e) => e.name === "animate").repo}/${catalog.find((e) => e.name === "animate").path}`
+  ];
+
+function plantAnimate(overrides = {}) {
+  for (const [path, content] of animateFiles()) {
+    world.box.write(
+      `ws/.agents/skills/animate/${path}`,
+      overrides[path] ?? content,
+    );
+  }
+}
+
+const rerecordCases = [
+  ["the exact pinned files", async () => {}],
+  [
+    "the exact files plus the kit's own claude link",
+    async () => {
+      mkdirSync(join(world.ws, ".claude", "skills"), { recursive: true });
+      symlinkSync(
+        "../../.agents/skills/animate",
+        join(world.ws, ".claude", "skills", "animate"),
+      );
+    },
+  ],
+];
+
+for (const [label, prepare] of rerecordCases) {
+  test(`an unrecorded skill folder with ${label} is rewritten, recorded, and doctor is clean`, async () => {
+    writeExpoApp(world.box);
+    plantAnimate();
+    await prepare();
+    const fetcher = pinnedFetcher();
+    const result = await world.mca(quiet, { fetcher });
+    assert.doesNotMatch(result.out, /Skipped \.agents\/skills\/animate/);
+    const recorded = world.lock().thirdParty.find((s) => s.name === "animate");
+    assert.ok(recorded);
+    assert.ok(recorded.files.includes(".agents/skills/animate/SKILL.md"));
+    const doctor = await world.mca(["doctor"]);
+    assert.doesNotMatch(doctor.out, /animate .*not installed/);
+    const again = await world.mca(["update", "--yes"], { fetcher });
+    assert.doesNotMatch(again.out, /Skipped \.agents\/skills\/animate/);
+  });
+}
+
+const refusedCases = [
+  [
+    "changed content",
+    () => plantAnimate({ "SKILL.md": "mine" }),
+    ".agents/skills/animate/SKILL.md",
+  ],
+  [
+    "an extra file",
+    () => {
+      plantAnimate();
+      world.box.write("ws/.agents/skills/animate/mine.md", "mine");
+    },
+    ".agents/skills/animate/mine.md",
+  ],
+  [
+    "a missing file",
+    () => world.box.write("ws/.agents/skills/animate/SKILL.md", "x"),
+    ".agents/skills/animate/SKILL.md",
+  ],
+  [
+    "a file instead of a folder",
+    () => world.box.write("ws/.agents/skills/animate", "mine"),
+    ".agents/skills/animate",
+  ],
+];
+
+async function expectRefused(touched) {
+  const fetcher = pinnedFetcher();
+  const first = await world.mca(quiet, { fetcher });
+  assert.match(
+    first.out,
+    /Skipped \.agents\/skills\/animate: .*run mca skills remove animate to keep yours/,
+  );
+  const untouched = {
+    skip: (rel) => !rel.startsWith(".agents/skills/animate"),
+  };
+  const before = snapshotTree(world.ws, untouched);
+  assert.ok(world.exists(touched));
+  const second = await world.mca(["update", "--yes"], { fetcher });
+  assert.match(second.out, /Skipped \.agents\/skills\/animate/);
+  assert.deepEqual(snapshotTree(world.ws, untouched), before);
+  assert.equal(
+    world.lock().thirdParty.some((s) => s.name === "animate"),
+    false,
+  );
+  const doctor = await world.mca(["doctor"]);
+  assert.match(
+    doctor.out,
+    /animate fits your stack and is not installed: \.agents\/skills\/animate exists.*mca skills remove animate to keep yours/,
+  );
+}
+
+for (const [label, prepare, touched] of refusedCases) {
+  test(`an unrecorded skill folder with ${label} is named, never overwritten, and does not loop`, async () => {
+    writeExpoApp(world.box);
+    prepare();
+    await expectRefused(touched);
+  });
+}
+
+test(
+  "an unrecorded skill folder with a hard-linked file is refused",
+  posixOnly("hard links"),
+  async () => {
+    writeExpoApp(world.box);
+    plantAnimate();
+    const held = world.box.path("held-SKILL.md");
+    linkSync(join(world.ws, ".agents", "skills", "animate", "SKILL.md"), held);
+    await expectRefused(".agents/skills/animate/SKILL.md");
+  },
+);
+
+test(
+  "an unrecorded skill folder with a named pipe inside is refused",
+  posixOnly("named pipes"),
+  async () => {
+    writeExpoApp(world.box);
+    plantAnimate();
+    execFileSync("mkfifo", [
+      join(world.ws, ".agents", "skills", "animate", "pipe"),
+    ]);
+    await expectRefused(".agents/skills/animate/pipe");
+  },
+);
+
+test(
+  "a symlinked skill folder is refused and its target is untouched",
+  posixOnly("symlinks"),
+  async () => {
+    writeExpoApp(world.box);
+    plantAnimate();
+    world.box.write("outside/SKILL.md", "outside");
+    rmSync(join(world.ws, ".agents", "skills", "animate"), {
+      recursive: true,
+    });
+    symlinkSync(
+      world.box.path("outside"),
+      join(world.ws, ".agents", "skills", "animate"),
+    );
+    const fetcher = pinnedFetcher();
+    const result = await world.mca(quiet, { fetcher });
+    assert.match(result.out, /Skipped \.agents\/skills\/animate/);
+    assert.equal(
+      readFileSync(world.box.path("outside/SKILL.md"), "utf8"),
+      "outside",
+    );
+    assert.equal(
+      world.lock().thirdParty.some((s) => s.name === "animate"),
+      false,
+    );
+  },
+);
+
+test(
+  "a symlinked file inside the folder is never re-recorded",
+  posixOnly("symlinks"),
+  async () => {
+    writeExpoApp(world.box);
+    plantAnimate();
+    world.box.write("outside.md", "extra v1\n");
+    rmSync(join(world.ws, ".agents", "skills", "animate", "notes", "extra.md"));
+    symlinkSync(
+      world.box.path("outside.md"),
+      join(world.ws, ".agents", "skills", "animate", "notes", "extra.md"),
+    );
+    const fetcher = pinnedFetcher();
+    const result = await world.mca(quiet, { fetcher });
+    assert.match(result.out, /Skipped \.agents\/skills\/animate/);
+    assert.equal(
+      world.lock().thirdParty.some((s) => s.name === "animate"),
+      false,
+    );
+  },
+);
+
+test("skills remove on an unrecorded folder records the decline and silences doctor", async () => {
+  writeExpoApp(world.box);
+  plantAnimate({ "SKILL.md": "mine" });
+  const fetcher = pinnedFetcher();
+  await world.mca(quiet, { fetcher });
+  await world.mca(["skills", "remove", "animate"]);
+  assert.equal(world.read(".agents/skills/animate/SKILL.md"), "mine");
+  const doctor = await world.mca(["doctor"]);
+  assert.doesNotMatch(doctor.out, /animate .*not installed/);
+  const result = await world.mca(["update", "--yes"], { fetcher });
+  assert.doesNotMatch(result.out, /Skipped \.agents\/skills\/animate/);
+});

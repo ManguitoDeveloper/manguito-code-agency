@@ -1,7 +1,8 @@
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { escapeRegExp } from "../helpers/platform.mjs";
 import { InstallerError } from "../../src/installer/confine.mjs";
 import { currentVersion } from "../../src/installer/engine.mjs";
 import {
@@ -90,8 +91,14 @@ describe("the engine step", () => {
     assert.equal(currentVersion(world.engine), "9.9.9");
     assert.equal(world.lock().engineVersion, "9.9.9");
     assert.match(result.out, /Engine .+ -> 9\.9\.9/);
-    assert.match(result.out, new RegExp(`Workspace ${world.ws}: synced`));
-    assert.match(result.out, new RegExp(`Workspace ${second}: synced`));
+    assert.match(
+      result.out,
+      new RegExp(`Workspace ${escapeRegExp(world.ws)}: synced`),
+    );
+    assert.match(
+      result.out,
+      new RegExp(`Workspace ${escapeRegExp(second)}: synced`),
+    );
   });
 });
 
@@ -506,6 +513,25 @@ describe("where it runs", () => {
     );
     assert.equal(fetcher.calls.fetch.length, 0);
     assert.equal(fetcher.calls.head.length, 0);
+  });
+
+  test("a kit workspace the engine does not list is named with the init instruction", async () => {
+    const other = world.addWorkspace("other");
+    cpSync(
+      join(world.ws, ".agents", "kit.json"),
+      join(other, ".agents", "kit.json"),
+    );
+    const result = await world.mca(["update", "--yes"], {
+      cwd: other,
+      fetcher: fetcherFor(),
+    });
+    assert.match(
+      result.out,
+      new RegExp(
+        `Note: ${escapeRegExp(other)} is a kit workspace that is not registered with this engine; run mca init there\\.`,
+      ),
+    );
+    assert.doesNotMatch(result.out, /did not sync/);
   });
 
   test("offline it notes the skipped checks and exits 0", async () => {

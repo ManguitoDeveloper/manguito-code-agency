@@ -354,6 +354,22 @@ const defaultSkillCases = [
     /diagram-design is a default skill and not installed; run mca update/,
   ],
   [
+    "names an unrecorded folder with both options",
+    async () =>
+      world.box.write("ws/.agents/skills/diagram-design/SKILL.md", "mine"),
+    "WARN",
+    /diagram-design is a default skill and not installed: \.agents\/skills\/diagram-design exists and the kit did not install it; run mca update to re-record it when it matches the pinned files, otherwise move it aside, or run mca skills remove diagram-design to keep yours/,
+  ],
+  [
+    "ok after skills remove of an unrecorded folder",
+    async () => {
+      world.box.write("ws/.agents/skills/diagram-design/SKILL.md", "mine");
+      await world.mca(["skills", "remove", "diagram-design"]);
+    },
+    "OK",
+    /every default skill is installed or turned off/,
+  ],
+  [
     "ok when installed",
     async () => {
       await world.mca(["update", "--yes"], {
@@ -410,6 +426,19 @@ const stackSkillCases = [
     "WARN",
     new RegExp(
       `(${WEB_SKILLS.join("|")}) fits your stack and is not installed; run mca update`,
+    ),
+  ],
+  [
+    "names an unrecorded folder with both options",
+    async () => {
+      writeWebRepo(world.box);
+      for (const name of WEB_SKILLS) {
+        world.box.write(`ws/.agents/skills/${name}/SKILL.md`, "mine");
+      }
+    },
+    "WARN",
+    new RegExp(
+      `(${WEB_SKILLS.join("|")}) fits your stack and is not installed: \\.agents/skills/\\1 exists and the kit did not install it; run mca update to re-record it .*mca skills remove \\1 to keep yours`,
     ),
   ],
   [

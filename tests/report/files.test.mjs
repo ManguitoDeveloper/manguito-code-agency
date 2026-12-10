@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { symlinkSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { onWindows } from "../helpers/platform.mjs";
 import { runReportCommand } from "../../payload/core/lib/report/cli.mjs";
 import {
   capture,
@@ -166,10 +167,11 @@ test("report file names keep to letters, digits, dots, dashes and underscores", 
   for (const [name, file] of oddNames) {
     await t.test(`${name}: refused by name, shown clean`, async () => {
       const root = makeReportWorkspace();
-      writeAt(root, `${REPORTS}/t/${file}`, good);
-      const direct = await run(root, ["check", `${REPORTS}/t/${file}`]);
-      const folder = await run(root, ["check", `${REPORTS}/t`]);
-      for (const result of [direct, folder]) {
+      const onDisk = !(onWindows && name === "an escape");
+      if (onDisk) writeAt(root, `${REPORTS}/t/${file}`, good);
+      const results = [await run(root, ["check", `${REPORTS}/t/${file}`])];
+      if (onDisk) results.push(await run(root, ["check", `${REPORTS}/t`]));
+      for (const result of results) {
         assert.equal(result.code, 1);
         assert.match(result.err, /:0 bad-name$/m);
         assert.doesNotMatch(result.err, UNSAFE);

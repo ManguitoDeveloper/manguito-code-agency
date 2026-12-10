@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -437,19 +438,71 @@ export function claudeLinkable(platform = process.platform) {
   return platform !== "win32";
 }
 
+function ownedFiles(root) {
+  const found = [];
+  const pending = [""];
+  while (pending.length > 0) {
+    const relativeDir = pending.pop();
+    for (const entry of readdirSync(join(root, relativeDir))) {
+      const rel = posix.join(relativeDir, entry);
+      const abs = join(root, rel);
+      const stat = lstatSync(abs);
+      if (stat.isDirectory()) pending.push(rel);
+      else if (stat.isFile() && stat.nlink === 1) found.push({ rel, abs });
+      else return null;
+    }
+  }
+  return found;
+}
+
+function matchesFetched(root, files) {
+  const top = lstatSync(root, { throwIfNoEntry: false });
+  if (top === undefined || !top.isDirectory()) return false;
+  const present = ownedFiles(root);
+  if (present === null || present.length !== files.length) return false;
+  const found = new Map(present.map((file) => [file.rel, file]));
+  return files.every((file) => {
+    const seen = found.get(file.path);
+    return seen !== undefined && readFileSync(seen.abs).equals(file.content);
+  });
+}
+
+function takenMessage(name) {
+  return `a skill with this name already exists and the kit did not install it; move it aside, or run mca skills remove ${name} to keep yours`;
+}
+
+function isOwnClaudeLink(ws, link, dest) {
+  const found = lstatSync(join(ws, link), { throwIfNoEntry: false });
+  return (
+    found !== undefined &&
+    found.isSymbolicLink() &&
+    readlinkSync(join(ws, link)) === `../../${dest}`
+  );
+}
+
 export function installFetched(session, entry, files) {
   const { ws, confinement, manifest, report } = session;
   assertFileShape(files);
   const dest = skillRoot(entry.name);
   const owned = manifest.thirdPartyGet(entry.name);
-  if (existsSync(join(ws, dest)) && !owned) {
-    report.skip(dest, "a skill with this name already exists; left alone");
-    return false;
+  const taken = lstatSync(join(ws, dest), { throwIfNoEntry: false });
+  let flag = taken === undefined ? "wx" : "w";
+  if (taken !== undefined && !owned) {
+    if (!matchesFetched(join(ws, dest), files)) {
+      report.skip(dest, takenMessage(entry.name));
+      return false;
+    }
+    confinement.remove(dest);
+    flag = "wx";
   }
-  if (owned && !removeInstalled(session, owned)) return false;
+  if (owned) {
+    if (!removeInstalled(session, owned)) return false;
+    flag = "wx";
+  }
   for (const file of files) {
     confinement.writeFile(`${dest}/${file.path}`, file.content, {
       mode: file.executable ? 0o755 : 0o644,
+      flag,
     });
   }
   const recorded = files.map((file) => `${dest}/${file.path}`);
@@ -463,7 +516,9 @@ export function installFetched(session, entry, files) {
   }
   if (claudeOn && claudeLinkable()) {
     const link = claudeLink(entry.name);
-    if (existsSync(join(ws, link)) || isLink(join(ws, link))) {
+    if (isOwnClaudeLink(ws, link, dest)) {
+      recorded.push(link);
+    } else if (existsSync(join(ws, link)) || isLink(join(ws, link))) {
       report.skip(link, "exists and is not a kit link; left alone");
     } else {
       confinement.symlink(`../../${dest}`, link);

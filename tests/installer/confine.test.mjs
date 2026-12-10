@@ -228,6 +228,32 @@ test("confined helpers write inside the workspace only", () => {
   assert.equal(existsSync(box.path("outside", "x")), false);
 });
 
+test("an exclusive write refuses a file that appeared first", () => {
+  const target = box.path("ws", ".agents", "a", "file.md");
+  confinement.writeFile(target, "first");
+  assert.throws(() => confinement.writeFile(target, "second", { flag: "wx" }), {
+    code: "PATH_TAKEN",
+  });
+  assert.equal(readFileSync(target, "utf8"), "first");
+});
+
+test(
+  "an exclusive write refuses a planted link without writing through it",
+  posixOnly("symlinks"),
+  () => {
+    const kept = box.path("ws", "kept.md");
+    const target = box.path("ws", ".agents", "a", "file.md");
+    box.write("ws/kept.md", "kept");
+    confinement.mkdir(box.path("ws", ".agents", "a"));
+    symlinkSync(kept, target);
+    assert.throws(
+      () => confinement.writeFile(target, "second", { flag: "wx" }),
+      { code: "PATH_TAKEN" },
+    );
+    assert.equal(readFileSync(kept, "utf8"), "kept");
+  },
+);
+
 test("the two roots must not contain each other", () => {
   assert.throws(
     () =>

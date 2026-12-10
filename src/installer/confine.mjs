@@ -216,7 +216,15 @@ export function createConfinement({ workspace, engine, childRepos }) {
       writeFile(target, data, options) {
         const real = check(target);
         mkdirSync(dirname(real), { recursive: true });
-        writeFileSync(real, data, options);
+        try {
+          writeFileSync(real, data, options);
+        } catch (error) {
+          if (error.code !== "EEXIST") throw error;
+          throw new InstallerError(
+            "PATH_TAKEN",
+            `Something appeared at ${target} while installing; left alone`,
+          );
+        }
         return real;
       },
       mkdir(target) {
