@@ -227,3 +227,41 @@ export function writeExpoApp(box, repo = "alpha") {
     }),
   );
 }
+
+const shippedCatalog = JSON.parse(
+  readFileSync(
+    join(repoRoot, "payload", "core", "skills-catalog.json"),
+    "utf8",
+  ),
+).skills;
+
+export const stackSkillNames = (...tags) =>
+  shippedCatalog
+    .filter((entry) => entry.stacks.some((tag) => tags.includes(tag)))
+    .map((entry) => entry.name);
+
+export const catalogEntry = (name) =>
+  shippedCatalog.find((entry) => entry.name === name);
+
+export function catalogFiles(note = "v1") {
+  return Object.fromEntries(
+    shippedCatalog.map((entry) => [
+      `${entry.repo}/${entry.path}`,
+      [
+        [
+          "SKILL.md",
+          `---\nname: ${entry.name}\ndescription: d\n---\n${note}\n`,
+        ],
+        ["notes/extra.md", `extra ${note}\n`],
+      ],
+    ]),
+  );
+}
+
+export function writeWebRepo(box, repo = "site") {
+  box.write(
+    `ws/${repo}/package.json`,
+    JSON.stringify({ dependencies: { "react-dom": "^19.0.0" } }),
+  );
+  box.write(`ws/${repo}/.git/HEAD`, "ref: refs/heads/main\n");
+}

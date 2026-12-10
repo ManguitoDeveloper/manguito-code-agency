@@ -45,6 +45,7 @@
 .agents/skills/agency-doctor
 .agents/skills/agency-explore
 .agents/skills/agency-human-plan
+.agents/skills/agency-improve-design
 .agents/skills/agency-markup
 .agents/skills/agency-memory
 .agents/skills/agency-plan
@@ -93,6 +94,7 @@
 .claude/skills/agency-doctor
 .claude/skills/agency-explore
 .claude/skills/agency-human-plan
+.claude/skills/agency-improve-design
 .claude/skills/agency-markup
 .claude/skills/agency-memory
 .claude/skills/agency-plan

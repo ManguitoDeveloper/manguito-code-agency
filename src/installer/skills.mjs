@@ -232,26 +232,31 @@ export function selectAutoInstall({ catalog, stacks, kit, manifest }) {
   });
 }
 
-export function pendingDefaults({
+export function pendingOffers({
   payloadRoot,
   kit,
   manifest,
   trusted = false,
+  stacks = [],
 }) {
   if (kit.skills?.thirdParty?.autoInstall === false) return [];
   const catalog = loadCatalog(payloadRoot, kit, { trusted });
   const offers = [];
   for (const shipped of readShipped(payloadRoot)) {
-    if (!shipped.default || !shipped.autoInstall) continue;
+    if (!shipped.autoInstall) continue;
+    const wanted =
+      shipped.default || shipped.stacks.some((stack) => stacks.includes(stack));
+    if (!wanted) continue;
     if (manifest.thirdPartyGet(shipped.name)) continue;
     const current = catalog.find((entry) => entry.name === shipped.name);
     if (current.autoInstall !== true) continue;
+    const kind = shipped.default ? "default" : "stack";
     if (sameSkill(current, shipped)) {
-      offers.push({ ...shipped, pinned: false });
+      offers.push({ ...shipped, kind, pinned: false });
     } else if (trusted) {
-      offers.push({ ...current, pinned: true });
+      offers.push({ ...current, kind, pinned: true });
     } else {
-      offers.push({ ...shipped, pinned: false });
+      offers.push({ ...shipped, kind, pinned: false });
     }
   }
   return offers;
@@ -780,15 +785,30 @@ async function updateOne(session, { item, catalog, fetcher, confirm, print }) {
   return true;
 }
 
+function entryFields(entry) {
+  return {
+    name: entry.name,
+    repo: entry.repo,
+    path: entry.path,
+    license: entry.license,
+    stacks: entry.stacks,
+    default: entry.default,
+    commit: entry.commit,
+    autoInstall: entry.autoInstall,
+  };
+}
+
 export function removeSkill(session, { name, catalog }) {
   const owned = session.manifest.thirdPartyGet(name);
-  if (!owned) {
+  const base = catalog.find((entry) => entry.name === name);
+  if (!owned && !base) {
     throw new InstallerError(
       "SKILL_NOT_INSTALLED",
       `${name} is not a kit-installed skill`,
     );
   }
-  removeInstalled(session, owned);
-  const base = catalog.find((entry) => entry.name === name);
-  if (base) upsertKitEntry(session, { ...base, autoInstall: false });
+  if (owned) removeInstalled(session, owned);
+  if (base)
+    upsertKitEntry(session, { ...entryFields(base), autoInstall: false });
+  return { installed: owned !== undefined && owned !== null };
 }

@@ -13,22 +13,29 @@ import {
 } from "./engine.mjs";
 import { convergeBase, openSession, writeLock } from "./apply.mjs";
 import { effectiveKit, isValidWorkspace } from "./manifest.mjs";
-import { pendingDefaults } from "./skills.mjs";
+import { detectStacks, pendingOffers } from "./skills.mjs";
+import { findChildRepos } from "./detect.mjs";
 import { isSealed } from "./surface.mjs";
 import { plainSteps } from "./steps.mjs";
 import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 
-function noteMissingDefaults(session) {
+const NOTE_LABEL = {
+  default: "New default skill",
+  stack: "New skill for your stack",
+};
+
+function noteMissingSkills(session) {
   try {
     const kit = effectiveKit(session.ws, session.payloadRoot);
-    for (const entry of pendingDefaults({
+    for (const entry of pendingOffers({
       payloadRoot: session.payloadRoot,
       kit,
       manifest: session.manifest,
       trusted: isSealed(session.ws, session.manifest.inputs),
+      stacks: detectStacks(session.ws, findChildRepos(session.ws)),
     })) {
       session.report.notice(
-        `New default skill ${entry.name}; run mca update there`,
+        `${NOTE_LABEL[entry.kind]} ${entry.name}; run mca update there`,
       );
     }
   } catch (error) {
@@ -60,7 +67,7 @@ function syncWorkspace({
       vouched,
     });
     convergeBase(session);
-    if (noteDefaults(path)) noteMissingDefaults(session);
+    if (noteDefaults(path)) noteMissingSkills(session);
     writeLock(session);
     return { path, status: "synced", report: session.report };
   } catch (error) {

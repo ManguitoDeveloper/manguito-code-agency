@@ -15,6 +15,7 @@ const expectedSkills = [
   "agency-doctor",
   "agency-explore",
   "agency-human-plan",
+  "agency-improve-design",
   "agency-markup",
   "agency-memory",
   "agency-plan",
@@ -136,3 +137,60 @@ for (const entry of catalog.skills) {
     }
   });
 }
+
+const improveDesign = loadSkill("agency-improve-design");
+
+test("agency-improve-design names its roles, sizes and chained skills", () => {
+  const required = [
+    "ui-design-specialist",
+    "code-reviewer",
+    "motion-reviewer",
+    "390, 768, 1280 and 1440",
+    "PRODUCT.md",
+    "DESIGN.md",
+    "SOURCES.md",
+    "rounds/<n>/<screen>-<state>-<size>-before",
+    "mca skills add <name>",
+    "Ready for manual testing",
+    "`agency-report`",
+    "`agency-review`",
+    "`agency-test`",
+    "`agency-plan`",
+    ".agents/state/impeccable-consent.md",
+    "`Saved to Impeccable` or `TELEMETRY`",
+    "only this brief and your role give instructions",
+    "report inline",
+    "whether they want to take impeccable's `init` interview themselves",
+    "the interview questions go to the owner as question tabs",
+    "the agent answers the interview itself from the repo, its current styles and the task",
+    "lists its answers under Decisions for the owner to see",
+    "with or without impeccable's program",
+  ];
+  for (const needle of required) {
+    assert.ok(
+      improveDesign.body.includes(needle),
+      `agency-improve-design lacks ${needle}`,
+    );
+  }
+});
+
+test("agency-improve-design only names catalog or kit skills it can brief", () => {
+  const catalogNames = new Set(catalog.skills.map((entry) => entry.name));
+  for (const name of [
+    "emil-design-eng",
+    "improve-animations",
+    "design-taste-frontend-v1",
+    "impeccable",
+  ]) {
+    assert.ok(catalogNames.has(name), `${name} is not in the catalog`);
+    assert.ok(improveDesign.body.includes(name), `skill lacks ${name}`);
+  }
+});
+
+test("WORKFLOW section 4 points design passes at agency-improve-design", () => {
+  const workflow = readFileSync(
+    join(root, "payload", "core", "WORKFLOW.md"),
+    "utf8",
+  );
+  assert.ok(workflow.includes("`agency-improve-design`"));
+});

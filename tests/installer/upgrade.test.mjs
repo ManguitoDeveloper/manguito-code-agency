@@ -8,6 +8,7 @@ import {
   fakeFetcher,
   makeWorld,
   repoRelease,
+  writeWebRepo,
 } from "../helpers/mca-fixture.mjs";
 import { escapeRegExp } from "../helpers/platform.mjs";
 
@@ -196,5 +197,30 @@ for (const [label, prepare, shown] of [
       shown,
       result.out,
     );
+  });
+}
+
+for (const [label, prepare, shown] of [
+  ["a web repo without the stack skills gets a note", writeWebRepo, true],
+  ["a workspace without a repo gets none", () => {}, false],
+]) {
+  test(`upgrade: ${label}`, async () => {
+    await world.mca(quiet);
+    prepare(world.box);
+    const fetcher = fakeFetcher({ offline: true });
+    const result = await world.mca(["upgrade"], {
+      packageRoot: markerRelease(),
+      fetcher,
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.equal(
+      result.out.includes(
+        "Note: New skill for your stack design-taste-frontend-v1; run mca update there",
+      ),
+      shown,
+      result.out,
+    );
+    assert.equal(fetcher.calls.fetch.length, 0);
+    assert.equal(fetcher.calls.head.length, 0);
   });
 }

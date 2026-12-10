@@ -27,7 +27,8 @@ import {
   emptyLock,
   readLock,
 } from "./manifest.mjs";
-import { pendingDefaults } from "./skills.mjs";
+import { detectStacks, pendingOffers } from "./skills.mjs";
+import { findChildRepos } from "./detect.mjs";
 import { trustedEngineDirs } from "../../payload/core/lib/workspace-trust.mjs";
 import { kitSafetyProblems } from "./kit-safety.mjs";
 import { trustVerdict } from "../../payload/core/lib/workspace-root.mjs";
@@ -194,36 +195,44 @@ function checkHookTrust(add, ws, homedir) {
   );
 }
 
-function checkDefaultSkills(add, { ws, root, lock }) {
+function checkSkillOffers(add, { ws, root, lock }) {
   const kit = effectiveKit(ws, root);
   let pending;
   try {
-    pending = pendingDefaults({
+    pending = pendingOffers({
       payloadRoot: root,
       kit,
       manifest: createManifest(lock),
       trusted: isSealed(ws, lock.inputs ?? {}),
+      stacks: detectStacks(ws, findChildRepos(ws)),
     });
   } catch (error) {
     if (!error.code) throw error;
     add("default-skills", "fail", `${error.message} [${error.code}]`);
     return;
   }
-  if (pending.length === 0) {
-    add(
-      "default-skills",
-      "ok",
-      "every default skill is installed or turned off",
-    );
+  reportOffers(add, {
+    id: "default-skills",
+    offers: pending.filter((entry) => entry.kind === "default"),
+    okMessage: "every default skill is installed or turned off",
+    warn: (entry) =>
+      `${entry.name} is a default skill and not installed; run mca update`,
+  });
+  reportOffers(add, {
+    id: "stack-skills",
+    offers: pending.filter((entry) => entry.kind === "stack"),
+    okMessage: "every skill for your stack is installed or turned off",
+    warn: (entry) =>
+      `${entry.name} fits your stack and is not installed; run mca update`,
+  });
+}
+
+function reportOffers(add, { id, offers, okMessage, warn }) {
+  if (offers.length === 0) {
+    add(id, "ok", okMessage);
     return;
   }
-  for (const entry of pending) {
-    add(
-      "default-skills",
-      "warn",
-      `${entry.name} is a default skill and not installed; run mca update`,
-    );
-  }
+  for (const entry of offers) add(id, "warn", warn(entry));
 }
 
 export function runDoctor({
@@ -300,7 +309,7 @@ export function runDoctor({
         `${owned.name} is recorded but its files are missing`,
       );
   }
-  if (root) checkDefaultSkills(add, { ws, root, lock });
+  if (root) checkSkillOffers(add, { ws, root, lock });
   return { ok: !hasFailure(checks), checks };
 }
 

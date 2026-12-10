@@ -142,3 +142,11 @@ test("rules, workflow and templates exist", () => {
     "next-paths.md",
   ]);
 });
+
+test("role sections the skills depend on exist", () => {
+  const sections = [["code-reviewer", "## Design critique"]];
+  for (const [name, heading] of sections) {
+    const role = roles.find((r) => r.data.name === name);
+    assert.ok(role.body.includes(heading), `${name}: ${heading}`);
+  }
+});

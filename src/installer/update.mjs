@@ -9,9 +9,11 @@ import {
   PINNED_NOTE,
   installFetched,
   loadCatalog,
-  pendingDefaults,
+  detectStacks,
+  pendingOffers,
   updateSkills,
 } from "./skills.mjs";
+import { findChildRepos } from "./detect.mjs";
 import { isSealed } from "./surface.mjs";
 import { runUpgrade } from "./upgrade.mjs";
 import { plainSteps } from "./steps.mjs";
@@ -22,20 +24,26 @@ const NOT_INTERACTIVE_NOTE =
 const OUTSIDE_NOTE =
   "Note: run mca update inside a workspace to update its skills.";
 
+const OFFER_LABEL = {
+  default: "New default skill",
+  stack: "New skill for your stack",
+};
+
 function sourceLine(entry) {
   const pinned = entry.pinned ? `  ${PINNED_NOTE}` : "";
   const path = entry.pinned ? `  path ${entry.path}` : "";
   const tree = [entry.commit, entry.path].filter(Boolean).join("/");
-  return `New default skill: ${entry.name}  ${entry.repo}@${entry.commit.slice(0, 8)}  license ${entry.license}${path}  https://github.com/${entry.repo}/tree/${tree}${pinned}`;
+  return `${OFFER_LABEL[entry.kind]}: ${entry.name}  ${entry.repo}@${entry.commit.slice(0, 8)}  license ${entry.license}${path}  https://github.com/${entry.repo}/tree/${tree}${pinned}`;
 }
 
-async function offerDefaults(session, { kit, trusted, io, fetcher, steps }) {
+async function offerSkills(session, { kit, trusted, io, fetcher, steps }) {
   const failures = [];
-  for (const entry of pendingDefaults({
+  for (const entry of pendingOffers({
     payloadRoot: session.payloadRoot,
     kit,
     manifest: session.manifest,
     trusted,
+    stacks: detectStacks(session.ws, findChildRepos(session.ws)),
   })) {
     io.print(sourceLine(entry));
     const accepted = await io.confirm(
@@ -92,7 +100,7 @@ async function updateWorkspaceSkills(path, context) {
     if (!outcome.offline) {
       await attempt(async () => {
         outcome.failures.push(
-          ...(await offerDefaults(session, {
+          ...(await offerSkills(session, {
             kit,
             trusted,
             io,

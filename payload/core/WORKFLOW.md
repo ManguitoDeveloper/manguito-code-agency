@@ -36,6 +36,8 @@ The full loop behind the short rule in `AGENTS.md`. The user gives requirements;
 6. `qa-engineer` runs the repo's full gate once. UI-only changes may skip this step.
 7. Reply `Ready for manual testing` only when every gate is green, no 🔴 is open and any required security pass says PASS.
 
+Design passes (improve how a screen, component or theme looks) run through the `agency-improve-design` skill: numbered rounds, before and after captures, an independent critic score, then this review.
+
 ## 5. Owner test and hand-off
 
 - TESTING.md lists the steps; the checker's screenshots are attached to them.

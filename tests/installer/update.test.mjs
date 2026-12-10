@@ -7,18 +7,26 @@ import { currentVersion } from "../../src/installer/engine.mjs";
 import {
   DIAGRAM,
   SHA_B,
+  catalogEntry,
+  catalogFiles,
   clonePackage,
   diagramFiles,
   failFetchOnce,
   fakeFetcher,
   makeWorld,
   repoRelease,
+  writeExpoApp,
+  writeWebRepo,
 } from "../helpers/mca-fixture.mjs";
 
 const SOURCE_LINE = `New default skill: diagram-design  ${DIAGRAM.repo}@${DIAGRAM.commit.slice(0, 8)}  license ${DIAGRAM.license}  https://github.com/${DIAGRAM.repo}/tree/${DIAGRAM.commit}/${DIAGRAM.path}`;
 const QUESTION = "Install diagram-design (MIT)?";
 const SKILL_FILE = ".agents/skills/diagram-design/SKILL.md";
 const quiet = ["init", "--yes", "--no-third-party"];
+const TASTE = "design-taste-frontend-v1";
+const TASTE_FILE = `.agents/skills/${TASTE}/SKILL.md`;
+const TASTE_QUESTION = `Install ${TASTE} (MIT)?`;
+const TASTE_LINE = `New skill for your stack: ${TASTE}  `;
 
 const fetcherFor = (extra = {}) =>
   fakeFetcher({ files: diagramFiles(), ...extra });
@@ -191,6 +199,125 @@ describe("the default skill offer", () => {
     assert.equal(result.code, 1);
     assert.match(result.err, /SKILL_MISSING/);
     assert.equal(world.exists(SKILL_FILE), false);
+  });
+});
+
+describe("the stack skill offer", () => {
+  const stackFetcher = () => fakeFetcher({ files: catalogFiles() });
+
+  const offerCases = [
+    ["a web repo is present", () => writeWebRepo(world.box), true],
+    ["the workspace has no repo", () => {}, false],
+    [
+      "kit.json turns third-party installs off",
+      () => {
+        writeWebRepo(world.box);
+        mergeKit(world.ws, { autoInstall: false });
+      },
+      false,
+    ],
+    [
+      "the repo is an Expo app, not a web app",
+      () => writeExpoApp(world.box),
+      false,
+    ],
+    [
+      "the offer was declined and then silenced by skills remove",
+      async () => {
+        writeWebRepo(world.box);
+        await world.mca(["update"], {
+          fetcher: stackFetcher(),
+          ...recorder(false),
+        });
+        const removed = await world.mca(["skills", "remove", TASTE]);
+        assert.equal(removed.code, 0, removed.err);
+        assert.match(removed.out, /not installed; offer turned off/);
+      },
+      false,
+    ],
+    [
+      "the skill was removed",
+      async () => {
+        writeWebRepo(world.box);
+        await world.mca(["update", "--yes"], { fetcher: stackFetcher() });
+        await world.mca(["skills", "remove", TASTE]);
+      },
+      false,
+    ],
+  ];
+
+  for (const [name, setup, offered] of offerCases) {
+    test(`is ${offered ? "" : "not "}offered when ${name}`, async () => {
+      await setup();
+      const answers = recorder(false);
+      const result = await world.mca(["update"], {
+        fetcher: stackFetcher(),
+        ...answers,
+      });
+      assert.equal(result.code, 0, result.err);
+      assert.equal(result.out.includes(TASTE_LINE), offered, result.out);
+      assert.equal(answers.asked.includes(TASTE_QUESTION), offered);
+      assert.equal(world.exists(TASTE_FILE), false);
+    });
+  }
+
+  const acceptCases = [
+    ["an answer of yes", ["update"], true, true, [TASTE_QUESTION]],
+    ["--yes", ["update", "--yes"], false, true, []],
+    ["a non-interactive run", ["update"], false, false, []],
+  ];
+
+  for (const [name, args, answer, installed, asked] of acceptCases) {
+    test(`installs ${installed ? "" : "nothing"} on ${name}`, async () => {
+      writeWebRepo(world.box);
+      const answers = recorder(answer);
+      const result = await world.mca(args, {
+        fetcher: stackFetcher(),
+        interactive: name !== "a non-interactive run",
+        ...answers,
+      });
+      assert.equal(result.code, 0, result.err);
+      assert.ok(result.out.includes(TASTE_LINE));
+      assert.equal(world.exists(TASTE_FILE), installed);
+      assert.deepEqual(
+        answers.asked.filter((question) => question === TASTE_QUESTION),
+        asked,
+      );
+    });
+  }
+
+  test("a sealed pin is labelled and asked about even under --yes", async () => {
+    const sealed = makeWorld();
+    try {
+      const { name, repo, path, license } = catalogEntry(TASTE);
+      writeWebRepo(sealed.box);
+      sealed.box.write(
+        "ws/.agents/kit.json",
+        JSON.stringify({
+          skills: {
+            thirdParty: {
+              entries: [
+                { name, repo, path, license, commit: SHA_B, autoInstall: true },
+              ],
+            },
+          },
+        }),
+      );
+      const init = await sealed.mca([...quiet, "--trust-kit-json"]);
+      assert.equal(init.code, 0, init.err);
+      const answers = recorder(false);
+      const result = await sealed.mca(["update", "--yes"], {
+        fetcher: stackFetcher(),
+        ...answers,
+      });
+      assert.equal(result.code, 0, result.err);
+      assert.ok(
+        result.out.includes(`${TASTE_LINE}${repo}@${SHA_B.slice(0, 8)}`),
+      );
+      assert.deepEqual(answers.asked, [TASTE_QUESTION]);
+    } finally {
+      sealed.cleanup();
+    }
   });
 });
 
@@ -391,6 +518,20 @@ describe("where it runs", () => {
       result.out,
       /Note: skill checks skipped \(offline or git unavailable\)\./,
     );
+  });
+
+  test("offline with a stack skill pending offers nothing and exits 0", async () => {
+    writeWebRepo(world.box);
+    const answers = recorder(true);
+    const result = await world.mca(["update"], {
+      fetcher: fakeFetcher({ offline: true }),
+      ...answers,
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.match(result.out, /Note: skill checks skipped/);
+    assert.equal(result.out.includes(TASTE_LINE), false);
+    assert.equal(answers.asked.includes(TASTE_QUESTION), false);
+    assert.equal(world.exists(TASTE_FILE), false);
   });
 
   test("offline with a default skill pending notes it and exits 0", async () => {

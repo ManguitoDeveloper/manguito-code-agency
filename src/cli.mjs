@@ -806,7 +806,9 @@ async function commandSkills(opts, positionals, ctx, io) {
       });
       io.out(`Updated ${count} skill(s).`);
     } else if (action === "remove" && target) {
-      removeSkill(session, { name: target, catalog });
+      const removed = removeSkill(session, { name: target, catalog });
+      if (!removed.installed)
+        io.out(`${target}: not installed; offer turned off.`);
     } else {
       throw usageError(
         "Usage: mca skills list | add <name|owner/repo[/path]> | update [name] | remove <name>",

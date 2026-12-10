@@ -62,6 +62,36 @@
       "default": false
     },
     {
+      "name": "emil-design-eng",
+      "repo": "emilkowalski/skills",
+      "path": "skills/emil-design-eng",
+      "license": "MIT",
+      "stacks": ["ui"],
+      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "autoInstall": true,
+      "default": false
+    },
+    {
+      "name": "improve-animations",
+      "repo": "emilkowalski/skills",
+      "path": "skills/improve-animations",
+      "license": "MIT",
+      "stacks": ["ui"],
+      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "autoInstall": true,
+      "default": false
+    },
+    {
+      "name": "design-taste-frontend-v1",
+      "repo": "Leonxlnx/taste-skill-classics",
+      "path": "skills/taste-skill-v1",
+      "license": "MIT",
+      "stacks": ["web-ui"],
+      "commit": "5e08c9383dc4ad7fc0df70e1ac8cfa09ec356305",
+      "autoInstall": true,
+      "default": false
+    },
+    {
       "name": "vercel-react-native-skills",
       "repo": "vercel-labs/agent-skills",
       "path": "skills/react-native-skills",

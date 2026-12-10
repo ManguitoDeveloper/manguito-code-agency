@@ -10,9 +10,12 @@ import {
 import { join } from "node:path";
 import { currentVersion, versionFolders } from "../../src/installer/engine.mjs";
 import {
+  catalogFiles,
   diagramFiles,
   fakeFetcher,
   makeWorld,
+  stackSkillNames,
+  writeWebRepo,
 } from "../helpers/mca-fixture.mjs";
 import { posixOnly, escapeRegExp } from "../helpers/platform.mjs";
 
@@ -67,7 +70,7 @@ test("status summarizes engine, version, harnesses, connectors, links and skills
   assert.match(result.out, /\(up to date\)/);
   assert.match(result.out, /Harnesses enabled: claude, antigravity/);
   assert.match(result.out, /Connectors: chrome-devtools: off/);
-  assert.match(result.out, /Links and copies: 29/);
+  assert.match(result.out, /Links and copies: 31/);
   assert.match(result.out, /Third-party skills: none/);
   assert.match(result.out, /Registered: yes/);
 });
@@ -389,5 +392,66 @@ for (const [name, prepare, status, pattern] of defaultSkillCases) {
     const result = await doctor();
     assert.equal(result.check("default-skills").status, status, result.out);
     assert.match(result.check("default-skills").line, pattern);
+  });
+}
+
+const WEB_SKILLS = stackSkillNames("ui", "web-ui");
+
+const stackSkillCases = [
+  [
+    "ok without a repo",
+    async () => {},
+    "OK",
+    /every skill for your stack is installed or turned off/,
+  ],
+  [
+    "warns with a web repo and nothing installed",
+    async () => writeWebRepo(world.box),
+    "WARN",
+    new RegExp(
+      `(${WEB_SKILLS.join("|")}) fits your stack and is not installed; run mca update`,
+    ),
+  ],
+  [
+    "ok after skills remove of an offer that was never installed",
+    async () => {
+      writeWebRepo(world.box);
+      for (const name of WEB_SKILLS) {
+        await world.mca(["skills", "remove", name]);
+      }
+    },
+    "OK",
+    /every skill for your stack is installed or turned off/,
+  ],
+  [
+    "ok when every offer is installed",
+    async () => {
+      writeWebRepo(world.box);
+      await world.mca(["update", "--yes"], {
+        fetcher: fakeFetcher({ files: catalogFiles() }),
+      });
+    },
+    "OK",
+    /every skill for your stack is installed or turned off/,
+  ],
+  [
+    "ok when turned off in kit.json",
+    async () => {
+      writeWebRepo(world.box);
+      editKit((kit) => {
+        kit.skills = { thirdParty: { autoInstall: false } };
+      });
+    },
+    "OK",
+    /every skill for your stack is installed or turned off/,
+  ],
+];
+
+for (const [name, prepare, status, pattern] of stackSkillCases) {
+  test(`doctor: stack-skills ${name}`, async () => {
+    await prepare();
+    const result = await doctor();
+    assert.equal(result.check("stack-skills").status, status, result.out);
+    assert.match(result.check("stack-skills").line, pattern);
   });
 }

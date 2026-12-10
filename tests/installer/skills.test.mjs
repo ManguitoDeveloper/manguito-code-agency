@@ -19,6 +19,7 @@ import {
 import {
   SHA_A,
   SHA_B,
+  catalogFiles,
   fakeFetcher,
   makeWorld,
   repoRoot,
@@ -34,21 +35,6 @@ const catalog = JSON.parse(
     "utf8",
   ),
 ).skills;
-
-function catalogFiles(note = "v1") {
-  return Object.fromEntries(
-    catalog.map((entry) => [
-      `${entry.repo}/${entry.path}`,
-      [
-        [
-          "SKILL.md",
-          `---\nname: ${entry.name}\ndescription: d\n---\n${note}\n`,
-        ],
-        ["notes/extra.md", `extra ${note}\n`],
-      ],
-    ]),
-  );
-}
 
 let world;
 
@@ -179,7 +165,10 @@ test("init prints name, repo and license, then installs matching skills without 
     .lock()
     .thirdParty.map((s) => s.name)
     .sort();
-  assert.deepEqual(installed, names(catalog));
+  assert.deepEqual(
+    installed,
+    names(catalog.filter((entry) => entry.name !== "design-taste-frontend-v1")),
+  );
   assert.equal(
     world.read(".agents/skills/animate-expo/SKILL.md").includes("animate-expo"),
     true,
@@ -236,8 +225,11 @@ test("only skills whose stack matches are installed (a web repo gets the ui and 
     [
       "animate",
       "animation-performance",
+      "design-taste-frontend-v1",
       "diagram-design",
+      "emil-design-eng",
       "impeccable",
+      "improve-animations",
       "review-animations",
     ],
   );
@@ -542,6 +534,20 @@ test("skills remove deletes only kit-installed skills and keeps them from coming
   assert.equal(world.exists(".agents/skills/gestures"), false);
 });
 
+test("skills remove on a catalog skill that is not installed turns its offer off", async () => {
+  await world.mca(quiet);
+  const result = await world.mca(["skills", "remove", "gestures"]);
+  assert.equal(result.code, 0, result.err);
+  assert.match(result.out, /gestures: not installed; offer turned off/);
+  const entry = world
+    .json(".agents/kit.json")
+    .skills.thirdParty.entries.find((item) => item.name === "gestures");
+  assert.equal(entry.autoInstall, false);
+  const unknown = await world.mca(["skills", "remove", "no-such-skill"]);
+  assert.equal(unknown.code, 1);
+  assert.match(unknown.err, /SKILL_NOT_INSTALLED/);
+});
+
 test("uninstall removes the kit-installed third-party skills and nothing else", async () => {
   writeExpoApp(world.box);
   await world.mca(quiet, { fetcher: fakeFetcher({ files: catalogFiles() }) });
@@ -803,6 +809,40 @@ for (const [label, input, expected] of [
   });
 }
 
+const designSkills = [
+  "design-taste-frontend-v1",
+  "emil-design-eng",
+  "improve-animations",
+];
+
+for (const [label, stacks, expected] of [
+  [
+    "web ui",
+    ["ui", "web-ui"],
+    ["design-taste-frontend-v1", "emil-design-eng", "improve-animations"],
+  ],
+  ["expo", ["expo", "ui"], ["emil-design-eng", "improve-animations"]],
+  [
+    "react native",
+    ["react-native", "ui"],
+    ["emil-design-eng", "improve-animations"],
+  ],
+  ["no ui stack", [], []],
+]) {
+  test(`design skills for the shipped catalog: ${label}`, () => {
+    const picked = pickNames({ entries: catalog, stacks });
+    assert.deepEqual(
+      picked.filter((name) => designSkills.includes(name)).sort(),
+      expected,
+    );
+  });
+}
+
+test("the design skills are never default", () => {
+  for (const name of designSkills)
+    assert.equal(catalog.find((entry) => entry.name === name).default, false);
+});
+
 const shippedRoot = join(repoRoot, "payload");
 const foreignEntry = {
   name: "sneaky",
@@ -1007,6 +1047,31 @@ async function sealedPinWorld() {
   assert.equal(init.code, 0, init.err);
   return sealed;
 }
+
+test("skills remove of an uninstalled pinned skill in a sealed workspace writes only the entry fields", async () => {
+  const sealed = await sealedPinWorld();
+  try {
+    const result = await sealed.mca(["skills", "remove", "diagram-design"]);
+    assert.equal(result.code, 0, result.err);
+    const entry = sealed
+      .json(".agents/kit.json")
+      .skills.thirdParty.entries.find((item) => item.name === "diagram-design");
+    assert.deepEqual(Object.keys(entry).sort(), [
+      "autoInstall",
+      "commit",
+      "default",
+      "license",
+      "name",
+      "path",
+      "repo",
+      "stacks",
+    ]);
+    assert.equal(entry.autoInstall, false);
+    assert.equal(entry.commit, SHA_B);
+  } finally {
+    sealed.cleanup();
+  }
+});
 
 for (const [label, args, extra, installs] of [
   ["answered yes", [], { confirm: async () => true }, true],
