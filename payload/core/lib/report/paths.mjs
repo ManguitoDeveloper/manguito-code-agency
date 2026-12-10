@@ -45,7 +45,7 @@ export function withinWorkspace(workspace, abs) {
   });
 }
 
-function locate(workspace, cwd, target) {
+export function locate(workspace, cwd, target) {
   const abs = resolve(cwd, target);
   for (const root of candidateRoots(workspace)) {
     const rel = insideRoot(root, abs);

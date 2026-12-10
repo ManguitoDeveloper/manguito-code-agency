@@ -4,10 +4,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseFrontmatter } from "../payload/core/lib/frontmatter.mjs";
 import { root } from "./helpers/genericity-patterns.mjs";
+import { embedImage } from "../payload/core/lib/report/embed.mjs";
 import { runReportCommand } from "../payload/core/lib/report/cli.mjs";
 import {
   capture,
   filledTemplate,
+  roundsPage,
   makeReportWorkspace,
   REPORTS,
   writeAt,
@@ -56,6 +58,12 @@ const required = [
   ["slug pattern", /\[a-z0-9\]\[a-z0-9-\]\{0,63\}[\s\S]*OK before any path/],
   ["plain file names", /\[A-Za-z0-9\._-\]/],
   ["raster data images only", /never `image\/svg\+xml`/],
+  ["rounds output path", /\.agents\/state\/reports\/<topic>\/rounds-<n>\.html/],
+  ["rounds split output path", /rounds-<n>-<screen>\.html/],
+  ["embed command", /agency\.mjs report embed <image>/],
+  ["inline command", /agency\.mjs report inline <file>/],
+  ["embed placeholder", /embed:<workspace-relative image path>/],
+  ["rounds capture settings", /viewport only[\s\S]*device pixel ratio 1/],
   ["never edit installed skill", /\.agents\/skills\/diagram-design\//],
 ];
 
@@ -83,4 +91,32 @@ test("a rendered fixture page with a prefixed diagram passes report check", asyn
   );
   assert.equal(io.err.join(""), "");
   assert.equal(code, 0);
+});
+
+test("a rounds page with embedded captures and a split page passes report check and the template carries .pairs", async () => {
+  const workspace = makeReportWorkspace();
+  writeAt(workspace, "shots/a.jpg", Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]));
+  const uri = embedImage({
+    workspace,
+    cwd: workspace,
+    target: "shots/a.jpg",
+  });
+  writeAt(
+    workspace,
+    `${REPORTS}/ui/rounds-1.html`,
+    roundsPage({ uris: [uri, uri] }),
+  );
+  writeAt(
+    workspace,
+    `${REPORTS}/ui/rounds-1-home.html`,
+    roundsPage({ uris: [uri, uri], split: "rounds-1.html" }),
+  );
+  const io = capture();
+  const code = await runReportCommand(
+    ["--workspace", workspace, "check", `${REPORTS}/ui`],
+    { cwd: workspace, ...io },
+  );
+  assert.equal(io.err.join(""), "");
+  assert.equal(code, 0);
+  assert.match(template, /\.pairs \{/);
 });

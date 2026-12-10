@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkHtml } from "../../payload/core/lib/report/check.mjs";
-import { filledTemplate, page } from "./helpers.mjs";
+import { filledTemplate, page, PNG_URI, roundsPage } from "./helpers.mjs";
 
 const templatePath = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -35,6 +35,10 @@ test("the template ships no script and loads nothing", () => {
 
 const passes = [
   ["two embedded diagrams", page({ body: `${diagram("01")}${diagram("02")}` })],
+  [
+    "a rounds page with embedded pairs and a split page link",
+    roundsPage({ uris: [PNG_URI, PNG_URI] }),
+  ],
   ["an https link", page({ body: '<a href="https://example.com/x">x</a>' })],
   ["a same-folder page link", page({ body: '<a href="brief.html#x">x</a>' })],
   [
@@ -141,6 +145,14 @@ const resources = [
   ["img with https", '<img src="https://example.com/a.png">'],
   ["img protocol relative", '<img src="//example.com/a.png">'],
   ["img relative", '<img src="a.png">'],
+  [
+    "a rounds pair pointing at a capture file",
+    '<div class="pairs"><figure><img alt="Home before" src="rounds/1/home-before.webp"></figure></div>',
+  ],
+  [
+    "a rounds pair with an svg data image",
+    '<div class="pairs"><figure><img alt="Home before" src="data:image/svg+xml;base64,AA"></figure></div>',
+  ],
   ["img with a data html url", '<img src="data:text/html;base64,AA">'],
   [
     "srcset list",
@@ -167,6 +179,7 @@ const resources = [
   ["link ping", '<a href="#x" ping="https://example.com/p">a</a>'],
   ["image with a data html url", '<svg><image href="data:text/html,x"/></svg>'],
   ["entity encoded external url", '<img src="&#104;ttps://example.com/a.png">'],
+  ["an unresolved embed placeholder", '<img alt="a" src="embed:shots/a.png">'],
 ];
 
 test("anything that loads from outside the file is refused", async (t) => {

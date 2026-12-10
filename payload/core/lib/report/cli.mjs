@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { resolveWorkspace } from "../compiler/workspace.mjs";
 import { checkTarget } from "./check.mjs";
+import { embedImage, EmbedError, InlineError, inlineEmbeds } from "./embed.mjs";
 import { openFile } from "./open.mjs";
 import { stripUnprintable } from "../printable.mjs";
 import { ReportPathError } from "./paths.mjs";
@@ -10,6 +11,8 @@ import { ReportPathError } from "./paths.mjs";
 export const usage = [
   "agency.mjs report check <file|folder> [--workspace <dir>]",
   "agency.mjs report open <file> [--workspace <dir>]",
+  "agency.mjs report embed <image> [--workspace <dir>]",
+  "agency.mjs report inline <file> [--workspace <dir>]",
 ].join("\n");
 
 const line = (path, number, rule) =>
@@ -73,6 +76,35 @@ async function runOpen(context, io, deps) {
   return 1;
 }
 
+function runEmbed(context, io) {
+  try {
+    io.write(`${embedImage(context)}\n`);
+    return 0;
+  } catch (error) {
+    if (!(error instanceof EmbedError)) throw error;
+    io.writeErr(line(error.rel, 0, error.rule));
+    return 1;
+  }
+}
+
+function runInline(context, io) {
+  try {
+    const { rel, count } = inlineEmbeds(context);
+    io.write(`inlined ${count} placeholder(s) in ${stripUnprintable(rel)}\n`);
+    return 0;
+  } catch (error) {
+    if (error instanceof ReportPathError) {
+      io.writeErr(line(error.rel, 0, error.rule));
+      return 1;
+    }
+    if (!(error instanceof InlineError)) throw error;
+    for (const problem of error.problems) {
+      io.writeErr(line(problem.rel, 0, problem.rule));
+    }
+    return 1;
+  }
+}
+
 export async function runReportCommand(argv, deps = {}) {
   const io = {
     write: deps.write ?? ((text) => process.stdout.write(text)),
@@ -85,13 +117,15 @@ export async function runReportCommand(argv, deps = {}) {
     options: { workspace: { type: "string" } },
   });
   const [command, target, ...extra] = positionals;
-  const known = command === "check" || command === "open";
+  const known = ["check", "open", "embed", "inline"].includes(command);
   if (!known || target === undefined || extra.length > 0) {
     io.writeErr(`Usage: ${usage.split("\n").join("\n       ")}\n`);
     return 2;
   }
   const workspace = resolveWorkspace({ workspace: values.workspace, cwd });
   const context = { workspace, cwd, target };
+  if (command === "embed") return runEmbed(context, io);
+  if (command === "inline") return runInline(context, io);
   if (command === "check") {
     return report(verdict({ ...context, kind: "any" }), io);
   }

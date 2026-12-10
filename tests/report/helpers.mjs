@@ -61,3 +61,14 @@ export function filledTemplate(template) {
     .replace("{{body}}", '<section id="s1"><h2>One</h2><p>Text</p></section>')
     .replace("{{footer}}", "Checks run");
 }
+
+const pair = (uris, size) =>
+  `<div class="pairs"><figure><img alt="Home, default, ${size}, before" src="${uris[0]}"><figcaption>Before</figcaption></figure><figure><img alt="Home, default, ${size}, after" src="${uris[1]}"><figcaption>After</figcaption></figure></div>`;
+
+export function roundsPage({ uris, split = "rounds-1-home.html" }) {
+  const body = `<section id="s1"><h2>Score</h2><p>26 → 31 of 40</p><table><tr><th>Heuristic</th><th>Before</th><th>After</th></tr><tr><td>Visibility</td><td>2</td><td>3</td></tr></table></section><section id="s2"><h2>Home</h2>${pair(uris, 390)}${pair(uris, 1280)}<p><a href="${split}">Home pairs</a></p></section>`;
+  return page({ body, head: "<style>.pairs{display:grid}</style>" });
+}
+
+export const PNG_URI =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";

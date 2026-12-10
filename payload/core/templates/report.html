@@ -182,6 +182,27 @@
         height: auto;
         margin: 0 auto;
       }
+      .pairs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1rem;
+        margin: 0 0 1.5rem;
+      }
+      .pairs figure {
+        min-width: 0;
+        margin: 0;
+      }
+      .pairs img {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        margin: 0 auto;
+      }
+      @media (max-width: 719px) {
+        .pairs {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
       figcaption {
         margin-top: 0.5rem;
         color: var(--muted);
@@ -215,6 +236,9 @@
         .card,
         tr {
           break-inside: avoid;
+        }
+        .pairs {
+          grid-template-columns: minmax(0, 1fr);
         }
         a {
           color: inherit;
