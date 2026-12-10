@@ -8,6 +8,7 @@ import {
   createPowerShellChecker,
   scriptStart,
 } from "./guard-powershell.mjs";
+import { SHELLS, commandOperands } from "./shell-flags.mjs";
 import { normalizeMsysPath } from "./msys-paths.mjs";
 import {
   MAX_PATH_CHARS,
@@ -30,7 +31,6 @@ import {
 } from "./shell.mjs";
 
 const DROP = /\bdrop\s+(?:database|schema)\b/i;
-const SHELLS = new Set(["bash", "sh", "zsh", "dash"]);
 const POWERSHELLS = new Set(["powershell", "pwsh"]);
 const PATH_WRITERS = new Set([
   "rm",
@@ -385,14 +385,9 @@ export function createShellChecker(
     if (name === "git") return checkGit(tokens, cwd);
     const nested = checkNestedPowerShell(name, args, cwd, depth);
     if (nested) return nested;
-    const script = args[args.indexOf("-c") + 1];
-    if (
-      SHELLS.has(name) &&
-      args.includes("-c") &&
-      script &&
-      depth < MAX_DEPTH
-    ) {
-      return check(script, cwd, depth + 1);
+    if (SHELLS.has(name) && depth < MAX_DEPTH) {
+      const scripts = commandOperands(args, name).map((at) => args[at]);
+      return strictest(scripts, (script) => check(script, cwd, depth + 1));
     }
     return null;
   }

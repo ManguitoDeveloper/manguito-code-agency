@@ -1,5 +1,6 @@
 import { readCmd } from "./guard-cmd.mjs";
 import { wildcardBase } from "./paths.mjs";
+import { SHELLS, commandOperands } from "./shell-flags.mjs";
 import { splitPowerShell, splitRedirects } from "./powershell.mjs";
 
 const DROP = /\bdrop\s+(?:database|schema)\b/i;
@@ -7,7 +8,6 @@ const EXTENSION = /\.(?:exe|cmd|bat|ps1|com)$/;
 const HOME_FORM =
   /^(?:~|\$home|\$\{home\}|\$env:(?:userprofile|home)|\$\{env:(?:userprofile|home)\})(?=[\\/]|$)/i;
 const NULL_SINK = /^\$null$/i;
-const BASH_SHELLS = new Set(["bash", "sh", "zsh", "dash"]);
 const POWERSHELLS = new Set(["powershell", "pwsh"]);
 const PROVIDER_PATH = /::|^[A-Za-z][\w.]+:/;
 const STATIC_CALL = /\]::/;
@@ -371,14 +371,35 @@ export function createPowerShellChecker(host) {
     return checkSpec({ ...emptySpec(), writes: real }, state, { opens: false });
   }
 
-  function nestedBash(rest, cwd, depth) {
+  function legacyOperand(rest) {
     const at = rest.findIndex((word) => {
       const flag = flagName(word);
       return flag !== null && flag !== "" && "command".startsWith(flag);
     });
-    if (at === -1 || at + 1 >= rest.length) return null;
+    return at === -1 ? [] : [at + 1];
+  }
+
+  function nestedBash(rest, cwd, depth, shell) {
+    const operands = [
+      ...new Set([
+        ...commandOperands(
+          rest.map((word) => word.text),
+          shell,
+        ),
+        ...legacyOperand(rest),
+      ]),
+    ]
+      .filter((at) => at < rest.length)
+      .sort((a, b) => a - b);
+    if (operands.length === 0) return null;
     if (depth >= MAX_DEPTH) return result("ask", UNREADABLE);
-    return host.bash(joinWords(rest.slice(at + 1)), cwd, depth + 1);
+    let asked = null;
+    for (const at of operands) {
+      const verdict = host.bash(joinWords(rest.slice(at)), cwd, depth + 1);
+      if (verdict?.action === "block") return verdict;
+      asked ??= verdict;
+    }
+    return asked;
   }
 
   function nestedPowerShell(rest, cwd, depth) {
@@ -434,7 +455,7 @@ export function createPowerShellChecker(host) {
     }
     const name = programName(first);
     if (ALWAYS_ASK.has(name)) return result("ask", ALWAYS_ASK.get(name));
-    if (BASH_SHELLS.has(name)) return nestedBash(args, state.cwd, depth);
+    if (SHELLS.has(name)) return nestedBash(args, state.cwd, depth, name);
     if (POWERSHELLS.has(name)) return nestedPowerShell(args, state.cwd, depth);
     if (name === "cmd") return nestedCmd(args, state, segment);
     if (name === "git") {
