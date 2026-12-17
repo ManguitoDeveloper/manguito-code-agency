@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sha256 } from "../../payload/core/lib/digest.mjs";
-import { writeConsent } from "../../payload/core/lib/state/impeccable-consent.mjs";
+import { writeConsent } from "../../payload/core/lib/state/program-consent.mjs";
 import {
   EXIT_BLOCKED,
   LAUNCHER_REL,

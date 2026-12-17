@@ -46,7 +46,7 @@ function linkAside(id, rel) {
 
 const linkCases = [
   ["a linked folder", "payload"],
-  ["a linked file", "payload/core/bin/agency.mjs"],
+  ["a linked file", "payload/core/bin/mca.mjs"],
   ["MANIFEST.json as a link", "MANIFEST.json"],
   ["the version folder as a link", "."],
 ];
@@ -98,7 +98,7 @@ for (const [label, targetFor] of reuseCases) {
   });
 }
 
-const BIN = "payload/core/bin/agency.mjs";
+const BIN = "payload/core/bin/mca.mjs";
 
 const writableCases = [
   [

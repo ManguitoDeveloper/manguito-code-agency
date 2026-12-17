@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import { homedir as osHomedir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -55,8 +61,14 @@ import { migrateKitConfig } from "./kit-migrate.mjs";
 import { removeJsonKey } from "./json-text.mjs";
 import { plainSteps } from "./steps.mjs";
 import { extractBlock } from "./md-block.mjs";
+import { retireRenamed } from "./rename-migration.mjs";
 import { hashInput, isSealed, readFolderInputs } from "./surface.mjs";
-import { configDocuments, isEmptyDocument, mergeDocument } from "./config.mjs";
+import {
+  configDocuments,
+  hookScripts,
+  isEmptyDocument,
+  mergeDocument,
+} from "./config.mjs";
 import { readConnectors } from "../../payload/core/lib/compiler/settings/connectors.mjs";
 import { planSync } from "../../payload/core/lib/compiler/sync.mjs";
 import { parseFrontmatter } from "../../payload/core/lib/frontmatter.mjs";
@@ -354,6 +366,37 @@ function applyLink(session, item, blocked) {
   manifest.upsert({ path: item.rel, mode: "copied", sha256: hash });
 }
 
+function isFile(abs) {
+  return statSync(abs, { throwIfNoEntry: false })?.isFile() === true;
+}
+
+function missingHookScripts(session) {
+  return hookScripts(sessionKit(session)).filter(
+    (rel) => !isFile(join(session.ws, rel)),
+  );
+}
+
+function assertHookScripts(session) {
+  const missing = missingHookScripts(session);
+  if (missing.length === 0) return;
+  throw new InstallerError(
+    "HOOK_TARGET_MISSING",
+    `the hooks would call ${missing.join(", ")}, which is not in this workspace; hooks were not written. Run mca init --force to move ${CORE_REL} aside and install the kit's core`,
+  );
+}
+
+function settleEditedCore(session) {
+  const missing = missingHookScripts(session);
+  if (missing.length === 0) return;
+  if (!session.options.force) {
+    throw new InstallerError(
+      "CORE_EDITED",
+      `${CORE_REL} is an edited copy and lacks ${missing.join(", ")}, which the kit's hooks call; nothing was changed. Undo the edit, or rerun with --force to move it to .agents/.removed and install the kit's core`,
+    );
+  }
+  moveAside(session, CORE_REL, "core");
+}
+
 function settleCore(session) {
   const { ws, engineRoot, manifest } = session;
   const [spec] = linkSpecs({
@@ -366,6 +409,7 @@ function settleCore(session) {
   const items = inspectSpecs([spec], { workspace: ws, engineRoot, manifest });
   assertCoreOwned(items, session.options);
   if (items[0].state === "foreign") moveAside(session, CORE_REL, "core");
+  if (items[0].state === "copy-edited") settleEditedCore(session);
 }
 
 export function applyLinks(session) {
@@ -394,7 +438,7 @@ export function applyLinks(session) {
   const wanted = new Set(specs.map((spec) => spec.rel));
   for (const entry of manifest.list()) {
     const retired =
-      /^\.(agents|claude)\/skills\/agency-/.test(entry.path) &&
+      /^\.(agents|claude)\/skills\/mca-/.test(entry.path) &&
       !wanted.has(entry.path);
     if (!retired) continue;
     const found = classifyLink({
@@ -413,6 +457,7 @@ export function applyLinks(session) {
     }
     manifest.remove(entry.path);
   }
+  retireRenamed(session);
 }
 
 function isGeneratedPath(path) {
@@ -456,7 +501,7 @@ function runSync(session) {
     "payload",
     "core",
     "bin",
-    "agency.mjs",
+    "mca.mjs",
   );
   const run = spawnSync(
     process.execPath,
@@ -690,6 +735,7 @@ export function mergeJsonFile(session, document) {
 }
 
 export function applyConfig(session) {
+  assertHookScripts(session);
   const allowRules = session.options.releaseItems
     ? []
     : (session.options.allowRules ?? null);

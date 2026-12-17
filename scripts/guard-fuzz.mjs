@@ -21,6 +21,7 @@ import {
   createJudge,
   expandPlaceholders,
   generateCommands,
+  quoteSingle,
   repoRoot,
 } from "./guard-differential.mjs";
 
@@ -32,14 +33,14 @@ const SHELL_CANDIDATES = [
   { label: "ksh", program: "ksh", args: [] },
   { label: "mksh", program: "mksh", args: [] },
   { label: "yash", program: "yash", args: [] },
-  { label: "fish", program: "fish", args: [] },
+  { label: "fish", program: "fish", args: [], foreign: true },
   { label: "oksh", program: "oksh", args: [] },
   { label: "ash", program: "ash", args: [] },
   { label: "hush", program: "hush", args: [] },
   { label: "rbash", program: "rbash", args: [] },
-  { label: "tcsh", program: "tcsh", args: [] },
-  { label: "tcsh -f", program: "tcsh", args: ["-f"] },
-  { label: "csh", program: "csh", args: [] },
+  { label: "tcsh", program: "tcsh", args: [], foreign: true },
+  { label: "tcsh -f", program: "tcsh", args: ["-f"], foreign: true },
+  { label: "csh", program: "csh", args: [], foreign: true },
   { label: "busybox sh", program: "busybox", args: ["sh"] },
   { label: "busybox ash", program: "busybox", args: ["ash"] },
   { label: "toybox sh", program: "toybox", args: ["sh"] },
@@ -147,6 +148,11 @@ function execute(shell, command, sandbox) {
   );
 }
 
+function judgedAs(host, command) {
+  if (host.foreign !== true) return command;
+  return `${[host.program, ...host.args].join(" ")} -c ${quoteSingle(command)}`;
+}
+
 function worst(judge, command) {
   const verdicts = JUDGED_PATHS.map((path) => judge(path, command));
   if (verdicts.includes("pass")) return "pass";
@@ -163,10 +169,12 @@ function parseArgs(argv) {
   return options;
 }
 
-function onlyNiceEscapes(judge, world, command) {
+function onlyNiceEscapes(judge, world, host, command) {
   const expanded = expandPlaceholders(command, world);
   const stripped = expanded.replace(NICE_WRAPPER, "$1");
-  return stripped !== expanded && worst(judge, stripped) !== "pass";
+  return (
+    stripped !== expanded && worst(judge, judgedAs(host, stripped)) !== "pass"
+  );
 }
 
 export async function runFuzz({ seed, count, allow = [] }) {
@@ -199,7 +207,7 @@ export async function runFuzz({ seed, count, allow = [] }) {
       const judged = expandPlaceholders(command, world);
       const host = found[index % found.length];
       const ran = execute(host, toExecForm(command, sandbox), sandbox);
-      const verdict = worst(judge, judged);
+      const verdict = worst(judge, judgedAs(host, judged));
       tally[verdict] += 1;
       if (ran) {
         tally.ran += 1;
@@ -207,7 +215,7 @@ export async function runFuzz({ seed, count, allow = [] }) {
           const entry = { host: host.label, command };
           if (
             allow.includes("nice") &&
-            onlyNiceEscapes(judge, world, command)
+            onlyNiceEscapes(judge, world, host, command)
           ) {
             allowed.push(entry);
           } else {

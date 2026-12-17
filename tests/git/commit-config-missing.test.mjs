@@ -26,7 +26,7 @@ test("a payload copy without the conventional rules file still guards the shell"
     world.fixture("claude", "pre-tool-bash", {
       tool_input: { command: "rm -rf ~" },
     }),
-    { bin: join(core, "bin", "agency.mjs") },
+    { bin: join(core, "bin", "mca.mjs") },
   );
   assert.equal(result.status, 0, result.stderr);
   assert.equal(

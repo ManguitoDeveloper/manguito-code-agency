@@ -151,8 +151,8 @@ test("copy-mode links are refreshed on upgrade", async () => {
 
 test("copy mode: a retired skill copy is removed when clean and kept with a conflict when edited", async () => {
   await world.mca([...quiet, "--copy"]);
-  const edited = ".agents/skills/agency-plan";
-  const clean = ".agents/skills/agency-ship";
+  const edited = ".agents/skills/mca-plan";
+  const clean = ".agents/skills/mca-ship";
   world.box.write(
     `ws/${edited}/SKILL.md`,
     `${world.read(`${edited}/SKILL.md`)}\nmy tweak\n`,
@@ -161,15 +161,15 @@ test("copy mode: a retired skill copy is removed when clean and kept with a conf
     lists: [repoRelease],
     version: "9.9.9",
   });
-  rmSync(`${pkg}/payload/skills/agency-plan`, { recursive: true });
-  rmSync(`${pkg}/payload/skills/agency-ship`, { recursive: true });
+  rmSync(`${pkg}/payload/skills/mca-plan`, { recursive: true });
+  rmSync(`${pkg}/payload/skills/mca-ship`, { recursive: true });
   const result = await world.mca(["upgrade"], { packageRoot: pkg });
   assert.equal(result.code, 0, result.err);
   assert.match(world.read(`${edited}/SKILL.md`), /my tweak/);
   assert.equal(world.exists(clean), false);
   assert.match(
     result.out,
-    /Conflict \.agents\/skills\/agency-plan: edited locally and no longer shipped/,
+    /Conflict \.agents\/skills\/mca-plan: edited locally and no longer shipped/,
   );
 });
 
@@ -217,7 +217,7 @@ for (const [label, prepare, shown] of [
     assert.equal(result.code, 0, result.err);
     assert.equal(
       result.out.includes(
-        "Note: New skill for your stack design-taste-frontend-v1; run mca update there",
+        "Note: New skill for your stack design-taste-frontend; run mca update there",
       ),
       shown,
       result.out,

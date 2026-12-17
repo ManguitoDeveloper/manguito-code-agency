@@ -18,7 +18,7 @@ import {
   writeWebRepo,
 } from "../helpers/mca-fixture.mjs";
 import { installImpeccable } from "../helpers/impeccable-program.mjs";
-import { writeConsent } from "../../payload/core/lib/state/impeccable-consent.mjs";
+import { writeConsent } from "../../payload/core/lib/state/program-consent.mjs";
 import { unanswer, writePnpmRepo } from "../helpers/allow-rules.mjs";
 import { posixOnly, escapeRegExp } from "../helpers/platform.mjs";
 
@@ -99,14 +99,14 @@ test("hand edits inside the engine are reported as drift", async () => {
 });
 
 test("a missing link is reported", async () => {
-  rmSync(join(world.ws, ".claude", "skills", "agency-plan"), {
+  rmSync(join(world.ws, ".claude", "skills", "mca-plan"), {
     recursive: true,
   });
   const result = await doctor();
   assert.equal(result.code, 1);
   assert.match(
     result.check("links").line,
-    /\.claude\/skills\/agency-plan \((?:broken or )?missing\)/,
+    /\.claude\/skills\/mca-plan \((?:broken or )?missing\)/,
   );
 });
 

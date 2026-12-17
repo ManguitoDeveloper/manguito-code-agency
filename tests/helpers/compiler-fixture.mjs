@@ -7,7 +7,7 @@ import { makeTempDir } from "./temp-dir.mjs";
 export const fixtureCore = join(root, "tests", "compiler", "fixtures", "core");
 export const goldenDir = join(root, "tests", "compiler", "golden");
 export const realCore = join(root, "payload", "core");
-export const agencyBin = join(realCore, "bin", "agency.mjs");
+export const mcaBin = join(realCore, "bin", "mca.mjs");
 
 export function makeWorkspace({ kit = {}, files = {} } = {}) {
   const workspace = makeTempDir("mca-ws-");

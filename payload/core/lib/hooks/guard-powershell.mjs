@@ -457,7 +457,7 @@ export function createPowerShellChecker(host) {
     if (depth >= MAX_DEPTH) return result("ask", UNREADABLE);
     let asked = null;
     for (const words of reads) {
-      const verdict = host.bash(joinWords(words), cwd, depth + 1);
+      const verdict = host.bashIn(shell, joinWords(words), cwd, depth + 1);
       if (verdict?.action === "block") return verdict;
       asked ??= verdict;
     }

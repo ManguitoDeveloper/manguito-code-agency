@@ -3,11 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import {
-  agencyBin,
-  makeHookWorld,
-  parseOut,
-} from "../helpers/hooks-fixture.mjs";
+import { mcaBin, makeHookWorld, parseOut } from "../helpers/hooks-fixture.mjs";
 
 const worlds = [];
 function world(options) {
@@ -18,7 +14,7 @@ function world(options) {
 after(() => worlds.forEach((made) => made.cleanup()));
 
 function linkedCore(w) {
-  return join(w.workspace, ".agents", "core", "bin", "agency.mjs");
+  return join(w.workspace, ".agents", "core", "bin", "mca.mjs");
 }
 
 function bash(w, command, extra = {}) {
@@ -139,13 +135,13 @@ test("bad arguments print usage and never touch stdout", () => {
     ["hook", "--harness", "nope", "--event", "stop"],
     ["hook", "--harness", "claude", "--event", "later"],
   ]) {
-    const result = spawnSync(process.execPath, [agencyBin, ...args], {
+    const result = spawnSync(process.execPath, [mcaBin, ...args], {
       encoding: "utf8",
       env: { ...process.env, ...w.env },
     });
     assert.equal(result.status, 2, args.join(" "));
     assert.equal(result.stdout, "");
-    assert.match(result.stderr, /Usage: agency\.mjs hook/);
+    assert.match(result.stderr, /Usage: mca\.mjs hook/);
   }
 });
 

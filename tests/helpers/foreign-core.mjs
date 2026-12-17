@@ -15,7 +15,7 @@ export function plantCore(world, shape) {
   const home = shape === "symlink" ? world.box.path("outside", "core") : null;
   const dir = home ?? join(world.ws, ".agents", "core");
   mkdirSync(join(dir, "bin"), { recursive: true });
-  writeFileSync(join(dir, "bin", "agency.mjs"), script);
+  writeFileSync(join(dir, "bin", "mca.mjs"), script);
   if (shape === "symlink") {
     mkdirSync(join(world.ws, ".agents"), { recursive: true });
     symlinkSync(dir, join(world.ws, ".agents", "core"));
@@ -27,6 +27,6 @@ export function removedCores(world) {
   const root = join(world.ws, ".agents", ".removed");
   if (!existsSync(root)) return [];
   return readdirSync(root).filter((stamp) =>
-    existsSync(join(root, stamp, "core", "bin", "agency.mjs")),
+    existsSync(join(root, stamp, "core", "bin", "mca.mjs")),
   );
 }

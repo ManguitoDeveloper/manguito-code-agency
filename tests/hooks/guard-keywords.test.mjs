@@ -19,7 +19,7 @@ const ws = world.workspace;
 const driver = guardDriver(world);
 const { shell } = driver;
 const HARNESSES = harnessesFor(driver);
-const CLI = ".agents/core/bin/agency.mjs";
+const CLI = ".agents/core/bin/mca.mjs";
 
 const PAYLOADS = [
   ["a home delete", "rm -rf ~", "deny"],

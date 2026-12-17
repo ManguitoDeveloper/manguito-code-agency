@@ -88,7 +88,7 @@ export function diffComments({ repo, base, cwd = process.cwd() }) {
   if (!toplevel.ok) {
     return {
       code: 2,
-      out: `gate comments: ${repoDir} is not a git repository; run \`agency.mjs gate comments --diff <repo>\`\n`,
+      out: `gate comments: ${repoDir} is not a git repository; run \`mca.mjs gate comments --diff <repo>\`\n`,
     };
   }
   const top = toplevel.out.trim();

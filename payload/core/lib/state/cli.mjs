@@ -2,21 +2,23 @@ import { parseArgs } from "node:util";
 import { resolveWorkspace } from "../compiler/workspace.mjs";
 import { createInterface } from "node:readline/promises";
 import {
+  GATED_SKILLS,
+  PROGRAM_FACTS,
   clearConsent,
   consentState,
+  isGatedSkill,
   writeConsent,
-} from "./impeccable-consent.mjs";
+} from "./program-consent.mjs";
 import { loadKitSafe } from "../hooks/config.mjs";
 import { askedVerdict, canonicalWorkspace, INTENTS } from "./asked.mjs";
 import { formatParked, listParked } from "./parked.mjs";
 import { formatPile, listPile, takeEntry } from "./see-ya.mjs";
 
-export const usage =
-  "agency.mjs consent impeccable [allow|refuse|clear] [--workspace <dir>]";
+export const usage = `mca.mjs consent <${GATED_SKILLS.join("|")}> [allow|refuse|clear] [--workspace <dir>]`;
 
 const ANSWER_BY_ACTION = { allow: "allowed", refuse: "refused" };
-const NOTICE = [
-  "Impeccable's program downloads a binary, can upload audit and critique reports when this machine was ever signed in to it, and sends telemetry.",
+const noticeFor = (skill) => [
+  PROGRAM_FACTS[skill],
   "Agents may run it in this workspace only while the answer is allowed.",
 ];
 
@@ -32,7 +34,7 @@ async function askTyped(question) {
   }
 }
 
-async function runConsentWrite(action, workspace, deps) {
+async function runConsentWrite(action, workspace, skill, deps) {
   const write = deps.write ?? ((text) => process.stdout.write(text));
   const writeErr = deps.writeErr ?? ((text) => process.stderr.write(text));
   const isTty =
@@ -44,7 +46,7 @@ async function runConsentWrite(action, workspace, deps) {
     );
     return 1;
   }
-  write(`${NOTICE.join("\n")}\n`);
+  write(`${noticeFor(skill).join("\n")}\n`);
   const reply = await ask(`Type yes to ${action} it for ${workspace}: `);
   if (reply.trim() !== "yes") {
     writeErr("Nothing changed: the answer was not yes.\n");
@@ -52,17 +54,17 @@ async function runConsentWrite(action, workspace, deps) {
   }
   const done =
     action === "clear"
-      ? clearConsent(workspace)
-      : writeConsent(workspace, ANSWER_BY_ACTION[action]) !== null;
+      ? clearConsent(workspace, skill)
+      : writeConsent(workspace, ANSWER_BY_ACTION[action], skill) !== null;
   if (!done) {
     writeErr(
       "Refused: .agents, .agents/state or the consent file is a link or not a regular file.\n",
     );
     return 1;
   }
-  write(`${consentState(workspace)}\n`);
+  write(`${consentState(workspace, skill)}\n`);
   if (action === "allow") {
-    write("Run mca update to install impeccable's program.\n");
+    write(`Run mca update to install ${skill}'s program.\n`);
   }
   return 0;
 }
@@ -80,22 +82,18 @@ export function runConsentCommand(argv, deps = {}) {
   const writing = positionals.length === 2;
   const known =
     action === "clear" || Object.hasOwn(ANSWER_BY_ACTION, action ?? "");
-  if (
-    program !== "impeccable" ||
-    positionals.length > 2 ||
-    (writing && !known)
-  ) {
+  if (!isGatedSkill(program) || positionals.length > 2 || (writing && !known)) {
     writeErr(`Usage: ${usage}\n`);
     return 2;
   }
   const workspace = resolveWorkspace({ workspace: values.workspace, cwd });
-  if (writing) return runConsentWrite(action, workspace, deps);
-  write(`${consentState(workspace)}\n`);
+  if (writing) return runConsentWrite(action, workspace, program, deps);
+  write(`${consentState(workspace, program)}\n`);
   return 0;
 }
 
 export const seeYaUsage =
-  "agency.mjs see-ya list|take <number|slug> [--workspace <dir>]";
+  "mca.mjs see-ya list|take <number|slug> [--workspace <dir>]";
 
 export function runSeeYaCommand(argv, deps = {}) {
   const write = deps.write ?? ((text) => process.stdout.write(text));
@@ -128,7 +126,7 @@ export function runSeeYaCommand(argv, deps = {}) {
   return 0;
 }
 
-export const parkUsage = "agency.mjs park list [--workspace <dir>]";
+export const parkUsage = "mca.mjs park list [--workspace <dir>]";
 
 export function runParkCommand(argv, deps = {}) {
   const write = deps.write ?? ((text) => process.stdout.write(text));
@@ -148,7 +146,7 @@ export function runParkCommand(argv, deps = {}) {
   return 0;
 }
 
-export const askedUsage = `agency.mjs asked <${INTENTS.join("|")}> [--json] [--workspace <dir>]`;
+export const askedUsage = `mca.mjs asked <${INTENTS.join("|")}> [--json] [--workspace <dir>]`;
 
 export function runAskedCommand(argv, deps = {}) {
   const write = deps.write ?? ((text) => process.stdout.write(text));

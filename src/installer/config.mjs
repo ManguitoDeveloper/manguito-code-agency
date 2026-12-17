@@ -1,8 +1,9 @@
 import {
   claudeHooks,
-  claudeHookMarker,
+  claudeHookMarkers,
 } from "../../payload/core/lib/compiler/hooks/claude.mjs";
 import { antigravityHooks } from "../../payload/core/lib/compiler/hooks/antigravity.mjs";
+import { HOOK_SCRIPT } from "../../payload/core/lib/compiler/hooks/shared.mjs";
 import {
   claudeSettingsEntries,
   claudeSettingsItems,
@@ -22,10 +23,15 @@ import { isAutoRestorable } from "./prior-policy.mjs";
 
 export const antigravityHooksRel = ".agents/hooks.json";
 
-const hookMarkers = { [claudeSettingsRel]: claudeHookMarker };
+const hookMarkers = { [claudeSettingsRel]: claudeHookMarkers };
 
 function harnessOn(kit, id) {
   return kit.harnesses?.[id]?.enabled === true;
+}
+
+export function hookScripts(kit) {
+  const wired = ["claude", "antigravity"].some((id) => harnessOn(kit, id));
+  return wired ? [HOOK_SCRIPT] : [];
 }
 
 function claudeItems(claude, allowRules) {
@@ -74,8 +80,8 @@ export function isEmptyDocument(document) {
 }
 
 function withHooks(value, rel, groups) {
-  const marker = hookMarkers[rel];
-  return marker === undefined ? value : mergeHooks(value, groups, marker);
+  const markers = hookMarkers[rel];
+  return markers === undefined ? value : mergeHooks(value, groups, markers);
 }
 
 function nonEmpty(map) {

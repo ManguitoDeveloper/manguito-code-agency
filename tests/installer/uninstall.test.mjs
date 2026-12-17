@@ -123,7 +123,7 @@ test("MCA-58: --force moves an edited generated file aside instead of deleting i
 
 test("a link that is no longer the kit's is not removed", async () => {
   await world.mca(quiet);
-  const link = join(world.ws, ".claude", "skills", "agency-plan");
+  const link = join(world.ws, ".claude", "skills", "mca-plan");
   world.box.write("elsewhere/SKILL.md", "x");
   rmSync(link, { recursive: true });
   symlinkSync(world.box.path("elsewhere"), link);
@@ -131,8 +131,8 @@ test("a link that is no longer the kit's is not removed", async () => {
   assert.match(
     result.out,
     onWindows
-      ? /Skipped \.claude\/skills\/agency-plan: .*points outside the workspace/
-      : /Skipped \.claude\/skills\/agency-plan: not a kit link/,
+      ? /Skipped \.claude\/skills\/mca-plan: .*points outside the workspace/
+      : /Skipped \.claude\/skills\/mca-plan: not a kit link/,
   );
   assert.equal(existsSync(join(link, "SKILL.md")), true);
 });
@@ -192,7 +192,7 @@ test("a lost lock does not make uninstall restore the managed block", async () =
   await world.mca(quiet);
   rmSync(join(world.ws, ".agents", "kit.lock.json"));
   await world.mca([...quiet, "--trust-kit-json"]);
-  assert.match(world.read("AGENTS.md"), /agency:begin/);
+  assert.match(world.read("AGENTS.md"), /mca:begin/);
   await world.mca(["uninstall", "--yes"]);
   assert.equal(world.read("AGENTS.md"), before);
 });

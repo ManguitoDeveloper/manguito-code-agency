@@ -1,5 +1,10 @@
 import { resolve } from "node:path";
-import { ASSIGNMENT, parseWrapper, wrapperTable } from "./wrappers.mjs";
+import {
+  ASSIGNMENT,
+  parseWrapper,
+  programName,
+  wrapperTable,
+} from "./wrappers.mjs";
 
 const SHELL_ESCAPABLE = /[\s'"$`&;|()<>*?\\]/;
 const FD_PREFIX = String.raw`(?:\d*|\{[A-Za-z_][A-Za-z0-9_]*\})`;
@@ -815,8 +820,16 @@ export function stripReadings(
   return readings;
 }
 
+function ddOutputs(tokens) {
+  if (tokens.length === 0 || programName(tokens[0]) !== "dd") return [];
+  return tokens
+    .slice(1)
+    .filter((token) => token.startsWith("of="))
+    .map((token) => token.slice(3));
+}
+
 export function redirectTargets(tokens) {
-  const targets = [];
+  const targets = ddOutputs(tokens);
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i];
     const operator = WRITE_OPERATOR.exec(token);

@@ -87,7 +87,7 @@
       "protectedBranches": ["main", "master"],
       "readOnlyPaths": [
         ".agents/core/**",
-        ".agents/skills/agency-*/**",
+        ".agents/skills/mca-*/**",
         ".agents/kit.json",
         ".agents/kit.lock.json",
         ".agents/hooks.json",

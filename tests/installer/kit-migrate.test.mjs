@@ -29,6 +29,21 @@ const OLD_EFFORTS = {
   xhigh: "high",
 };
 
+const OLD_READ_ONLY = [
+  ".agents/core/**",
+  ".agents/skills/agency-*/**",
+  ".agents/kit.json",
+  ".agents/kit.lock.json",
+  ".agents/hooks.json",
+  ".agents/.backup/**",
+  ".mcp.json",
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+];
+const NEW_READ_ONLY = OLD_READ_ONLY.map((path) =>
+  path.replace("/agency-*/", "/mca-*/"),
+);
+
 const unitCases = [
   [
     "old default is rewritten",
@@ -80,6 +95,20 @@ const unitCases = [
     },
     [],
     ["tiers.antigravity", "efforts.antigravity"],
+  ],
+  [
+    "the 0.2.3 read-only list is renamed to the mca folders",
+    { gates: { guard: { readOnlyPaths: OLD_READ_ONLY, noGitInit: ["."] } } },
+    { gates: { guard: { readOnlyPaths: NEW_READ_ONLY, noGitInit: ["."] } } },
+    ["gates.guard.readOnlyPaths"],
+    [],
+  ],
+  [
+    "a hand-edited read-only list is kept with a note",
+    { gates: { guard: { readOnlyPaths: [...OLD_READ_ONLY, "docs/**"] } } },
+    { gates: { guard: { readOnlyPaths: [...OLD_READ_ONLY, "docs/**"] } } },
+    [],
+    ["gates.guard.readOnlyPaths"],
   ],
   [
     "missing keys are untouched",

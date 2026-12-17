@@ -182,7 +182,7 @@ test("placement: silent with the default empty kinds and when switched off", () 
       "pre-tool",
       stray.replaceAll(w.workspace, skipped.workspace),
       {
-        AGENCY_SKIP_PLACEMENT: "1",
+        MCA_SKIP_PLACEMENT: "1",
       },
     ),
     "",
@@ -193,7 +193,7 @@ test("env skips and kit switches silence plan and comments", () => {
   const w = world();
   assert.equal(
     w.run("claude", "pre-tool", w.fixture("claude", "pre-tool-write"), {
-      AGENCY_SKIP_PLAN: "1",
+      MCA_SKIP_PLAN: "1",
     }),
     "",
   );
@@ -202,7 +202,7 @@ test("env skips and kit switches silence plan and comments", () => {
       "claude",
       "post-tool",
       w.fixture("claude", "post-tool-write-comment"),
-      { AGENCY_SKIP_COMMENTS: "1" },
+      { MCA_SKIP_COMMENTS: "1" },
     ),
     "",
   );
@@ -310,7 +310,7 @@ test("memory: a corrected turn nudges once, a normal turn and a continuation do 
   writeFileSync(w.transcript, entry("No, that is not what I asked"));
   const nudged = parseOut(w.run("claude", "stop", w.fixture("claude", "stop")));
   assert.equal(nudged.decision, "block");
-  assert.match(nudged.reason, /agency-memory/);
+  assert.match(nudged.reason, /mca-memory/);
   assert.equal(nudged.systemMessage, undefined);
   assert.equal(
     w.run(

@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { ENGINE_KIT } from "../../workspace-trust.mjs";
+import { FAKED_TERMINAL_ASK, fakesOwnerTerminal } from "../faked-terminal.mjs";
 import { matchesAny } from "../glob.mjs";
 import { createShellChecker } from "../guard-shell.mjs";
 import { readRegularFile } from "../regular-file.mjs";
@@ -14,14 +15,22 @@ import {
   relativePosix,
 } from "../paths.mjs";
 import { findSecret } from "../secrets.mjs";
+import { GATED_SKILLS, consentRel } from "../../state/program-consent.mjs";
+
+function gatedFolder(skill) {
+  return `.agents/skills/${skill}`;
+}
 
 export const BUILT_IN_READ_ONLY = [
   ".agents/core/**",
+  ".agents/skills/mca-*/**",
   ".agents/skills/agency-*/**",
   ".agents/kit.json",
   ".agents/kit.lock.json",
   ".agents/hooks.json",
-  ".agents/state/impeccable-consent.md",
+  ...GATED_SKILLS.map(consentRel),
+  ...GATED_SKILLS.map(gatedFolder),
+  ...GATED_SKILLS.map((skill) => `${gatedFolder(skill)}/**`),
   ".agents/.backup/**",
   ".agents/.removed/**",
   ".mcp.json",
@@ -35,22 +44,38 @@ const KIT_MANAGED = new Set([
   ".claude/settings.local.json",
   ".agents/kit.json",
   ".agents/hooks.json",
-  ".agents/state/impeccable-consent.md",
+  ...GATED_SKILLS.map(consentRel),
 ]);
 const KIT_FOLDERS = new Set([
   ".agents",
   ".agents/core",
+  ".agents/state",
   ".agents/skills",
   ".agents/.backup",
   ".agents/.removed",
   ".claude",
 ]);
-const AGENCY_SKILL = /^\.agents\/skills\/agency-[^/]*$/;
+const MCA_SKILL = /^\.agents\/skills\/(?:mca|agency)-[^/]*$/;
 const ENGINE_FILES = new Set(["engine.json", "workspaces.json"]);
 const KIT_MESSAGE =
-  "The kit manages this file. Change connectors with `mca connectors on|off`, or edit it yourself outside the agent session. The impeccable answer is the owner's: ask them to run `node .agents/core/bin/agency.mjs consent impeccable allow` (or `refuse`) in their own terminal.";
+  "The kit manages this file. Change connectors with `mca connectors on|off`, or edit it yourself outside the agent session. A skill's program answer is the owner's: ask them to run `node .agents/core/bin/mca.mjs consent <skill> allow` (or `refuse`) in their own terminal.";
+const GATED_MESSAGE =
+  "This skill's scripts and hook are installed only after the owner allows them: ask them to run `node .agents/core/bin/mca.mjs consent <skill> allow` (or `refuse`) in their own terminal, then `mca update`. To remove the skill, run `mca skills remove <skill>`.";
 const ENGINE_MESSAGE =
   "Change the overlay or run an upgrade instead of editing the engine copy.";
+
+function inGatedSkill(rel) {
+  return GATED_SKILLS.some((skill) => {
+    const folder = gatedFolder(skill);
+    return rel === folder || rel.startsWith(`${folder}/`);
+  });
+}
+
+function readOnlyMessage(managed, gated) {
+  if (managed) return KIT_MESSAGE;
+  if (gated) return GATED_MESSAGE;
+  return ENGINE_MESSAGE;
+}
 
 function isDirectory(path) {
   try {
@@ -104,7 +129,7 @@ function kitFolderChecker(ctx) {
       .filter((rel) => rel !== null)
       .map(foldCase);
     const exact = rels.some(
-      (rel) => KIT_FOLDERS.has(rel) || AGENCY_SKILL.test(rel),
+      (rel) => KIT_FOLDERS.has(rel) || MCA_SKILL.test(rel),
     );
     const above =
       ancestors &&
@@ -138,7 +163,8 @@ function readOnlyChecker(ctx) {
       .map(foldCase);
     if (listed || engineFileReason(real, rels)) {
       const managed = rels.some((rel) => KIT_MANAGED.has(rel));
-      return `Guard: ${shown} is read-only. ${managed ? KIT_MESSAGE : ENGINE_MESSAGE}`;
+      const gated = rels.some(inGatedSkill);
+      return `Guard: ${shown} is read-only. ${readOnlyMessage(managed, gated)}`;
     }
     if (engines.some((dir) => isInside(real, dir))) {
       return "Guard: the shared engine directory is read-only. Change the overlay or run an upgrade instead.";
@@ -196,11 +222,15 @@ export const guard = {
         readOnlyReason,
         kitFolderChecker(ctx),
       );
-      return check(
+      const verdict = check(
         event.command,
         resolve(event.cwd || ctx.workspace),
         event.shellDialect,
       );
+      if (verdict !== null || !fakesOwnerTerminal(event.command)) {
+        return verdict;
+      }
+      return { action: "ask", message: FAKED_TERMINAL_ASK };
     }
     if (event.tool !== "write" && event.tool !== "edit") return null;
     if (oversizedPaths(event.paths)) return tooMany();

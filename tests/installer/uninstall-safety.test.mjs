@@ -111,12 +111,12 @@ test("MCA-46: a forced copy removal moves the folder aside instead of deleting i
 });
 
 test("MCA-46: a user skill named like a kit skill is kept, and only moved aside under --force, when a copy entry claims it", async () => {
-  plant(".agents/skills/agency-mine/SKILL.md", "user agency-named skill\n");
+  plant(".agents/skills/mca-mine/SKILL.md", "user mca-named skill\n");
   forgeLock(world, (lock) =>
     lock.entries.push({
-      path: ".agents/skills/agency-mine",
+      path: ".agents/skills/mca-mine",
       mode: "copied",
-      sha256: treeHash(join(world.ws, ".agents/skills/agency-mine")),
+      sha256: treeHash(join(world.ws, ".agents/skills/mca-mine")),
       target: null,
       keys: null,
       prior: null,
@@ -125,13 +125,13 @@ test("MCA-46: a user skill named like a kit skill is kept, and only moved aside 
   );
   const kept = await world.mca(["uninstall", "--yes"]);
   assert.equal(kept.code, 0, kept.err);
-  assert.equal(world.exists(".agents/skills/agency-mine/SKILL.md"), true);
+  assert.equal(world.exists(".agents/skills/mca-mine/SKILL.md"), true);
   const result = await world.mca(["uninstall", "--yes", "--force"]);
   assert.equal(result.code, 0, result.err);
   const [stamp] = readdirSync(join(world.ws, REMOVED));
   assert.equal(
-    world.read(`${REMOVED}/${stamp}/.agents/skills/agency-mine/SKILL.md`),
-    "user agency-named skill\n",
+    world.read(`${REMOVED}/${stamp}/.agents/skills/mca-mine/SKILL.md`),
+    "user mca-named skill\n",
   );
 });
 

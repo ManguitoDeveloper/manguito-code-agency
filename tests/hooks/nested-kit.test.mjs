@@ -10,11 +10,7 @@ import {
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import {
-  agencyBin,
-  makeHookWorld,
-  parseOut,
-} from "../helpers/hooks-fixture.mjs";
+import { mcaBin, makeHookWorld, parseOut } from "../helpers/hooks-fixture.mjs";
 import { makeWorld } from "../helpers/mca-fixture.mjs";
 
 const world = makeHookWorld();
@@ -70,8 +66,8 @@ test("a child repo kit.json does not disable the antigravity guard", () => {
   assert.equal(out.decision, "deny");
 });
 
-function agency(args, cwd) {
-  return spawnSync(process.execPath, [agencyBin, ...args], {
+function mca(args, cwd) {
+  return spawnSync(process.execPath, [mcaBin, ...args], {
     cwd,
     env: { ...process.env, ...world.env },
     encoding: "utf8",
@@ -79,7 +75,7 @@ function agency(args, cwd) {
 }
 
 test("the memory CLI writes to the real workspace, not the child repo", () => {
-  const run = agency(
+  const run = mca(
     ["memory", "add", "--name", "n", "--description", "d", "--type", "fact"],
     evil,
   );
@@ -89,7 +85,7 @@ test("the memory CLI writes to the real workspace, not the child repo", () => {
 });
 
 test("the compiler resolves the real workspace from inside a child repo", () => {
-  const run = agency(["sync"], evil);
+  const run = mca(["sync"], evil);
   assert.equal(run.status, 0, run.stderr);
   assert.equal(existsSync(join(ws, "AGENTS.md")), true);
   assert.equal(existsSync(join(evil, "AGENTS.md")), false);
@@ -102,7 +98,7 @@ test("mca forwards to the workspace core, never to a child repo's own", async ()
     const planted = join(forward.ws, "alpha");
     const flag = join(forward.box.root, "planted-ran");
     forward.box.write(
-      "ws/alpha/.agents/core/bin/agency.mjs",
+      "ws/alpha/.agents/core/bin/mca.mjs",
       `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(flag)}, "x");\n`,
     );
     plantKit(planted, { schema: 1 });

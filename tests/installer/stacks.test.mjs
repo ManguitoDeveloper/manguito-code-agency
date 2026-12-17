@@ -63,9 +63,9 @@ function shapedRules() {
 }
 
 const KIT_WILDCARDS = [
-  "node .agents/core/bin/agency.mjs report check *",
-  "node .agents/core/bin/agency.mjs git check *",
-  "node .agents/core/bin/agency.mjs asked *",
+  "node .agents/core/bin/mca.mjs report check *",
+  "node .agents/core/bin/mca.mjs git check *",
+  "node .agents/core/bin/mca.mjs asked *",
 ];
 
 describe("catalog", () => {

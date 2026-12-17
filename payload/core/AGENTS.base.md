@@ -25,4 +25,4 @@ Add-ons run only when the planner assigns them to a step.
 
 ## Loop
 
-Explore, plan, owner approves, build, review (two rounds at most), gate, owner tests. Details: `.agents/core/WORKFLOW.md`. Plans and notes: `.agents/state/`. Memory: `.agents/memory/` through the `agency-memory` skill.
+Explore, plan, owner approves, build, review (two rounds at most), gate, owner tests. Details: `.agents/core/WORKFLOW.md`. Plans and notes: `.agents/state/`. Memory: `.agents/memory/` through the `mca-memory` skill.

@@ -43,7 +43,7 @@ function runEngine(args, { cwd = world.ws, extraEnv = {}, input } = {}) {
       PATH: process.env.PATH,
       HOME: world.home,
       MCA_ENGINE_HOME: world.engine,
-      AGENCY_HOOKS_DIR: join(world.home, "queue"),
+      MCA_HOOKS_DIR: join(world.home, "queue"),
       ...extraEnv,
     },
   });
@@ -185,14 +185,14 @@ test("doctor flags a missing kit hook entry in each harness config", async () =>
     delete settings.hooks.Stop;
   });
   editJson(world, ".agents/hooks.json", (hooks) => {
-    delete hooks["agency-prompt"];
+    delete hooks["mca-prompt"];
   });
   const broken = await world.mca(["doctor"]);
   assert.equal(broken.code, 1);
   assert.match(broken.out, /^FAIL hooks-claude:.*Stop/m);
   assert.match(
     broken.out,
-    /^FAIL hooks-antigravity:.*agency-prompt\.PreInvocation/m,
+    /^FAIL hooks-antigravity:.*mca-prompt\.PreInvocation/m,
   );
 });
 
@@ -223,11 +223,11 @@ test("doctor flags a stale memory lock and an index older than its entries", asy
   assert.match(older.out, /^WARN memory:.*MEMORY\.md is older/m);
 });
 
-test("agency.mjs doctor runs from the workspace without mca", async () => {
+test("mca.mjs doctor runs from the workspace without mca", async () => {
   await world.mca(quiet);
   const run = runEngine([
     process.execPath,
-    ".agents/core/bin/agency.mjs",
+    ".agents/core/bin/mca.mjs",
     "doctor",
   ]);
   assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -245,7 +245,7 @@ test("agency.mjs doctor runs from the workspace without mca", async () => {
   });
   const broken = runEngine([
     process.execPath,
-    ".agents/core/bin/agency.mjs",
+    ".agents/core/bin/mca.mjs",
     "doctor",
   ]);
   assert.equal(broken.status, 1);
@@ -279,7 +279,7 @@ test(
   async () => {
     await world.mca(quiet);
     const hooks = world.json(".agents/hooks.json");
-    const command = hooks["agency-pre-tool"].PreToolUse[0].hooks[0].command;
+    const command = hooks["mca-pre-tool"].PreToolUse[0].hooks[0].command;
     const payload = fixtureText("antigravity-pre-tool-benign.json").replaceAll(
       "__WS__",
       jsonText(world.ws),

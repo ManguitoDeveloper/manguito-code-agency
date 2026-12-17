@@ -17,11 +17,11 @@ import { adapters } from "../../payload/core/lib/hooks/adapters/index.mjs";
 import { ensureLockKey, sealLock } from "../../src/installer/lock-seal.mjs";
 import { runHook } from "../../payload/core/lib/hooks/run.mjs";
 import { folderInputs } from "../../payload/core/lib/workspace-integrity.mjs";
-import { agencyBin, makeWorkspace, realCore } from "./compiler-fixture.mjs";
+import { mcaBin, makeWorkspace, realCore } from "./compiler-fixture.mjs";
 import { jsonText, shellWords } from "./platform.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 
-export { agencyBin, realCore };
+export { mcaBin, realCore };
 
 const fixturesDir = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -117,7 +117,7 @@ export function makeHookWorld({ kit = {}, files = {} } = {}) {
     HOME: home,
     USERPROFILE: home,
     MCA_ENGINE_HOME: engine,
-    AGENCY_HOOKS_DIR: hooksDir,
+    MCA_HOOKS_DIR: hooksDir,
   };
   const made = {
     workspace,
@@ -150,7 +150,7 @@ export function makeHookWorld({ kit = {}, files = {} } = {}) {
       harness,
       event,
       stdin,
-      { cwd = workspace, bin = agencyBin, extraEnv = {} } = {},
+      { cwd = workspace, bin = mcaBin, extraEnv = {} } = {},
     ) {
       recordCorpus(made, stdin);
       const started = process.hrtime.bigint();

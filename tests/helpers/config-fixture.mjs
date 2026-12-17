@@ -14,7 +14,7 @@ export function fixtureJson(name) {
   return JSON.parse(fixtureText(name));
 }
 
-const KIT_SCRIPT = ".agents/core/bin/agency.mjs";
+const KIT_SCRIPT = ".agents/core/bin/mca.mjs";
 
 function isKitHook(hook) {
   const shellForm =

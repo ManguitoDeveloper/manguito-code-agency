@@ -1,5 +1,9 @@
-export const beginMarker = "<!-- agency:begin -->";
-export const endMarker = "<!-- agency:end -->";
+export const beginMarker = "<!-- mca:begin -->";
+export const endMarker = "<!-- mca:end -->";
+const legacyBeginMarker = "<!-- agency:begin -->";
+const legacyEndMarker = "<!-- agency:end -->";
+const UNBALANCED = "unbalanced or duplicated mca:begin / mca:end markers";
+const MIXED = "both mca: and agency: markers are present";
 export const blockFiles = ["AGENTS.md", "CLAUDE.md"];
 
 export function renderBlock(content) {
@@ -18,22 +22,35 @@ function markerLines(lines, marker) {
   return found;
 }
 
+function markerSet(lines) {
+  const current = {
+    begins: markerLines(lines, beginMarker),
+    ends: markerLines(lines, endMarker),
+  };
+  const legacy = {
+    begins: markerLines(lines, legacyBeginMarker),
+    ends: markerLines(lines, legacyEndMarker),
+  };
+  const present = (set) => set.begins.length + set.ends.length > 0;
+  if (present(current) && present(legacy)) {
+    throw Object.assign(new Error(MIXED), { code: "MD_UNBALANCED" });
+  }
+  return present(legacy) ? legacy : current;
+}
+
 export function applyBlock(existing, block) {
   if (existing === null || existing === "") return `${block}\n`;
   const eol = lineEnding(existing);
   const carriage = eol === "\r\n" ? "\r" : "";
   const blockLines = block.replaceAll("\r\n", "\n").split("\n");
   const lines = existing.split("\n");
-  const begins = markerLines(lines, beginMarker);
-  const ends = markerLines(lines, endMarker);
+  const { begins, ends } = markerSet(lines);
   if (begins.length === 0 && ends.length === 0) {
     const head = existing.endsWith("\n") ? existing : `${existing}${eol}`;
     return `${head}${eol}${blockLines.join(eol)}${eol}`;
   }
   if (begins.length !== 1 || ends.length !== 1 || begins[0] > ends[0]) {
-    throw new Error(
-      "unbalanced or duplicated agency:begin / agency:end markers",
-    );
+    throw Object.assign(new Error(UNBALANCED), { code: "MD_UNBALANCED" });
   }
   const tail = lines[ends[0]].endsWith("\r") ? carriage : "";
   const inserted = blockLines.map((line, index) =>
@@ -45,24 +62,21 @@ export function applyBlock(existing, block) {
 
 export function locateBlock(text) {
   const lines = text.split("\n");
-  const begins = [];
-  const ends = [];
-  let offset = 0;
-  for (const line of lines) {
-    const marker = line.trimEnd();
-    if (marker === beginMarker) begins.push(offset);
-    if (marker === endMarker)
-      ends.push(offset + line.replace(/\r$/, "").length);
-    offset += line.length + 1;
-  }
+  const { begins, ends } = markerSet(lines);
   if (begins.length === 0 && ends.length === 0) return null;
   if (begins.length !== 1 || ends.length !== 1 || begins[0] > ends[0]) {
-    throw Object.assign(
-      new Error("unbalanced or duplicated agency:begin / agency:end markers"),
-      { code: "MD_UNBALANCED" },
-    );
+    throw Object.assign(new Error(UNBALANCED), { code: "MD_UNBALANCED" });
   }
-  return { start: begins[0], end: ends[0] };
+  let offset = 0;
+  const starts = lines.map((line) => {
+    const at = offset;
+    offset += line.length + 1;
+    return at;
+  });
+  return {
+    start: starts[begins[0]],
+    end: starts[ends[0]] + lines[ends[0]].replace(/\r$/, "").length,
+  };
 }
 
 export function extractBlock(text) {

@@ -65,11 +65,11 @@ test("git rules: the unconditional lines stay with every toggle off", () => {
 test("git rules: the three plain-word commands are named with their words", () => {
   const text = compile({});
   for (const word of [
-    "/agency-checkpoint",
+    "/mca-checkpoint",
     '"checkpoint"',
-    "/agency-draft",
+    "/mca-draft",
     '"make a draft"',
-    "/agency-ship",
+    "/mca-ship",
     '"ship it"',
   ]) {
     assert.ok(text.includes(word), word);

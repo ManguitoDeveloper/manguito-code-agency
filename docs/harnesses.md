@@ -13,15 +13,15 @@ Facts verified 2026-12-01. Harnesses change fast; check their docs before relyin
 
 ### What the kit writes
 
-| Part        | Claude Code                                                                         | Antigravity                             |
-| ----------- | ----------------------------------------------------------------------------------- | --------------------------------------- |
-| Always-on   | `CLAUDE.md` block: `@AGENTS.md`, then `@.agents/memory/MEMORY.md`                   | `AGENTS.md` block                       |
-| Agents      | `.claude/agents/<name>.md`                                                          | `.agents/agents/<name>/agent.md`        |
-| Skills      | `.claude/skills/<name>` links to `.agents/skills/<name>`                            | `.agents/skills/agency-<name>` (native) |
-| Settings    | `.claude/settings.json` (merged), `.mcp.json`                                       | `.agents/hooks.json` (kit-owned)        |
-| Allow rules | `permissions.allow` in `.claude/settings.json`, when `permissions.defaults` is `on` | printed, never written (below)          |
-| Models      | `opus`, `sonnet`, `haiku` per tier                                                  | `inherit`, `inherit`, `flash` per tier  |
-| Effort      | `low`, `medium`, `high`, `xhigh`                                                    | not written; follows the lead session   |
+| Part        | Claude Code                                                                         | Antigravity                            |
+| ----------- | ----------------------------------------------------------------------------------- | -------------------------------------- |
+| Always-on   | `CLAUDE.md` block: `@AGENTS.md`, then `@.agents/memory/MEMORY.md`                   | `AGENTS.md` block                      |
+| Agents      | `.claude/agents/<name>.md`                                                          | `.agents/agents/<name>/agent.md`       |
+| Skills      | `.claude/skills/<name>` links to `.agents/skills/<name>`                            | `.agents/skills/mca-<name>` (native)   |
+| Settings    | `.claude/settings.json` (merged), `.mcp.json`                                       | `.agents/hooks.json` (kit-owned)       |
+| Allow rules | `permissions.allow` in `.claude/settings.json`, when `permissions.defaults` is `on` | printed, never written (below)         |
+| Models      | `opus`, `sonnet`, `haiku` per tier                                                  | `inherit`, `inherit`, `flash` per tier |
+| Effort      | `low`, `medium`, `high`, `xhigh`                                                    | not written; follows the lead session  |
 
 An empty tier in `kit.json` omits `model`, so the agent inherits the session's model. The fast tier holds four roles: `explorer`, `doc-writer`, `device-checker` and `web-checker`; on Antigravity they run on `flash`.
 
@@ -41,22 +41,22 @@ On Claude Code 2.1.295 or newer the guard hook entry carries `onFailure: "block"
 
 ### Resume pile
 
-`agency-see-ya` and `agency-good-morning` work the same on both harnesses. Both run `node .agents/core/bin/agency.mjs see-ya list` as the first step of the skill. Neither uses dynamic context. These two have a frontmatter of `name` and `description` only; the four owner-only skills add one key (next section).
+`mca-see-ya` and `mca-good-morning` work the same on both harnesses. Both run `node .agents/core/bin/mca.mjs see-ya list` as the first step of the skill. Neither uses dynamic context. These two have a frontmatter of `name` and `description` only; the four owner-only skills add one key (next section).
 
 ### Owner commands
 
-Seven skills start work only on the owner's word: `agency-handoff`, `agency-cost`, `agency-park`, `agency-stop`, `agency-checkpoint`, `agency-draft` and `agency-ship`. Each starts with `node .agents/core/bin/agency.mjs asked <name>`, which reads the record the `ownerAsk` gate wrote when the owner's message arrived (contracts.md section 11).
+Seven skills start work only on the owner's word: `mca-handoff`, `mca-cost`, `mca-park`, `mca-stop`, `mca-checkpoint`, `mca-draft` and `mca-ship`. Each starts with `node .agents/core/bin/mca.mjs asked <name>`, which reads the record the `ownerAsk` gate wrote when the owner's message arrived (contracts.md section 11).
 
 | Part                           | Claude Code                                                                                                      | Antigravity                                                                                                                                                       |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owner-only key                 | The first four carry `disable-model-invocation: true`; Claude Code keeps the agent from starting them            | The same key is in the file. Whether Antigravity honours it is not verified, so the `asked` check is the only gate there                                          |
 | Text the `ownerAsk` gate reads | `UserPromptSubmit` payload `prompt`                                                                              | `PreInvocation` payload `lastUserInput`, first invocation of the turn                                                                                             |
-| Calling a command              | Type `/agency-<name> <args>`                                                                                     | Type the same text in the message box, or name the skill                                                                                                          |
+| Calling a command              | Type `/mca-<name> <args>`                                                                                        | Type the same text in the message box, or name the skill                                                                                                          |
 | Record of the owner's ask      | One record per Claude session and workspace                                                                      | One record per workspace, not per chat: with no session id, `asked` takes the newest record of the workspace made in the last 10 minutes, whichever chat wrote it |
-| `/agency-cost`                 | Works: the session id comes from `CLAUDE_CODE_SESSION_ID` and the transcripts are under the Claude config folder | Not available: no session id and no usage record the kit can read; the skill says so                                                                              |
-| `/agency-stop` stop tool       | `TaskStop`                                                                                                       | `manage_task`                                                                                                                                                     |
+| `/mca-cost`                    | Works: the session id comes from `CLAUDE_CODE_SESSION_ID` and the transcripts are under the Claude config folder | Not available: no session id and no usage record the kit can read; the skill says so                                                                              |
+| `/mca-stop` stop tool          | `TaskStop`                                                                                                       | `manage_task`                                                                                                                                                     |
 
-The `asked` command and the hook must resolve the same hooks folder (`$TMPDIR/agency-hooks-<uid>/`). Under a sandbox that changes `TMPDIR` for the agent's shell, the record is not found and `asked` refuses every command; set `AGENCY_HOOKS_DIR` so both use one folder.
+The `asked` command and the hook must resolve the same hooks folder (`$TMPDIR/mca-hooks-<uid>/`). Under a sandbox that changes `TMPDIR` for the agent's shell, the record is not found and `asked` refuses every command; set `MCA_HOOKS_DIR` so both use one folder.
 
 ### Commit messages
 
@@ -71,7 +71,7 @@ An `ask` is a confirmation prompt on Claude Code. Antigravity gets `{ "decision"
 
 ### Asking the owner
 
-The lead asks for plan approval, the plan's open questions and the report style in the harness's question tool, not in prose. The rules are in the `agency-plan` skill ("Asking for approval").
+The lead asks for plan approval, the plan's open questions and the report style in the harness's question tool, not in prose. The rules are in the `mca-plan` skill ("Asking for approval").
 
 | Part               | Claude Code                                                                                                          | Antigravity                                                                                                            |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -104,13 +104,13 @@ How a gate result reaches each harness:
 | `warn`  | `additionalContext` (`systemMessage` on stop)                                       | queued, then injected as `injectSteps` after the next invocation |
 | `pass`  | no output                                                                           | `{}`; `{ "decision": "allow" }` on pre-tool and stop             |
 
-Antigravity's PostToolUse can only return `{}`, which is why warnings go through a queue. PreInvocation has no `decision` field: a prompt is blocked with an `errorMessage` step plus `terminationBehavior: "terminate"`. The checklist gate blocks the Claude Stop event once (never when `stop_hook_active`); Antigravity's Stop hook cannot hold the turn, so the same message is queued and injected on the next invocation. The gate holds when files changed since the checklist, or, while the checklist is unsaved this turn, when a subagent finished, an `AskUserQuestion` was answered or the owner used a status word; it reads the transcript tail from the harness's `transcript_path` (Claude) or `transcriptPath` (Antigravity). Its two consistency checks (a `Done: n of m` that disagrees with the rows, open rows under a released or shipped heading) only warn on both harnesses. The Antigravity transcript shape is not verified, so there only the status-word trigger is certain. The hook core ships as `agency.mjs hook`; the adapter contract is in [contracts.md](contracts.md) section 11.
+Antigravity's PostToolUse can only return `{}`, which is why warnings go through a queue. PreInvocation has no `decision` field: a prompt is blocked with an `errorMessage` step plus `terminationBehavior: "terminate"`. The checklist gate blocks the Claude Stop event once (never when `stop_hook_active`); Antigravity's Stop hook cannot hold the turn, so the same message is queued and injected on the next invocation. The gate holds when files changed since the checklist, or, while the checklist is unsaved this turn, when a subagent finished, an `AskUserQuestion` was answered or the owner used a status word; it reads the transcript tail from the harness's `transcript_path` (Claude) or `transcriptPath` (Antigravity). Its two consistency checks (a `Done: n of m` that disagrees with the rows, open rows under a released or shipped heading) only warn on both harnesses. The Antigravity transcript shape is not verified, so there only the status-word trigger is certain. The hook core ships as `mca.mjs hook`; the adapter contract is in [contracts.md](contracts.md) section 11.
 
 ### Windows
 
 | Part                | Claude Code                                                                                                                                                                                                                                                                                                  | Antigravity                                        |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| Hook command        | Exec form (`command: node`, `args`), no shell, on every OS. Needs Claude Code 2.1.139 or newer; `mca doctor` checks it.                                                                                                                                                                                      | `node ./core/bin/agency.mjs hook ...`              |
+| Hook command        | Exec form (`command: node`, `args`), no shell, on every OS. Needs Claude Code 2.1.139 or newer; `mca doctor` checks it.                                                                                                                                                                                      | `node ./core/bin/mca.mjs hook ...`                 |
 | Shell tools guarded | Bash (Git Bash paths such as `/c/...` are read as `C:/...`), PowerShell and Monitor                                                                                                                                                                                                                          | Same checker; Antigravity on Windows is unverified |
 | PowerShell guard    | A subset: redirects, write and delete cmdlets, nested shells, `cmd /c` (read part by part). Anything it cannot read gets `ask`.                                                                                                                                                                              | n/a                                                |
 | Shells read         | Nested `sh`, `bash`, `zsh`, `dash`, `ash`, `hush`, `posh`, `rbash`, `yash` and the ksh family; best-effort `csh`, `tcsh` and `fish`; `su`/`runuser`/`script` with `-c`; `.exe`, `.cmd`, `.bat`, `.ps1` and `.com` names (Git Bash `bash.exe`); `cmd /c` and `cmd //c` from bash. Nesting deeper than 3 asks. | Same checker                                       |

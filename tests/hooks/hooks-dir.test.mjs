@@ -29,7 +29,7 @@ function fresh() {
   counter += 1;
   const tmp = join(root, `case-${counter}`);
   mkdirSync(tmp);
-  return { tmp, env: { TMPDIR: tmp }, dir: join(tmp, `agency-hooks-${uid}`) };
+  return { tmp, env: { TMPDIR: tmp }, dir: join(tmp, `mca-hooks-${uid}`) };
 }
 
 test(
@@ -49,23 +49,23 @@ const hooksDirTable = [
     "Windows ignores a TMPDIR inherited from Git Bash",
     { TMPDIR: "/tmp" },
     { platform: "win32", tmp: WIN_TEMP },
-    join(WIN_TEMP, "agency-hooks"),
+    join(WIN_TEMP, "mca-hooks"),
   ],
   [
     "Windows without TMPDIR uses the per-user temp folder",
     {},
     { platform: "win32", tmp: WIN_TEMP },
-    join(WIN_TEMP, "agency-hooks"),
+    join(WIN_TEMP, "mca-hooks"),
   ],
   [
     "Linux keeps honouring TMPDIR",
     { TMPDIR: "/var/tmp" },
     { platform: "linux", tmp: "/tmp", uid: 7 },
-    join("/var/tmp", "agency-hooks-7"),
+    join("/var/tmp", "mca-hooks-7"),
   ],
   [
-    "AGENCY_HOOKS_DIR wins on Windows too",
-    { AGENCY_HOOKS_DIR: "D:\\hooks", TMPDIR: "/tmp" },
+    "MCA_HOOKS_DIR wins on Windows too",
+    { MCA_HOOKS_DIR: "D:\\hooks", TMPDIR: "/tmp" },
     { platform: "win32", tmp: WIN_TEMP },
     "D:\\hooks",
   ],
@@ -77,10 +77,10 @@ for (const [name, env, options, expected] of hooksDirTable) {
   });
 }
 
-test("AGENCY_HOOKS_DIR overrides the default and is used as given", () => {
+test("MCA_HOOKS_DIR overrides the default and is used as given", () => {
   const { tmp } = fresh();
-  const env = { AGENCY_HOOKS_DIR: join(tmp, "custom") };
-  assert.equal(ensureHooksDir(env), env.AGENCY_HOOKS_DIR);
+  const env = { MCA_HOOKS_DIR: join(tmp, "custom") };
+  assert.equal(ensureHooksDir(env), env.MCA_HOOKS_DIR);
   enqueueWarnings("s1", ["careful"], env);
   assert.deepEqual(drainWarnings("s1", env), ["careful"]);
 });
@@ -126,7 +126,7 @@ for (const label of Object.keys(planters).slice(1)) {
       assert.deepEqual(readdirSync(holder), []);
       const messages = [];
       const slotEnv = { ...process.env, ...env };
-      delete slotEnv.AGENCY_HOOKS_DIR;
+      delete slotEnv.MCA_HOOKS_DIR;
       const code = await runInSlot({
         workspace: tmp,
         command: [process.execPath, "-e", "process.exit(7)"],

@@ -109,7 +109,7 @@ test("the block names the topic, the reason and the status words", () => {
     reason,
     /skipped \(why, who said\), replaced \(by what\), stopped \(what it left\) or done \(proof\)/,
   );
-  assert.match(reason, /AGENCY_SKIP_CHECKLIST=1/);
+  assert.match(reason, /MCA_SKIP_CHECKLIST=1/);
 });
 
 test("a continuation, a subagent and the skip variable never trigger", () => {
@@ -119,7 +119,7 @@ test("a continuation, a subagent and the skip variable never trigger", () => {
   assert.equal(stop(w, { agent_id: "sub-1" }), "");
   assert.equal(
     w.run("claude", "stop", w.fixture("claude", "stop"), {
-      AGENCY_SKIP_CHECKLIST: "1",
+      MCA_SKIP_CHECKLIST: "1",
     }),
     "",
   );

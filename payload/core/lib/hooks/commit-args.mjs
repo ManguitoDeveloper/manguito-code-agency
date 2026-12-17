@@ -24,7 +24,7 @@ export const MAX_COMMITS = 8;
 export const MAX_MESSAGE_FILE_BYTES = 64 * 1024;
 const MAX_STATES = 8;
 const HOW =
-  "Write the message to a file, run `node .agents/core/bin/agency.mjs git check <repo> --for commit --message-file <file>`, then `git commit -F <file>`.";
+  "Write the message to a file, run `node .agents/core/bin/mca.mjs git check <repo> --for commit --message-file <file>`, then `git commit -F <file>`.";
 const GLOBAL_VALUE_OPTIONS = new Set([
   "--namespace",
   "--super-prefix",

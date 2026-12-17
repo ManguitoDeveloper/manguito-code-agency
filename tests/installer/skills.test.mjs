@@ -51,7 +51,7 @@ import {
 import {
   clearConsent,
   writeConsent,
-} from "../../payload/core/lib/state/impeccable-consent.mjs";
+} from "../../payload/core/lib/state/program-consent.mjs";
 import { assertValidLock } from "../../src/installer/lock-guard.mjs";
 
 const catalog = JSON.parse(
@@ -180,11 +180,11 @@ test("init prints name, repo and license, then installs matching skills without 
   assert.match(result.out, /Third-party skills to install:/);
   assert.match(
     result.out,
-    /animate-expo {2}emilkowalski\/skills@cdc447ac {2}MIT/,
+    /animate-expo {2}emilkowalski\/skills@82d613b2 {2}MIT/,
   );
   assert.match(
     result.out,
-    /impeccable {2}pbakaus\/impeccable@e6337ac1 {2}Apache-2\.0/,
+    /impeccable {2}pbakaus\/impeccable@c4e8ace6 {2}Apache-2\.0/,
   );
   const installed = world
     .lock()
@@ -192,7 +192,7 @@ test("init prints name, repo and license, then installs matching skills without 
     .sort();
   assert.deepEqual(
     installed,
-    names(catalog.filter((entry) => entry.name !== "design-taste-frontend-v1")),
+    names(catalog.filter((entry) => entry.stacks.join() !== "web-ui")),
   );
   assert.equal(
     world.read(".agents/skills/animate-expo/SKILL.md").includes("animate-expo"),
@@ -216,7 +216,7 @@ test("init prints name, repo and license, then installs matching skills without 
   }
   const record = world.lock().thirdParty.find((s) => s.name === "gestures");
   assert.equal(record.repo, "emilkowalski/skills");
-  assert.equal(record.commit, "cdc447ac47ade70daa931b5134a56f9ba0b26e95");
+  assert.equal(record.commit, "82d613b20ae1ef6e8c1951232d8f8edabf784f95");
   assert.equal(record.license, "MIT");
   assert.deepEqual(
     record.files.filter((file) => file.startsWith(".agents/")),
@@ -250,12 +250,17 @@ test("only skills whose stack matches are installed (a web repo gets the ui and 
     [
       "animate",
       "animation-performance",
-      "design-taste-frontend-v1",
+      "apple-design",
+      "break-ui",
+      "choreograph",
+      "design-taste-frontend",
       "diagram-design",
       "emil-design-eng",
       "impeccable",
       "improve-animations",
+      "interrupt-ui",
       "review-animations",
+      "ui-research",
     ],
   );
 });
@@ -269,7 +274,7 @@ test("no matching stack fetches only the default skill", async () => {
   );
   assert.match(
     result.out,
-    /diagram-design {2}cathrynlavery\/diagram-design@c3865e1f {2}MIT/,
+    /diagram-design {2}cathrynlavery\/diagram-design@f2013f5e {2}MIT/,
   );
 });
 
@@ -347,18 +352,18 @@ test("skills list shows pinned sha and flags a newer upstream", async () => {
     heads: {
       "emilkowalski/skills": SHA_B,
       "cathrynlavery/diagram-design": SHA_B,
-      "pbakaus/impeccable": "e6337ac1b950fffdc5df80c4fe818a2a7b28ae29",
+      "pbakaus/impeccable": "c4e8ace6101d33025a047676096752e8d470cc74",
     },
   });
   await world.mca(quiet, { fetcher });
   const result = await world.mca(["skills", "list"], { fetcher });
   assert.match(
     result.out,
-    /gestures {2}emilkowalski\/skills@cdc447ac {2}MIT {2}newer upstream bbbbbbbb/,
+    /gestures {2}emilkowalski\/skills@82d613b2 {2}MIT {2}newer upstream bbbbbbbb/,
   );
   assert.match(
     result.out,
-    /impeccable {2}pbakaus\/impeccable@e6337ac1 {2}Apache-2\.0 {2}up to date/,
+    /impeccable {2}pbakaus\/impeccable@c4e8ace6 {2}Apache-2\.0 {2}up to date/,
   );
 });
 
@@ -369,7 +374,7 @@ test("skills list offline still lists installed skills and says the check was sk
     fetcher: fakeFetcher({ offline: true }),
   });
   assert.equal(result.code, 0);
-  assert.match(result.out, /gestures {2}emilkowalski\/skills@cdc447ac/);
+  assert.match(result.out, /gestures {2}emilkowalski\/skills@82d613b2/);
   assert.match(result.out, /upstream check skipped/);
 });
 
@@ -484,18 +489,18 @@ test("skills update shows the upstream change summary, asks, then updates", asyn
   });
   assert.match(
     declined.out,
-    /gestures: cdc447ac -> bbbbbbbb \(1 added, 1 changed, 1 removed\)/,
+    /gestures: 82d613b2 -> bbbbbbbb \(1 added, 1 changed, 1 removed\)/,
   );
   assert.match(
     declined.out,
-    /compare: https:\/\/github\.com\/emilkowalski\/skills\/compare\/cdc447ac47ade70daa931b5134a56f9ba0b26e95\.\.\.b{40}$/m,
+    /compare: https:\/\/github\.com\/emilkowalski\/skills\/compare\/82d613b20ae1ef6e8c1951232d8f8edabf784f95\.\.\.b{40}$/m,
   );
   assert.match(declined.out, /\+ added\.md/);
   assert.match(declined.out, /~ SKILL\.md/);
   assert.match(declined.out, /- notes\/extra\.md/);
   assert.equal(
     world.lock().thirdParty.find((s) => s.name === "gestures").commit,
-    "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+    "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
   );
   const result = await world.mca(["skills", "update", "gestures", "--yes"], {
     fetcher,
@@ -513,7 +518,7 @@ test("skills update shows the upstream change summary, asks, then updates", asyn
     .skills.thirdParty.entries.find((e) => e.name === "gestures");
   assert.equal(entry.commit, SHA_B);
   const other = world.lock().thirdParty.find((s) => s.name === "animate-expo");
-  assert.equal(other.commit, "cdc447ac47ade70daa931b5134a56f9ba0b26e95");
+  assert.equal(other.commit, "82d613b20ae1ef6e8c1951232d8f8edabf784f95");
 });
 
 const SKILLS_UPDATE_ROWS = [
@@ -575,7 +580,7 @@ test("skills update says up to date when the head matches and fails cleanly offl
   const same = await world.mca(["skills", "update", "gestures", "--yes"], {
     fetcher: fakeFetcher({
       heads: {
-        "emilkowalski/skills": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+        "emilkowalski/skills": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
       },
     }),
   });
@@ -829,7 +834,7 @@ const diagramEntry = {
   license: "MIT",
   stacks: [],
   default: true,
-  commit: "c3865e1ff9fad11172e1fc3316ce6b30112c878e",
+  commit: "f2013f5efdaedc65706aaf4fecedce7687c1223e",
   autoInstall: true,
 };
 const uiEntry = {
@@ -888,22 +893,40 @@ for (const [label, input, expected] of [
 }
 
 const designSkills = [
-  "design-taste-frontend-v1",
+  "apple-design",
+  "break-ui",
+  "choreograph",
+  "design-taste-frontend",
   "emil-design-eng",
   "improve-animations",
+  "interrupt-ui",
+  "ui-research",
 ];
 
 for (const [label, stacks, expected] of [
   [
     "web ui",
     ["ui", "web-ui"],
-    ["design-taste-frontend-v1", "emil-design-eng", "improve-animations"],
+    [
+      "apple-design",
+      "break-ui",
+      "choreograph",
+      "design-taste-frontend",
+      "emil-design-eng",
+      "improve-animations",
+      "interrupt-ui",
+      "ui-research",
+    ],
   ],
-  ["expo", ["expo", "ui"], ["emil-design-eng", "improve-animations"]],
+  [
+    "expo",
+    ["expo", "ui"],
+    ["emil-design-eng", "improve-animations", "ui-research"],
+  ],
   [
     "react native",
     ["react-native", "ui"],
-    ["emil-design-eng", "improve-animations"],
+    ["emil-design-eng", "improve-animations", "ui-research"],
   ],
   ["no ui stack", [], []],
 ]) {

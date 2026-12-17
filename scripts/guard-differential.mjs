@@ -700,10 +700,12 @@ export function replay({ commands, judgeBase, judgeCurrent, world }) {
     const bare = gluedInner(raw);
     const reference = bare === null ? command : expandPlaceholders(bare, world);
     for (const harnessPath of HARNESS_PATHS) {
-      const before = judgeBase(
-        harnessPath,
-        harnessPath === POWERSHELL_PATH ? command : reference,
-      );
+      const whole = judgeBase(harnessPath, command);
+      const inner =
+        harnessPath === POWERSHELL_PATH
+          ? whole
+          : judgeBase(harnessPath, reference);
+      const before = RANK[inner] > RANK[whole] ? inner : whole;
       const after = judgeCurrent(harnessPath, command);
       const key = `${harnessPath} ${before}->${after}`;
       transitions[key] = (transitions[key] ?? 0) + 1;

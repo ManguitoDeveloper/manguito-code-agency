@@ -137,7 +137,7 @@ test("MCA-35/46: a third-party entry without hashes keeps the user folder, even 
   assert.equal(world.exists(".agents/skills/my-skill/SKILL.md"), true);
 });
 
-const nullHashed = [".agents/core", ".agents/skills/agency-ship"];
+const nullHashed = [".agents/core", ".agents/skills/mca-ship"];
 
 for (const path of nullHashed) {
   test(`MCA-27/35: a null-hash copy that differs from the payload is kept: ${path}`, async () => {

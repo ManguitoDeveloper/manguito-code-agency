@@ -13,7 +13,15 @@ import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.mjs";
 import { InstallerError } from "../../src/installer/confine.mjs";
 import { snapshotPackage } from "../../src/installer/engine.mjs";
+import {
+  GATED_SKILLS,
+  writeConsent,
+} from "../../payload/core/lib/state/program-consent.mjs";
 import { makeSandbox } from "./installer-fixture.mjs";
+
+export function answerProgramConsent(ws, answer) {
+  for (const skill of GATED_SKILLS) writeConsent(ws, answer, skill);
+}
 
 export const repoRoot = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -243,6 +251,11 @@ export const stackSkillNames = (...tags) =>
 export const catalogEntry = (name) =>
   shippedCatalog.find((entry) => entry.name === name);
 
+const hooksBlock = (entry) =>
+  (entry.programFrontmatter ?? []).includes("hooks")
+    ? "hooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: node scripts/launch\n          timeout: 600\n"
+    : "";
+
 export function catalogFiles(note = "v1") {
   return Object.fromEntries(
     shippedCatalog.map((entry) => [
@@ -250,7 +263,7 @@ export function catalogFiles(note = "v1") {
       [
         [
           "SKILL.md",
-          `---\nname: ${entry.name}\ndescription: d\n---\n${note}\n`,
+          `---\nname: ${entry.name}\ndescription: d\n${hooksBlock(entry)}---\n${note}\n`,
         ],
         ["notes/extra.md", `extra ${note}\n`],
         ...(entry.program ?? []).flatMap((prefix) => [

@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agencyBin, makeHookWorld } from "./hooks-fixture.mjs";
+import { mcaBin, makeHookWorld } from "./hooks-fixture.mjs";
 
 const workerPath = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -25,7 +25,7 @@ export function makeMemoryWorld(options) {
     memoryDir,
     entriesDir,
     cli(args, extra = {}) {
-      return spawnSync(process.execPath, [agencyBin, "memory", ...args], {
+      return spawnSync(process.execPath, [mcaBin, "memory", ...args], {
         cwd: world.workspace,
         encoding: "utf8",
         env: { ...process.env, ...world.env },

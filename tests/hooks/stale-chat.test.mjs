@@ -98,7 +98,7 @@ test("thresholds come from kit.json and the gate can be switched off", () => {
     "prompt",
     skipped.fixture("claude", "prompt"),
     {
-      AGENCY_SKIP_STALE_CHAT: "1",
+      MCA_SKIP_STALE_CHAT: "1",
     },
   );
   assert.equal(out, "");

@@ -1,6 +1,7 @@
 import { checkAntigravity, checkClaude } from "./harness.mjs";
 import { checkGenerated, checkLinks, checkMarkdown } from "./files.mjs";
 import { checkMemory } from "./memory.mjs";
+import { checkRenamed } from "./renamed.mjs";
 
 export function checkWorkspaceVersion(add, { lockVersion, currentVersion }) {
   if (currentVersion === null) return;
@@ -28,6 +29,7 @@ export function runWorkspaceChecks(ctx) {
   checkClaude(add, ctx);
   checkAntigravity(add, ctx);
   checkMemory(add, ctx);
+  checkRenamed(add, ctx);
   return checks;
 }
 

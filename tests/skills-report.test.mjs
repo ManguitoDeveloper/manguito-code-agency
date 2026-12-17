@@ -16,7 +16,7 @@ import {
 } from "./report/helpers.mjs";
 
 const skill = readFileSync(
-  join(root, "payload", "skills", "agency-report", "SKILL.md"),
+  join(root, "payload", "skills", "mca-report", "SKILL.md"),
   "utf8",
 );
 const { body } = parseFrontmatter(skill);
@@ -31,8 +31,8 @@ const diagram = readFileSync(
 
 const required = [
   ["has the sections", /^## Style$/m],
-  ["runs check", /agency\.mjs report check/],
-  ["runs open", /agency\.mjs report open/],
+  ["runs check", /mca\.mjs report check/],
+  ["runs open", /mca\.mjs report open/],
   ["writes under reports", /\.agents\/state\/reports\//],
   ["doc output path", /\.agents\/state\/reports\/docs\/<name>\.html/],
   ["template path", /\.agents\/core\/templates\/report\.html/],
@@ -60,20 +60,20 @@ const required = [
   ["raster data images only", /never `image\/svg\+xml`/],
   ["rounds output path", /\.agents\/state\/reports\/<topic>\/rounds-<n>\.html/],
   ["rounds split output path", /rounds-<n>-<screen>\.html/],
-  ["embed command", /agency\.mjs report embed <image>/],
-  ["inline command", /agency\.mjs report inline <file>/],
+  ["embed command", /mca\.mjs report embed <image>/],
+  ["inline command", /mca\.mjs report inline <file>/],
   ["embed placeholder", /embed:<workspace-relative image path>/],
   ["rounds capture settings", /viewport only[\s\S]*device pixel ratio 1/],
   ["never edit installed skill", /\.agents\/skills\/diagram-design\//],
 ];
 
 for (const [label, pattern] of required) {
-  test(`agency-report ${label}`, () => {
+  test(`mca-report ${label}`, () => {
     assert.match(body, pattern);
   });
 }
 
-test("agency-report names no external font or script host", () => {
+test("mca-report names no external font or script host", () => {
   assert.doesNotMatch(skill, /fonts\.googleapis|https?:\/\/\S+\.js/);
 });
 

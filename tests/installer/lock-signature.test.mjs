@@ -230,7 +230,7 @@ for (const [action, code] of symlinkedLockActions) {
 function coreDoctor() {
   const run = spawnSync(
     process.execPath,
-    [join(world.ws, ".agents", "core", "bin", "agency.mjs"), "doctor"],
+    [join(world.ws, ".agents", "core", "bin", "mca.mjs"), "doctor"],
     {
       cwd: world.ws,
       encoding: "utf8",

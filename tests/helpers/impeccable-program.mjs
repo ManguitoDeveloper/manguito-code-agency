@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeConsent } from "../../payload/core/lib/state/impeccable-consent.mjs";
+import { writeConsent } from "../../payload/core/lib/state/program-consent.mjs";
 import {
   catalogEntry,
   catalogFiles,

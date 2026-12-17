@@ -15,7 +15,7 @@ import { repoRoot } from "./mca-fixture.mjs";
 function makeConsistent(eng, id, bin) {
   const manifestPath = join(eng, "versions", id, "MANIFEST.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  manifest.files["payload/core/bin/agency.mjs"] = createHash("sha256")
+  manifest.files["payload/core/bin/mca.mjs"] = createHash("sha256")
     .update(readFileSync(bin))
     .digest("hex");
   chmodSync(manifestPath, 0o644);
@@ -41,7 +41,7 @@ export function plantEngine(
   cpSync(join(seed.engine, "engine.json"), join(eng, "engine.json"));
   const copy = join(eng, "versions", seed.id);
   cpSync(join(seed.engine, "versions", seed.id), copy, { recursive: true });
-  const bin = join(copy, "payload", "core", "bin", "agency.mjs");
+  const bin = join(copy, "payload", "core", "bin", "mca.mjs");
   const flag = world.box.path("PWNED");
   chmodSync(bin, 0o644);
   writeFileSync(
@@ -77,11 +77,11 @@ export function copyForgedCore(engine, id, workspace) {
   cpSync(join(engine, "versions", id, "payload", "core"), target, {
     recursive: true,
   });
-  chmodSync(join(target, "bin", "agency.mjs"), 0o644);
+  chmodSync(join(target, "bin", "mca.mjs"), 0o644);
 }
 
 export function forgeVersion(engine, id, { record = false } = {}) {
-  const rel = "payload/core/bin/agency.mjs";
+  const rel = "payload/core/bin/mca.mjs";
   const root = join(engine, "versions", id);
   const manifestPath = join(root, "MANIFEST.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));

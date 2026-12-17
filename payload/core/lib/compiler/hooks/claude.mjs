@@ -1,13 +1,18 @@
 import * as adapter from "../../hooks/adapters/claude.mjs";
 import { supportsOnFailure } from "../../doctor/claude-version.mjs";
-import { execEntry, matcherFor } from "./shared.mjs";
+import { LEGACY_CLI_REL } from "../../legacy-names.mjs";
+import { HOOK_SCRIPT, execEntry, matcherFor } from "./shared.mjs";
 
-const SCRIPT = ".agents/core/bin/agency.mjs";
+const SCRIPT = HOOK_SCRIPT;
 
-export const claudeHookMarker = {
-  shellForm: `${SCRIPT}" hook`,
-  script: SCRIPT,
-};
+function markerFor(script) {
+  return {
+    shellForm: `node "$CLAUDE_PROJECT_DIR/${script}" hook`,
+    script: `\${CLAUDE_PROJECT_DIR}/${script}`,
+  };
+}
+
+export const claudeHookMarkers = [markerFor(SCRIPT), markerFor(LEGACY_CLI_REL)];
 
 export function claudeArgs(event) {
   return [

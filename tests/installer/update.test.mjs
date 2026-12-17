@@ -17,6 +17,7 @@ import {
 import { scriptedPrompt } from "../helpers/scripted-prompt.mjs";
 import {
   DIAGRAM,
+  answerProgramConsent,
   SHA_B,
   catalogEntry,
   catalogFiles,
@@ -34,7 +35,7 @@ const SOURCE_LINE = `New default skill: diagram-design  ${DIAGRAM.repo}@${DIAGRA
 const QUESTION = "Install diagram-design (MIT)?";
 const SKILL_FILE = ".agents/skills/diagram-design/SKILL.md";
 const quiet = ["init", "--yes", "--no-third-party"];
-const TASTE = "design-taste-frontend-v1";
+const TASTE = "design-taste-frontend";
 const TASTE_FILE = `.agents/skills/${TASTE}/SKILL.md`;
 const TASTE_QUESTION = `Install ${TASTE} (MIT)?`;
 const TASTE_LINE = `New skill for your stack: ${TASTE}  `;
@@ -433,7 +434,7 @@ describe("installed skills", () => {
       ...answers,
     });
     assert.equal(result.code, 0, result.err);
-    assert.match(result.out, /diagram-design: c3865e1f -> bbbbbbbb/);
+    assert.match(result.out, /diagram-design: f2013f5e -> bbbbbbbb/);
     assert.match(result.out, /compare: https:\/\/github\.com\//);
     assert.deepEqual(answers.asked, ["Update diagram-design?"]);
     assert.equal(installedCommit(world.lock()), SHA_B);
@@ -709,14 +710,16 @@ describe("the permissions question", () => {
     });
     assert.match(result.out, /Permissions in .*\/ws/);
     assert.match(result.out, /Permissions: not set yet; these \d+ rules/);
-    assert.match(
-      result.out,
-      /kit: node \.agents\/core\/bin\/agency\.mjs doctor/,
-    );
+    assert.match(result.out, /kit: node \.agents\/core\/bin\/mca\.mjs doctor/);
   });
 });
 
 describe("accept all", () => {
+  beforeEach(async () => {
+    await world.mca(quiet);
+    answerProgramConsent(world.ws, "refused");
+  });
+
   const catalogFiler = () => fakeFetcher({ files: catalogFiles() });
 
   const installedAt = (sha) =>
@@ -864,6 +867,7 @@ describe("accept all", () => {
       );
       const init = await sealed.mca([...quiet, "--trust-kit-json"]);
       assert.equal(init.code, 0, init.err);
+      answerProgramConsent(sealed.ws, "refused");
       const prompt = scriptedPrompt(["a", "a"]);
       const result = await sealed.mca(["update"], {
         fetcher: catalogFiler(),

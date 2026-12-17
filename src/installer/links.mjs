@@ -123,9 +123,7 @@ export function classifyLink({
 export function listSkillNames(payloadRoot) {
   try {
     return readdirSync(join(payloadRoot, "skills"), { withFileTypes: true })
-      .filter(
-        (entry) => entry.isDirectory() && entry.name.startsWith("agency-"),
-      )
+      .filter((entry) => entry.isDirectory() && entry.name.startsWith("mca-"))
       .map((entry) => entry.name)
       .sort(byName);
   } catch (error) {

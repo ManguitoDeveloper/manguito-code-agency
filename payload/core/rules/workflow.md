@@ -16,7 +16,7 @@ The main session is the lead: it plans, delegates, integrates and reports. Speci
 - Done = the repo's own gate passes and the change was reviewed.
 
 - Stay in the plan's scope. Unrelated issues are listed in the report, never fixed.
-- Plan first for anything beyond a trivial edit. Approval is the owner's own answer, never another agent's. When a plan is ready, ask at once in the harness question tool (one tab per open question, then Approve / Revise / Not yet; see `agency-plan`); a skipped or timed-out question is Not yet.
+- Plan first for anything beyond a trivial edit. Approval is the owner's own answer, never another agent's. When a plan is ready, ask at once in the harness question tool (one tab per open question, then Approve / Revise / Not yet; see `mca-plan`); a skipped or timed-out question is Not yet.
 - Briefs are self-contained: requirement, target repo, paths, plan path, zero-comments reminder. Agents start cold.
 - Scope added mid-task goes to a new agent with a complete brief.
 - Never pass `model` or `effort` when starting an agent; the role file decides. Only the owner overrides.
@@ -50,5 +50,5 @@ Use measured times recorded in memory. With none, planner estimate x 0.10, and s
 
 ### Lanes
 
-Independent steps run in parallel in scratch clones, landed into the main checkout uncommitted in plan order. Each lane keeps its own test slot (`agency.mjs test-slot`).
+Independent steps run in parallel in scratch clones, landed into the main checkout uncommitted in plan order. Each lane keeps its own test slot (`mca.mjs test-slot`).
 <!-- /if -->

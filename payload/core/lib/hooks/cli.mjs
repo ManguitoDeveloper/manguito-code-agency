@@ -8,9 +8,9 @@ import { runHook } from "./run.mjs";
 import { runInSlot } from "./test-slot.mjs";
 
 export const usage = [
-  "agency.mjs hook --harness <id> --event <pre-tool|post-tool|prompt|stop|session-start>",
-  "agency.mjs gate comments [--diff <repo> [base]]",
-  "agency.mjs test-slot [--workspace <dir>] [--timeout <seconds>] -- <command...>",
+  "mca.mjs hook --harness <id> --event <pre-tool|post-tool|prompt|stop|session-start>",
+  "mca.mjs gate comments [--diff <repo> [base]]",
+  "mca.mjs test-slot [--workspace <dir>] [--timeout <seconds>] -- <command...>",
 ].join("\n");
 
 function readStdin() {

@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertEnginePermissions } from "./confine.mjs";
 import { detectHarnesses, findGitRoot } from "./detect.mjs";
@@ -36,6 +36,10 @@ import {
 } from "./skills.mjs";
 import { permissionsHealth } from "./permissions.mjs";
 import { skillRoot } from "./lock-guard.mjs";
+import {
+  frontmatterProblem,
+  stripFrontmatterKeys,
+} from "./program-frontmatter.mjs";
 import { findChildRepos } from "./detect.mjs";
 import { trustedEngineDirs } from "../../payload/core/lib/workspace-trust.mjs";
 import { kitSafetyProblems } from "./kit-safety.mjs";
@@ -256,6 +260,20 @@ function programPresent(ws, name, program) {
   );
 }
 
+function skillFileState(ws, name, base) {
+  const keys = base.programFrontmatter ?? [];
+  if (keys.length === 0) return { registered: false, problem: null };
+  try {
+    const current = readFileSync(join(ws, skillRoot(name), "SKILL.md"));
+    return {
+      registered: stripFrontmatterKeys(current, keys) !== current,
+      problem: frontmatterProblem(current, keys),
+    };
+  } catch {
+    return { registered: false, problem: null };
+  }
+}
+
 function checkSkillPrograms(add, { ws, root, lock }) {
   let catalog;
   try {
@@ -264,12 +282,30 @@ function checkSkillPrograms(add, { ws, root, lock }) {
     if (!error.code) throw error;
     return;
   }
-  const allowed = programIsAllowed(ws);
   for (const owned of lock.thirdParty) {
-    const program = catalog.find((e) => e.name === owned.name)?.program ?? [];
+    const base = catalog.find((e) => e.name === owned.name);
+    const program = base?.program ?? [];
     if (program.length === 0) continue;
+    const allowed = programIsAllowed(ws, owned.name);
     const present = programPresent(ws, owned.name, program);
     const id = `${owned.name}-program`;
+    const file = skillFileState(ws, owned.name, base);
+    if (!allowed && file.problem !== null) {
+      add(
+        id,
+        "warn",
+        `${owned.name}: consent is not allowed and SKILL.md cannot be checked for a hook (${file.problem}); the kit leaves it alone, check it by hand`,
+      );
+      continue;
+    }
+    if (!allowed && file.registered) {
+      add(
+        id,
+        "warn",
+        `${owned.name}: its hook is registered but consent is not allowed; run mca update to remove it`,
+      );
+      continue;
+    }
     if (allowed && !present) {
       add(
         id,

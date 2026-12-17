@@ -173,7 +173,7 @@ describe("formatParked", () => {
   });
 });
 
-describe("agency.mjs park", () => {
+describe("mca.mjs park", () => {
   const run = (argv) => {
     const out = [];
     const err = [];
@@ -198,7 +198,7 @@ describe("agency.mjs park", () => {
     test(`usage: ${JSON.stringify(argv)} exits 2`, () => {
       const result = run(argv);
       assert.equal(result.code, 2);
-      assert.match(result.err, /^Usage: agency\.mjs park list/);
+      assert.match(result.err, /^Usage: mca\.mjs park list/);
     });
   }
 });

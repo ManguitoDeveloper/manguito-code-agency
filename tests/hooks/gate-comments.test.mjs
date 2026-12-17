@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { agencyBin, makeHookWorld } from "../helpers/hooks-fixture.mjs";
+import { mcaBin, makeHookWorld } from "../helpers/hooks-fixture.mjs";
 import { onWindows } from "../helpers/platform.mjs";
 
 const SL = "/".repeat(2);
@@ -32,7 +32,7 @@ function git(...args) {
 }
 
 function gate(args, cwd = w.workspace) {
-  return spawnSync(process.execPath, [agencyBin, "gate", "comments", ...args], {
+  return spawnSync(process.execPath, [mcaBin, "gate", "comments", ...args], {
     cwd,
     encoding: "utf8",
     env: { ...process.env, ...w.env },
@@ -149,7 +149,7 @@ test("bad input exits 2", () => {
   assert.equal(gate(["--diff", "missing-folder"]).status, 2);
   assert.equal(gate(["--diff", w.home]).status, 2);
   assert.equal(
-    spawnSync(process.execPath, [agencyBin, "gate", "other"], {
+    spawnSync(process.execPath, [mcaBin, "gate", "other"], {
       encoding: "utf8",
     }).status,
     2,

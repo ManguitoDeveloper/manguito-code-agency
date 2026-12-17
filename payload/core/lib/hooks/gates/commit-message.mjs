@@ -14,7 +14,7 @@ const SLICE_MS = 400;
 const MAX_ASKS = 3;
 const RANK = { warn: 1, ask: 2, block: 3 };
 const HOW =
-  "Run `node .agents/core/bin/agency.mjs git check <repo> --for commit --message-file <file>`, then `git commit -F <file>`.";
+  "Run `node .agents/core/bin/mca.mjs git check <repo> --for commit --message-file <file>`, then `git commit -F <file>`.";
 
 class Timeout extends Error {}
 
@@ -26,7 +26,7 @@ function codeConfigAsk(config, repoDir) {
   const repo = basename(repoDir);
   return verdict(
     "ask",
-    `Commit message: ${repo}'s commitlint config is code (${config.file}) and no commit-msg hook will run it. Run \`node .agents/core/bin/agency.mjs git check ${repo} --for commit --message-file <file>\` first.`,
+    `Commit message: ${repo}'s commitlint config is code (${config.file}) and no commit-msg hook will run it. Run \`node .agents/core/bin/mca.mjs git check ${repo} --for commit --message-file <file>\` first.`,
   );
 }
 

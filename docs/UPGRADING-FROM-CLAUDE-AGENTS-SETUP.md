@@ -24,11 +24,11 @@ For anyone who already has agents, commands, hooks and a `CLAUDE.md` written by 
 | Hook scripts                           | Kept where they are. Overlap with kit gates (plan, comments, guard) is your call: switch a kit gate off in `kit.json` `gates`, or remove your script. |
 | `.mcp.json` servers                    | Kept. Enabled kit connectors are added next to them; the browser one is off and is not written until you turn it on.                                  |
 | Notes, plans, reports in loose folders | Move them into `.agents/state/` (`plans/`, `human-plan/`, `reports/`, `docs/`, `references/`, `scripts/`).                                            |
-| A memory file you keep by hand         | Stays as is. Copy entries into `.agents/memory/` with `agency.mjs memory add`.                                                                        |
+| A memory file you keep by hand         | Stays as is. Copy entries into `.agents/memory/` with `mca.mjs memory add`.                                                                           |
 
 ## How `init` merges
 
-1. Markdown files get one block between `<!-- agency:begin -->` and `<!-- agency:end -->`. Text outside it is never touched. Unbalanced markers make `init` refuse that file and report it.
+1. Markdown files get one block between `<!-- mca:begin -->` and `<!-- mca:end -->`. Text outside it is never touched. Unbalanced markers make `init` refuse that file and report it.
 2. JSON files are parsed. Only the kit's own entries are added; other keys and key order stay. A file with comments cannot be parsed, so it is left alone and the snippet to add is printed.
 3. A file that exists and has no `generated-by: manguito-code-agency` line is skipped and reported.
 4. Every pre-existing file the kit changes is copied first to `.agents/.backup/<timestamp>/`.
@@ -40,7 +40,7 @@ For anyone who already has agents, commands, hooks and a `CLAUDE.md` written by 
 2. Use the kit's frontmatter: `name`, `description`, `tier` (`deep`, `standard`, `fast`), `effort`, `access`, `tools` (abstract names: `read`, `search`, `write`, `edit`, `shell`, `web`, `agents`). Replace a fixed `model:` with a tier. Your old `model` and `tools` lines are not read.
 3. Move rule text into `.agents/overlay/rules/<topic>.md`.
 4. Keep the always-on block under 12,000 bytes. Long how-to text belongs in a skill.
-5. Run `node .agents/core/bin/agency.mjs sync`, then `mca doctor`.
+5. Run `node .agents/core/bin/mca.mjs sync`, then `mca doctor`.
 
 Delete the old copies only after you have checked the generated ones.
 

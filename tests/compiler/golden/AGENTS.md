@@ -1,4 +1,4 @@
-<!-- agency:begin -->
+<!-- mca:begin -->
 Open sessions from the workspace folder.
 
 ## Team
@@ -31,4 +31,4 @@ Open sessions from the workspace folder.
 ## Memory
 
 - Use only the kit store.
-<!-- agency:end -->
+<!-- mca:end -->

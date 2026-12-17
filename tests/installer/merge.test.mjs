@@ -80,11 +80,11 @@ test("AGENTS.md and CLAUDE.md: block appended, outside text untouched, originals
   ]) {
     const text = world.read(file);
     assert.equal(
-      text.startsWith(`${original}\n<!-- agency:begin -->\n`),
+      text.startsWith(`${original}\n<!-- mca:begin -->\n`),
       true,
       file,
     );
-    assert.equal(text.endsWith("<!-- agency:end -->\n"), true);
+    assert.equal(text.endsWith("<!-- mca:end -->\n"), true);
     const entry = world.entry(file);
     assert.equal(entry.mode, "merged");
     assert.equal(readFileSync(join(world.ws, entry.backup), "utf8"), original);
@@ -116,53 +116,51 @@ test("same-name agents and skills that are not the kit's are skipped and reporte
     "ws/.claude/agents/explorer.md",
     "---\nname: explorer\n---\nmine\n",
   );
-  world.box.mkdir("ws", ".claude", "skills", "agency-plan");
-  world.box.write("ws/.claude/skills/agency-plan/SKILL.md", "mine");
-  world.box.mkdir("ws", ".agents", "skills", "agency-test");
-  world.box.write("ws/.agents/skills/agency-test/SKILL.md", "mine too");
+  world.box.mkdir("ws", ".claude", "skills", "mca-plan");
+  world.box.write("ws/.claude/skills/mca-plan/SKILL.md", "mine");
+  world.box.mkdir("ws", ".agents", "skills", "mca-test");
+  world.box.write("ws/.agents/skills/mca-test/SKILL.md", "mine too");
   const result = await world.mca(quiet);
   assert.equal(result.code, 1);
   assert.equal(
     world.read(".claude/agents/explorer.md"),
     "---\nname: explorer\n---\nmine\n",
   );
-  assert.equal(world.read(".claude/skills/agency-plan/SKILL.md"), "mine");
+  assert.equal(world.read(".claude/skills/mca-plan/SKILL.md"), "mine");
   assert.equal(
-    lstatSync(
-      join(world.ws, ".claude", "skills", "agency-plan"),
-    ).isSymbolicLink(),
+    lstatSync(join(world.ws, ".claude", "skills", "mca-plan")).isSymbolicLink(),
     false,
   );
-  assert.equal(world.read(".agents/skills/agency-test/SKILL.md"), "mine too");
+  assert.equal(world.read(".agents/skills/mca-test/SKILL.md"), "mine too");
   assert.match(
     result.out,
     /Skipped \.claude\/agents\/explorer\.md: exists without generated-by/,
   );
   assert.match(
     result.out,
-    /Skipped \.claude\/skills\/agency-plan: exists and is not a kit link/,
+    /Skipped \.claude\/skills\/mca-plan: exists and is not a kit link/,
   );
   assert.match(
     result.out,
-    /Skipped \.agents\/skills\/agency-test: exists and is not a kit link/,
+    /Skipped \.agents\/skills\/mca-test: exists and is not a kit link/,
   );
   assert.match(
     result.out,
-    /Skipped \.claude\/skills\/agency-test: \.agents\/skills\/agency-test was skipped/,
+    /Skipped \.claude\/skills\/mca-test: \.agents\/skills\/mca-test was skipped/,
   );
   assert.equal(world.entry(".claude/agents/explorer.md"), undefined);
-  assert.equal(world.entry(".claude/skills/agency-plan"), undefined);
+  assert.equal(world.entry(".claude/skills/mca-plan"), undefined);
   if (!onWindows) {
     assert.equal(
-      readlinkSync(join(world.ws, ".claude", "skills", "agency-memory")),
-      "../../.agents/skills/agency-memory",
+      readlinkSync(join(world.ws, ".claude", "skills", "mca-memory")),
+      "../../.agents/skills/mca-memory",
     );
   }
   assert.equal(result.code, 1);
 });
 
 test("unbalanced markers refuse the file, exit 1, and the rest still installs", async () => {
-  const broken = "<!-- agency:begin -->\nhalf a block\n";
+  const broken = "<!-- mca:begin -->\nhalf a block\n";
   world.box.write("ws/AGENTS.md", broken);
   const result = await world.mca(quiet);
   assert.equal(result.code, 1);
@@ -281,10 +279,10 @@ const itemRows = [
   {
     label: "PowerShell forms with backslashes are plain strings",
     current: { permissions: { allow: [] } },
-    desired: ["PowerShell(node .agents\\core\\bin\\agency.mjs doctor)"],
+    desired: ["PowerShell(node .agents\\core\\bin\\mca.mjs doctor)"],
     previous: {},
-    allow: ["PowerShell(node .agents\\core\\bin\\agency.mjs doctor)"],
-    items: ["PowerShell(node .agents\\core\\bin\\agency.mjs doctor)"],
+    allow: ["PowerShell(node .agents\\core\\bin\\mca.mjs doctor)"],
+    items: ["PowerShell(node .agents\\core\\bin\\mca.mjs doctor)"],
     declined: [],
     removed: [],
   },

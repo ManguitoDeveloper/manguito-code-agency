@@ -8,11 +8,11 @@ import { sha256 } from "../digest.mjs";
 import { readRegularFile } from "../hooks/regular-file.mjs";
 import { readVerifiedLock } from "../lock-verify.mjs";
 import { trustedEngineDirs } from "../workspace-trust.mjs";
-import { consentState } from "./impeccable-consent.mjs";
+import { consentState } from "./program-consent.mjs";
 
 const coreDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-export const impeccableUsage = "agency.mjs impeccable <verb> [args]";
+export const impeccableUsage = "mca.mjs impeccable <verb> [args]";
 
 export const VERBS = ["context", "detect", "signals", "surface-brief"];
 export const LAUNCHER_REL = ".agents/skills/impeccable/scripts/impeccable";
@@ -136,7 +136,7 @@ export async function runImpeccableCommand(argv, deps = {}) {
   const consent = consentState(workspace);
   if (consent !== "allowed") {
     writeErr(
-      `Blocked: impeccable's program is ${consent} for this workspace. Ask the owner to run \`node .agents/core/bin/agency.mjs consent impeccable allow\` in their own terminal.\n`,
+      `Blocked: impeccable's program is ${consent} for this workspace. Ask the owner to run \`node .agents/core/bin/mca.mjs consent impeccable allow\` in their own terminal.\n`,
     );
     return 1;
   }

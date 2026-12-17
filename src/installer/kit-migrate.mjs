@@ -1,5 +1,17 @@
 import { isDeepStrictEqual } from "node:util";
 
+const READ_ONLY_PATHS = [
+  ".agents/core/**",
+  ".agents/skills/agency-*/**",
+  ".agents/kit.json",
+  ".agents/kit.lock.json",
+  ".agents/hooks.json",
+  ".agents/.backup/**",
+  ".mcp.json",
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+];
+
 export const KIT_MIGRATIONS = [
   {
     path: ["tiers", "antigravity"],
@@ -12,6 +24,12 @@ export const KIT_MIGRATIONS = [
     from: { low: "low", medium: "medium", high: "high", xhigh: "high" },
     to: undefined,
     note: "0.2.0 no longer reads it",
+  },
+  {
+    path: ["gates", "guard", "readOnlyPaths"],
+    from: READ_ONLY_PATHS,
+    to: READ_ONLY_PATHS.map((path) => path.replace("/agency-*/", "/mca-*/")),
+    note: "0.3.0 names the kit skill folders mca-*; the guard covers both spellings",
   },
 ];
 

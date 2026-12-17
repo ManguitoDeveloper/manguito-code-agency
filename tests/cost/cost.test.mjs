@@ -345,7 +345,7 @@ describe("session and locating", () => {
   test("a positional argument is a usage error", () => {
     const result = runCost(world, ["/tmp/x.jsonl"]);
     assert.equal(result.code, 2);
-    assert.match(result.err, /Usage: agency\.mjs cost \[--json\]/);
+    assert.match(result.err, /Usage: mca\.mjs cost \[--json\]/);
   });
 
   test("two transcripts of the same id under two projects are refused with the count", () => {
@@ -542,7 +542,7 @@ describe("unsafe files", () => {
       spawnSync("mkfifo", [join(dir, `${SESSION}.jsonl`)]);
       const result = spawnSync(
         process.execPath,
-        [join(repoRoot, "payload", "core", "bin", "agency.mjs"), "cost"],
+        [join(repoRoot, "payload", "core", "bin", "mca.mjs"), "cost"],
         {
           env: { ...process.env, ...world.env },
           cwd: world.root,
@@ -557,12 +557,12 @@ describe("unsafe files", () => {
 });
 
 describe("the command", () => {
-  test("agency.mjs cost without a session id says it is not available", () => {
+  test("mca.mjs cost without a session id says it is not available", () => {
     const env = { ...process.env };
     delete env.CLAUDE_CODE_SESSION_ID;
     const result = spawnSync(
       process.execPath,
-      [join(repoRoot, "payload", "core", "bin", "agency.mjs"), "cost"],
+      [join(repoRoot, "payload", "core", "bin", "mca.mjs"), "cost"],
       { env, cwd: world.root, encoding: "utf8", timeout: 5000 },
     );
     assert.equal(result.status, 1);

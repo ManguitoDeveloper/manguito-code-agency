@@ -18,6 +18,7 @@ import { detectStacks, pendingOffers } from "./skills.mjs";
 import { findChildRepos } from "./detect.mjs";
 import { isSealed } from "./surface.mjs";
 import { plainSteps } from "./steps.mjs";
+import { whatsNewLines } from "./whats-new.mjs";
 import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 
 const ITEMS_FIRST_VERSION = [0, 2, 3];
@@ -72,6 +73,7 @@ function syncWorkspace({
   noteDefaults,
   releaseItems = false,
   claudeVersion = null,
+  force = false,
 }) {
   if (!isValidWorkspace(path, engineDir)) {
     return {
@@ -87,10 +89,14 @@ function syncWorkspace({
       homedir,
       now,
       vouched,
-      options: { releaseItems, claudeVersion },
+      options: { releaseItems, claudeVersion, force },
     });
+    const recordedVersion = session.manifest.engineVersion;
     if (!releaseItems) session.options.allowRules = syncAllowRules(session);
     convergeBase(session);
+    for (const line of whatsNewLines(recordedVersion, session.engineVersion)) {
+      session.report.notice(line);
+    }
     if (noteDefaults(path)) noteMissingSkills(session);
     writeLock(session);
     return { path, status: "synced", report: session.report };
@@ -136,6 +142,7 @@ export async function runUpgrade({
   steps = plainSteps,
   noteDefaults = () => true,
   claudeVersion = null,
+  force = false,
 }) {
   let result;
   const expected = registeredCount(engineHome, homedir);
@@ -201,6 +208,7 @@ export async function runUpgrade({
         vouched,
         noteDefaults,
         claudeVersion,
+        force,
         releaseItems: rollback && releasesKitItems(result.to),
       }),
     );

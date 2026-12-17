@@ -22,7 +22,7 @@ import {
 } from "./usage.mjs";
 import { computeShare, WEEK_WINDOW_MS } from "./window.mjs";
 
-export const usage = "agency.mjs cost [--json]";
+export const usage = "mca.mjs cost [--json]";
 
 const GIB = 1024 ** 3;
 const LIMITS = { timeMs: 20000, totalBytes: 2 * GIB, maxFileBytes: GIB };

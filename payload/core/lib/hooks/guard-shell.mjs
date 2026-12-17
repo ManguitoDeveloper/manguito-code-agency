@@ -12,6 +12,7 @@ import {
 import {
   FLOOR_SHELLS,
   commandOperands,
+  hasFunctions,
   inlineCommands,
   shellName,
 } from "./shell-flags.mjs";
@@ -85,12 +86,15 @@ const INIT_VALUE_FLAGS = new Set([
   "--object-format",
   "--ref-format",
 ]);
-const KIT_CLI_TAIL = "/.agents/core/bin/agency.mjs";
-const KIT_CLI_NAME = "agency.mjs";
-const KIT_CLI_PARTS = KIT_CLI_TAIL.slice(1).split("/");
+const KIT_CLI_TAIL = "/.agents/core/bin/mca.mjs";
+const KIT_CLI_TAILS = [KIT_CLI_TAIL, "/.agents/core/bin/agency.mjs"];
+const KIT_CLI_NAMES = new Set(["mca.mjs", "agency.mjs"]);
+const KIT_CLI_PARTS_LIST = KIT_CLI_TAILS.map((tail) =>
+  tail.slice(1).split("/"),
+);
 const UPWARD_PARTS = new Set(["", ".", ".."]);
 const KIT_CLI_ASK =
-  "Guard: this runs an agency.mjs that is not the workspace's own kit copy. Confirm it by hand.";
+  "Guard: this runs a kit CLI (mca.mjs) that is not the workspace's own kit copy. Confirm it by hand.";
 const MAX_DEPTH = 3;
 const TOO_DEEP =
   "Guard: shells nested this deeply cannot be checked safely. Confirm it by hand.";
@@ -307,10 +311,10 @@ function endsWithParts(parts, tail) {
 function couldBeKitCli(normal) {
   const parts = normal.split("/");
   while (parts.length > 1 && UPWARD_PARTS.has(parts[0])) parts.shift();
-  if (parts.length <= KIT_CLI_PARTS.length) {
-    return endsWithParts(KIT_CLI_PARTS, parts);
-  }
-  return endsWithParts(parts, KIT_CLI_PARTS);
+  return KIT_CLI_PARTS_LIST.some((kitParts) => {
+    if (parts.length <= kitParts.length) return endsWithParts(kitParts, parts);
+    return endsWithParts(parts, kitParts);
+  });
 }
 
 function folderOf(state) {
@@ -454,6 +458,7 @@ export function createShellChecker(
   let heads = new Map();
   let disabledLeaves = new Set();
   let inPhantom = false;
+  let functionless = false;
 
   function withPhantom(flag, run) {
     const outer = inPhantom;
@@ -693,15 +698,17 @@ export function createShellChecker(
     const own = absolute(ctx.workspace, KIT_CLI_TAIL.slice(1));
     for (const arg of args) {
       const normal = posix.normalize(arg.replaceAll("\\", "/")).toLowerCase();
-      if (posix.basename(normal) !== KIT_CLI_NAME) continue;
+      if (!KIT_CLI_NAMES.has(posix.basename(normal))) continue;
       if (!known && !ANCHORED.test(normal)) {
         if (couldBeKitCli(normal)) return result("ask", KIT_CLI_ASK);
         continue;
       }
       const resolved = absolute(cwd, arg);
-      const named =
-        normal.endsWith(KIT_CLI_TAIL.slice(1)) ||
-        resolved.replaceAll("\\", "/").toLowerCase().endsWith(KIT_CLI_TAIL);
+      const resolvedLower = resolved.replaceAll("\\", "/").toLowerCase();
+      const named = KIT_CLI_TAILS.some(
+        (tail) =>
+          normal.endsWith(tail.slice(1)) || resolvedLower.endsWith(tail),
+      );
       if (named && resolved !== own) return result("ask", KIT_CLI_ASK);
     }
     return null;
@@ -737,7 +744,19 @@ export function createShellChecker(
     ];
     if (scripts.length === 0) return null;
     if (depth >= MAX_DEPTH) return result("ask", TOO_DEEP);
-    return strictest(scripts, (script) => check(script, cwd, depth + 1, known));
+    return strictest(scripts, (script) =>
+      checkInShell(shell, script, cwd, depth + 1, known),
+    );
+  }
+
+  function checkInShell(shell, script, cwd, depth, known) {
+    const outer = functionless;
+    functionless = !hasFunctions(shell);
+    try {
+      return check(script, cwd, depth, known);
+    } finally {
+      functionless = outer;
+    }
   }
 
   function checkWrapped({ nested, asks, cwd, known }, depth, scope) {
@@ -1041,7 +1060,7 @@ export function createShellChecker(
             tokens: raw,
             after: separators?.[at],
             nested: pushes > 0,
-            inFunction: scope.inFunction === true,
+            inFunction: scope.inFunction === true && !functionless,
           });
           const parks = leaving === "return" && state.stack.length === 0;
           if (leaving === "exit" || (leaving === "return" && !parks)) {
@@ -1135,6 +1154,7 @@ export function createShellChecker(
     floor: () => floor,
     keywords: () => keywords,
     bash: check,
+    bashIn: checkInShell,
     count(segments) {
       limits.segments += segments.length;
       limits.tokens += segments.reduce(
@@ -1203,6 +1223,7 @@ export function createShellChecker(
     } finally {
       floor = false;
       keywords = false;
+      functionless = false;
     }
     return verdict;
   };

@@ -35,11 +35,11 @@ test("init lays out the workspace and registers it", async () => {
       /^\.\.\/\.\.\/engine\/current\/payload\/core$/,
     );
     assert.equal(
-      readlinkSync(join(world.ws, ".claude", "skills", "agency-plan")),
-      "../../.agents/skills/agency-plan",
+      readlinkSync(join(world.ws, ".claude", "skills", "mca-plan")),
+      "../../.agents/skills/mca-plan",
     );
   }
-  assert.equal(existsSync(join(core, "bin", "agency.mjs")), true);
+  assert.equal(existsSync(join(core, "bin", "mca.mjs")), true);
   assert.equal(world.exists("AGENTS.md"), true);
   assert.match(world.read("CLAUDE.md"), /@AGENTS\.md/);
   assert.equal(world.exists(".claude/agents/planner.md"), true);
@@ -120,7 +120,7 @@ test("--copy writes real folders recorded as copied", async () => {
   await world.mca([...quiet, "--copy"]);
   const core = join(world.ws, ".agents", "core");
   assert.equal(lstatSync(core).isSymbolicLink(), false);
-  assert.equal(existsSync(join(core, "bin", "agency.mjs")), true);
+  assert.equal(existsSync(join(core, "bin", "mca.mjs")), true);
   assert.equal(world.entry(".agents/core").mode, "copied");
   assert.match(world.entry(".agents/core").sha256, /^[0-9a-f]{64}$/);
   const again = await world.mca([...quiet, "--copy"]);
@@ -292,7 +292,7 @@ test("the plan lists the permission rules by group and each repo with its left-o
   );
   assert.match(
     result.out,
-    /^ {2}kit: node \.agents\/core\/bin\/agency\.mjs doctor, /m,
+    /^ {2}kit: node \.agents\/core\/bin\/mca\.mjs doctor, /m,
   );
   assert.match(result.out, /^ {2}github-read: gh pr view \*, /m);
   assert.match(

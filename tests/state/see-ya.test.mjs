@@ -255,7 +255,7 @@ describe("usage", () => {
     test(`${name} exits 2`, () => {
       const result = run([...argv, "--workspace", space]);
       assert.equal(result.code, 2);
-      assert.match(result.err, /^Usage: agency\.mjs see-ya/);
+      assert.match(result.err, /^Usage: mca\.mjs see-ya/);
     });
   }
 });

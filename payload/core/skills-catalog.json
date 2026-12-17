@@ -7,7 +7,7 @@
       "path": "skills/review-animations",
       "license": "MIT",
       "stacks": ["ui"],
-      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
       "autoInstall": true,
       "default": false
     },
@@ -17,7 +17,7 @@
       "path": "skills/animation-performance",
       "license": "MIT",
       "stacks": ["ui"],
-      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
       "autoInstall": true,
       "default": false
     },
@@ -27,7 +27,7 @@
       "path": "skills/animate",
       "license": "MIT",
       "stacks": ["ui"],
-      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
       "autoInstall": true,
       "default": false
     },
@@ -37,7 +37,7 @@
       "path": "skills/animate-expo",
       "license": "MIT",
       "stacks": ["expo"],
-      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
       "autoInstall": true,
       "default": false
     },
@@ -47,7 +47,7 @@
       "path": "skills/gestures",
       "license": "MIT",
       "stacks": ["expo", "react-native"],
-      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
       "autoInstall": true,
       "default": false
     },
@@ -57,7 +57,7 @@
       "path": ".claude/skills/impeccable",
       "license": "Apache-2.0",
       "stacks": ["ui", "web-ui"],
-      "commit": "e6337ac1b950fffdc5df80c4fe818a2a7b28ae29",
+      "commit": "c4e8ace6101d33025a047676096752e8d470cc74",
       "program": ["scripts/"],
       "autoInstall": true,
       "default": false
@@ -68,7 +68,7 @@
       "path": "skills/emil-design-eng",
       "license": "MIT",
       "stacks": ["ui"],
-      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
       "autoInstall": true,
       "default": false
     },
@@ -78,17 +78,21 @@
       "path": "skills/improve-animations",
       "license": "MIT",
       "stacks": ["ui"],
-      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
       "autoInstall": true,
       "default": false
     },
     {
-      "name": "design-taste-frontend-v1",
-      "repo": "Leonxlnx/taste-skill-classics",
-      "path": "skills/taste-skill-v1",
+      "name": "design-taste-frontend",
+      "repo": "Leonxlnx/taste-skill",
+      "path": "skills/taste-skill",
       "license": "MIT",
       "stacks": ["web-ui"],
-      "commit": "5e08c9383dc4ad7fc0df70e1ac8cfa09ec356305",
+      "commit": "952435f63acece7d2fcb4b4d3c1786c1c43603e0",
+      "program": ["scripts/"],
+      "programFrontmatter": ["hooks"],
+      "supersedes": ["design-taste-frontend-v1"],
+      "limits": { "maxFiles": 2000, "maxBytes": 50331648 },
       "autoInstall": true,
       "default": false
     },
@@ -98,7 +102,7 @@
       "path": "skills/react-native-skills",
       "license": "MIT",
       "stacks": ["expo", "react-native"],
-      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
       "autoInstall": true,
       "default": false
     },
@@ -119,8 +123,58 @@
       "license": "MIT",
       "stacks": [],
       "default": true,
-      "commit": "c3865e1ff9fad11172e1fc3316ce6b30112c878e",
+      "commit": "f2013f5efdaedc65706aaf4fecedce7687c1223e",
       "autoInstall": true
+    },
+    {
+      "name": "ui-research",
+      "repo": "emilkowalski/skills",
+      "path": "skills/ui-research",
+      "license": "MIT",
+      "stacks": ["ui"],
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "autoInstall": true,
+      "default": false
+    },
+    {
+      "name": "apple-design",
+      "repo": "emilkowalski/skills",
+      "path": "skills/apple-design",
+      "license": "MIT",
+      "stacks": ["web-ui"],
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "autoInstall": true,
+      "default": false
+    },
+    {
+      "name": "choreograph",
+      "repo": "emilkowalski/skills",
+      "path": "skills/choreograph",
+      "license": "MIT",
+      "stacks": ["web-ui"],
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "autoInstall": true,
+      "default": false
+    },
+    {
+      "name": "interrupt-ui",
+      "repo": "emilkowalski/skills",
+      "path": "skills/interrupt-ui",
+      "license": "MIT",
+      "stacks": ["web-ui"],
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "autoInstall": true,
+      "default": false
+    },
+    {
+      "name": "break-ui",
+      "repo": "emilkowalski/skills",
+      "path": "skills/break-ui",
+      "license": "MIT",
+      "stacks": ["web-ui"],
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "autoInstall": true,
+      "default": false
     }
   ]
 }

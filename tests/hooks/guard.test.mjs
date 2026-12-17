@@ -79,7 +79,7 @@ const shellMatrix = [
   ["remove in core", `rm ${ws}/.agents/core/rules/x.md`, "deny"],
   [
     "sed in skill",
-    `sed -i s/a/b/ ${ws}/.agents/skills/agency-test/SKILL.md`,
+    `sed -i s/a/b/ ${ws}/.agents/skills/mca-test/SKILL.md`,
     "deny",
   ],
   ["copy into engine", `cp /tmp/x ${world.engine}/y`, "deny"],
@@ -145,7 +145,8 @@ test("guard shell: delete in the workspace root with a glob", () => {
 
 const writeMatrix = [
   ["core file", `${ws}/.agents/core/lib/x.mjs`, "x = 1", "deny"],
-  ["agency skill", `${ws}/.agents/skills/agency-test/SKILL.md`, "x", "deny"],
+  ["mca skill", `${ws}/.agents/skills/mca-test/SKILL.md`, "x", "deny"],
+  ["0.2.x skill", `${ws}/.agents/skills/agency-test/SKILL.md`, "x", "deny"],
   [
     "engine file",
     join(world.engine, "versions", "v1", "x.mjs"),
@@ -237,7 +238,7 @@ test("guard honours kit options and switches", () => {
     "",
   );
   assert.equal(
-    run({ command: "git push -f origin release" }, { AGENCY_SKIP_GUARD: "1" }),
+    run({ command: "git push -f origin release" }, { MCA_SKIP_GUARD: "1" }),
     "",
   );
   custom.cleanup();
@@ -293,7 +294,7 @@ test("guard still protects control files when kit.json lists only the old two en
     kit: {
       gates: {
         guard: {
-          readOnlyPaths: [".agents/core/**", ".agents/skills/agency-*/**"],
+          readOnlyPaths: [".agents/core/**", ".agents/skills/mca-*/**"],
         },
       },
     },

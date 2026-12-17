@@ -145,6 +145,22 @@ test(
 );
 
 test(
+  "--allow-scripts reaches init and needs a terminal",
+  posixOnly("install.sh runs under /bin/sh"),
+  () => {
+    const run = install([
+      "--yes",
+      "--allow-scripts",
+      "impeccable",
+      "--no-third-party",
+    ]);
+    assert.equal(run.status, 2);
+    assert.match(run.stderr, /--allow-scripts needs a person at the keyboard/);
+    assert.equal(existsSync(join(ws, ".agents", "kit.json")), false);
+  },
+);
+
+test(
   "flags are passed through to init",
   posixOnly("install.sh runs under /bin/sh"),
   () => {

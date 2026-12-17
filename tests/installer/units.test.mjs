@@ -23,7 +23,7 @@ import {
 } from "../../src/installer/manifest.mjs";
 import { backupStamp } from "../../src/installer/backup.mjs";
 
-const block = "<!-- agency:begin -->\nbody\n<!-- agency:end -->";
+const block = "<!-- mca:begin -->\nbody\n<!-- mca:end -->";
 
 const roundTrips = [
   ["empty file", ""],
@@ -60,14 +60,62 @@ test("restoreMarkdown falls back to stripping when the outside text changed", ()
 });
 
 const unbalanced = [
-  ["begin only", "<!-- agency:begin -->\nx\n"],
-  ["end only", "x\n<!-- agency:end -->\n"],
-  ["reversed", "<!-- agency:end -->\n<!-- agency:begin -->\n"],
+  ["begin only", "<!-- mca:begin -->\nx\n"],
+  ["end only", "x\n<!-- mca:end -->\n"],
+  ["reversed", "<!-- mca:end -->\n<!-- mca:begin -->\n"],
   ["duplicated", `${block}\n${block}\n`],
 ];
 
 for (const [label, text] of unbalanced) {
   test(`markdown markers refused: ${label}`, () => {
+    assert.throws(
+      () => locateBlock(text),
+      (error) => error.code === "MD_UNBALANCED",
+    );
+  });
+}
+
+const OLD_BEGIN = "<!-- agency:begin -->";
+const OLD_END = "<!-- agency:end -->";
+const oldBlock = `${OLD_BEGIN}\nold body\n${OLD_END}`;
+
+const legacyRewrites = [
+  ["alone", oldBlock, block.replace("body", "new")],
+  [
+    "between user text",
+    `top\n\n${oldBlock}\n\nbottom\n`,
+    `top\n\n${block.replace("body", "new")}\n\nbottom\n`,
+  ],
+  [
+    "with CRLF endings",
+    `top\r\n${OLD_BEGIN}\r\nold\r\n${OLD_END}\r\nbottom\r\n`,
+    `top\r\n<!-- mca:begin -->\r\nnew\r\n<!-- mca:end -->\r\nbottom\r\n`,
+  ],
+];
+
+for (const [label, text, expected] of legacyRewrites) {
+  test(`an agency block is rewritten in place to mca markers: ${label}`, () => {
+    const next = block
+      .replace("body", "new")
+      .replaceAll("\n", text.includes("\r\n") ? "\r\n" : "\n");
+    assert.equal(applyBlock(text, next), expected);
+  });
+}
+
+const legacyRefused = [
+  ["agency begin only", `${OLD_BEGIN}\nx\n`],
+  ["agency end before begin", `${OLD_END}\n${OLD_BEGIN}\n`],
+  ["agency block twice", `${oldBlock}\n${oldBlock}\n`],
+  ["agency and mca blocks together", `${oldBlock}\n${block}\n`],
+  ["agency begin with mca end", `${OLD_BEGIN}\nx\n<!-- mca:end -->\n`],
+];
+
+for (const [label, text] of legacyRefused) {
+  test(`mixed or broken markers are refused, never guessed: ${label}`, () => {
+    assert.throws(
+      () => applyBlock(text, block),
+      (error) => error.code === "MD_UNBALANCED",
+    );
     assert.throws(
       () => locateBlock(text),
       (error) => error.code === "MD_UNBALANCED",

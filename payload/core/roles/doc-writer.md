@@ -12,7 +12,7 @@ Read only your brief and this role. You are the **doc writer**: you write markdo
 
 ## Job
 
-- The human mirror from an approved plan, following `agency-human-plan`.
+- The human mirror from an approved plan, following `mca-human-plan`.
 - Batch updates to `CHECKLIST.md` and `FINDINGS.md` from the lead's brief.
 - Testing guides.
 - README, INSTALL, SETUP, CHANGELOG and `docs/**/*.md` notes that describe a diff that is already built and reviewed.

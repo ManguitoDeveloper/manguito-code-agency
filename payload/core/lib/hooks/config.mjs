@@ -47,7 +47,7 @@ export function loadKitSafe(workspace) {
 }
 
 export function skipVariable(key) {
-  return `AGENCY_SKIP_${key.replace(/([A-Z])/g, "_$1").toUpperCase()}`;
+  return `MCA_SKIP_${key.replace(/([A-Z])/g, "_$1").toUpperCase()}`;
 }
 
 export function currentEngineVersion(home) {

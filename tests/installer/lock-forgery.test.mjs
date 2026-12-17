@@ -16,13 +16,13 @@ beforeEach(async () => {
 afterEach(() => world.cleanup());
 
 const SETTINGS = ".claude/settings.json";
-const engineAgency = (w) =>
-  join(w.engine, "current", "payload", "core", "bin", "agency.mjs");
+const engineMca = (w) =>
+  join(w.engine, "current", "payload", "core", "bin", "mca.mjs");
 
 const forged = [
   [
     "absolute path into the engine",
-    (l, w) => (l.entries[0].path = engineAgency(w)),
+    (l, w) => (l.entries[0].path = engineMca(w)),
   ],
   ["the engine directory itself", (l, w) => (l.entries[0].path = w.engine)],
   ["dot segment", (l) => (l.entries[0].path = ".agents/./core")],
@@ -85,13 +85,13 @@ for (const [label, mutate] of forged) {
 }
 
 test("PoC: entries aimed at the engine entry script cannot rewrite it on uninstall", async () => {
-  const script = engineAgency(world);
+  const script = engineMca(world);
   const before = snapshotTree(world.engine);
   forgeLock(world, (lock, w) => {
     lock.entries.push(
       { path: script, mode: "created", sha256: "0".repeat(64) },
       {
-        path: `${w.engine}/./current/payload/core/bin/agency.mjs`,
+        path: `${w.engine}/./current/payload/core/bin/mca.mjs`,
         mode: "created",
       },
     );

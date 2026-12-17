@@ -94,7 +94,7 @@ test("an empty prompt does not clear the record", () => {
 
 test("the skip variable writes nothing", () => {
   const w = world();
-  w.say("ship it", { env: { AGENCY_SKIP_OWNER_ASK: "1" } });
+  w.say("ship it", { env: { MCA_SKIP_OWNER_ASK: "1" } });
   assert.deepEqual(records(w), []);
 });
 

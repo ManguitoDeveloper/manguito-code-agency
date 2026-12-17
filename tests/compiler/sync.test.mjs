@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { sync } from "../../payload/core/lib/compiler/sync.mjs";
 import {
-  agencyBin,
+  mcaBin,
   fixtureCore,
   goldenDir,
   makeWorkspace,
@@ -219,10 +219,10 @@ test("claude import block puts the memory index last", () => {
   assert.equal(
     read(workspace, "CLAUDE.md"),
     [
-      "<!-- agency:begin -->",
+      "<!-- mca:begin -->",
       "@AGENTS.md",
       "@.agents/memory/MEMORY.md",
-      "<!-- agency:end -->",
+      "<!-- mca:end -->",
       "",
     ].join("\n"),
   );
@@ -322,7 +322,7 @@ const preserveCases = [
   ["trailing newline is not doubled", "# Mine\n", (b) => `# Mine\n\n${b}\n`],
   [
     "text around an existing block is kept byte for byte",
-    "top\r\n\n<!-- agency:begin -->\nold\n<!-- agency:end -->\n\n\nbottom  \n",
+    "top\r\n\n<!-- mca:begin -->\nold\n<!-- mca:end -->\n\n\nbottom  \n",
     (b) => `top\r\n\n${b}\n\n\nbottom  \n`,
   ],
 ];
@@ -334,9 +334,8 @@ for (const [name, existing, expected] of preserveCases) {
     });
     run(workspace);
     const text = read(workspace, "AGENTS.md");
-    const start = text.indexOf("<!-- agency:begin -->");
-    const end =
-      text.indexOf("<!-- agency:end -->") + "<!-- agency:end -->".length;
+    const start = text.indexOf("<!-- mca:begin -->");
+    const end = text.indexOf("<!-- mca:end -->") + "<!-- mca:end -->".length;
     assert.equal(text, expected(text.slice(start, end)));
     assert.ok(text.slice(start, end).includes("## Team"));
   });
@@ -345,10 +344,10 @@ for (const [name, existing, expected] of preserveCases) {
 const unbalancedCases = [
   [
     "two begins",
-    "<!-- agency:begin -->\na\n<!-- agency:begin -->\n<!-- agency:end -->\n",
+    "<!-- mca:begin -->\na\n<!-- mca:begin -->\n<!-- mca:end -->\n",
   ],
-  ["end before begin", "<!-- agency:end -->\n<!-- agency:begin -->\n"],
-  ["begin only", "<!-- agency:begin -->\nx\n"],
+  ["end before begin", "<!-- mca:end -->\n<!-- mca:begin -->\n"],
+  ["begin only", "<!-- mca:begin -->\nx\n"],
 ];
 
 for (const [name, existing] of unbalancedCases) {
@@ -515,7 +514,7 @@ test("real core compiles within the default budget for both targets", () => {
 });
 
 function cli(args, cwd) {
-  return spawnSync(process.execPath, [agencyBin, ...args], {
+  return spawnSync(process.execPath, [mcaBin, ...args], {
     cwd,
     encoding: "utf8",
   });
@@ -593,7 +592,7 @@ for (const [label, path, target] of escapes) {
     const result = run(workspace);
     assert.ok(result.skipped.some((item) => item.refused));
     assert.equal(existsSync(join(workspace, target)), false);
-    const cli = spawnSync(process.execPath, [agencyBin, "sync"], {
+    const cli = spawnSync(process.execPath, [mcaBin, "sync"], {
       cwd: workspace,
       encoding: "utf8",
     });
@@ -621,5 +620,5 @@ test("sync still writes through a link that stays inside the workspace", () => {
     result.skipped.filter((item) => item.path === "CLAUDE.md").length,
     0,
   );
-  assert.match(read(workspace, "docs/real.md"), /agency:begin/);
+  assert.match(read(workspace, "docs/real.md"), /mca:begin/);
 });

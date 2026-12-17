@@ -23,7 +23,7 @@ const quiet = [...baseQuiet, "--no-permissions"];
 
 let world;
 
-const CORE_BIN = ".agents/core/bin/agency.mjs";
+const CORE_BIN = ".agents/core/bin/mca.mjs";
 
 beforeEach(() => {
   world = makeWorld();
@@ -38,7 +38,7 @@ async function plantIdenticalCore() {
   rmSync(core, { recursive: true });
   rmSync(join(world.ws, ".agents", "kit.lock.json"));
   cpSync(enginePayload, core, { recursive: true });
-  const held = world.box.path("held-agency.mjs");
+  const held = world.box.path("held-mca.mjs");
   linkSync(join(world.ws, CORE_BIN), held);
   return held;
 }
@@ -70,8 +70,8 @@ const gitCases = [
   ".agents/.git",
   ".claude/.git",
   ".agents/core/.git",
-  ".agents/skills/agency-setup/.git",
-  ".claude/skills/agency-setup/.git",
+  ".agents/skills/mca-setup/.git",
+  ".claude/skills/mca-setup/.git",
   ".agents/agents/explorer/.git",
   ".agents/overlay/rules/.git",
   ".claude/agents/.git",

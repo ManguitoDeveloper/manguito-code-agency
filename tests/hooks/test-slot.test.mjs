@@ -14,7 +14,7 @@ import {
   runInSlot,
   slotPath,
 } from "../../payload/core/lib/hooks/test-slot.mjs";
-import { agencyBin } from "../helpers/hooks-fixture.mjs";
+import { mcaBin } from "../helpers/hooks-fixture.mjs";
 import { makeTempDir } from "../helpers/temp-dir.mjs";
 
 const root = makeTempDir("mca-slot-");
@@ -26,7 +26,7 @@ function fresh() {
   const dir = join(root, `case-${counter}`);
   const workspace = join(dir, "ws");
   mkdirSync(workspace, { recursive: true });
-  const env = { ...process.env, AGENCY_HOOKS_DIR: join(dir, "queue") };
+  const env = { ...process.env, MCA_HOOKS_DIR: join(dir, "queue") };
   const messages = [];
   return {
     dir,
@@ -139,7 +139,7 @@ test("an unreadable lock file is treated as stale only after its age", async () 
 
 test("the cli wraps a command, passes its exit code and rejects a missing command", () => {
   const s = fresh();
-  const base = [agencyBin, "test-slot", "--workspace", s.workspace];
+  const base = [mcaBin, "test-slot", "--workspace", s.workspace];
   const ran = spawnSync(
     process.execPath,
     [...base, "--", process.execPath, "-e", "process.exit(3)"],
@@ -151,5 +151,5 @@ test("the cli wraps a command, passes its exit code and rejects a missing comman
     env: s.env,
   });
   assert.equal(bare.status, 2);
-  assert.match(bare.stderr, /Usage: agency\.mjs test-slot/);
+  assert.match(bare.stderr, /Usage: mca\.mjs test-slot/);
 });

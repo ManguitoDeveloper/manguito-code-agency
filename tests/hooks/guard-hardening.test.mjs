@@ -123,7 +123,7 @@ const caseRows = [
   [".CLAUDE/Settings.json", `${ws}/.CLAUDE/Settings.json`],
   [".mcp.JSON", `${ws}/.mcp.JSON`],
   [".agents/KIT.LOCK.json", `${ws}/.agents/KIT.LOCK.json`],
-  [".agents/skills/Agency-plan", `${ws}/.agents/skills/Agency-plan/SKILL.md`],
+  [".agents/skills/Mca-plan", `${ws}/.agents/skills/Mca-plan/SKILL.md`],
   ["the engine folder", join(world.home, "ENGINE", "versions", "x.mjs")],
 ];
 

@@ -16,7 +16,7 @@ The full loop behind the short rule in `AGENTS.md`. The user gives requirements;
 - The plan's step table: `Step | Owner | Lane | Needs | Touches | Est.`, plus a critical-path line.
 - The planner assigns add-on roles only to steps that need them, and marks steps that need security, motion or a checker pass.
 - The human mirror (`templates/human-plan/`) is written by `doc-writer` right after the plan when `rules.workflow.humanPlanMirror` is on.
-- When the plan (and mirror) is ready, the lead asks for approval at once in the harness question tool: one tab per open question, then a `Plan` tab. See `agency-plan`. Any decision walk-through also uses tabs of up to 4, never one question per message.
+- When the plan (and mirror) is ready, the lead asks for approval at once in the harness question tool: one tab per open question, then a `Plan` tab. See `mca-plan`. Any decision walk-through also uses tabs of up to 4, never one question per message.
 - Only the owner's own Approve counts; a skipped or timed-out question is Not yet. No product code before approval.
 - Findings from later reviews are folded back into the plan, and the mirror is updated.
 
@@ -37,7 +37,7 @@ The full loop behind the short rule in `AGENTS.md`. The user gives requirements;
 6. `qa-engineer` runs the repo's full gate once. UI-only changes may skip this step.
 7. Reply `Ready for manual testing` only when every gate is green, no 🔴 is open and any required security pass says PASS.
 
-Design passes (improve how a screen, component or theme looks) run through the `agency-improve-design` skill: numbered rounds, before and after captures, an independent critic score, then this review.
+Design passes (improve how a screen, component or theme looks) run through the `mca-improve-design` skill: numbered rounds, before and after captures, an independent critic score, then this review.
 
 ## 5. Owner test and hand-off
 

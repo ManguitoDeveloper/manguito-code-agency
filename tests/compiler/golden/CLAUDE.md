@@ -1,4 +1,4 @@
-<!-- agency:begin -->
+<!-- mca:begin -->
 @AGENTS.md
 @.agents/memory/MEMORY.md
-<!-- agency:end -->
+<!-- mca:end -->

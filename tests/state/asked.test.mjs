@@ -21,19 +21,19 @@ function world(kit) {
 after(() => worlds.forEach((made) => made.cleanup()));
 
 const recorded = [
-  ["/agency-ship", { ship: "/agency-ship" }],
-  ["/agency-ship now", { ship: "/agency-ship" }],
-  ["```\ncode\n```\n/agency-ship", { ship: "/agency-ship" }],
-  ["```\ncode\n```\n\n/agency-ship now", { ship: "/agency-ship" }],
-  ["  /agency-ship", { ship: "/agency-ship" }],
+  ["/mca-ship", { ship: "/mca-ship" }],
+  ["/mca-ship now", { ship: "/mca-ship" }],
+  ["```\ncode\n```\n/mca-ship", { ship: "/mca-ship" }],
+  ["```\ncode\n```\n\n/mca-ship now", { ship: "/mca-ship" }],
+  ["  /mca-ship", { ship: "/mca-ship" }],
   ["please ship it", { ship: "ship it" }],
-  ["/agency-checkpoint", { checkpoint: "/agency-checkpoint" }],
-  ["/agency-draft now", { draft: "/agency-draft" }],
-  ["/agency-handoff", { handoff: "/agency-handoff" }],
-  ["/agency-cost", { cost: "/agency-cost" }],
-  ["/agency-park a new idea", { park: "/agency-park" }],
-  ["/agency-stop", { stop: "/agency-stop" }],
-  ["thanks\n/agency-stop", { stop: "/agency-stop" }],
+  ["/mca-checkpoint", { checkpoint: "/mca-checkpoint" }],
+  ["/mca-draft now", { draft: "/mca-draft" }],
+  ["/mca-handoff", { handoff: "/mca-handoff" }],
+  ["/mca-cost", { cost: "/mca-cost" }],
+  ["/mca-park a new idea", { park: "/mca-park" }],
+  ["/mca-stop", { stop: "/mca-stop" }],
+  ["thanks\n/mca-stop", { stop: "/mca-stop" }],
   ["ship it", { ship: "ship it" }],
   ["ok, ship it", { ship: "ship it" }],
   ["Yes please, push it.", { ship: "push it" }],
@@ -43,7 +43,7 @@ const recorded = [
   ["go draft pr", { draft: "draft pr" }],
   ["checkpoint", { checkpoint: "checkpoint" }],
   ["now commit this locally", { checkpoint: "commit this locally" }],
-  ["/agency-park ship it later", { park: "/agency-park" }],
+  ["/mca-park ship it later", { park: "/mca-park" }],
   ["ship it please", { ship: "ship it" }],
   ["ship it now", { ship: "ship it" }],
   ["ship it alpha", { ship: "ship it" }],
@@ -103,18 +103,18 @@ const ignored = [
   "please stop",
   "park this idea",
   "handoff",
-  "use /agency-ship when ready",
-  "the /agency-ship command",
-  "/agency-shipping",
-  "`/agency-stop`",
-  "```\n/agency-ship\n```",
-  "```js\nrun()\n/agency-ship now\n```",
-  "````\n/agency-ship\n````",
-  "~~~\n/agency-ship\n~~~",
-  "```\n/agency-ship",
-  '"\n/agency-ship\n"',
-  "\u201c\n/agency-ship\n\u201d",
-  "`\n/agency-ship\n`",
+  "use /mca-ship when ready",
+  "the /mca-ship command",
+  "/mca-shipping",
+  "`/mca-stop`",
+  "```\n/mca-ship\n```",
+  "```js\nrun()\n/mca-ship now\n```",
+  "````\n/mca-ship\n````",
+  "~~~\n/mca-ship\n~~~",
+  "```\n/mca-ship",
+  '"\n/mca-ship\n"',
+  "\u201c\n/mca-ship\n\u201d",
+  "`\n/mca-ship\n`",
   `${"a".repeat(4001)}\nship it`,
   "Ship tomorrow.",
   "ship soon",
@@ -281,13 +281,13 @@ test("a session id that is not a UUID is not trusted", () => {
 
 test("--json prints the verdict, intent and phrase", () => {
   const w = world();
-  w.say("/agency-stop");
+  w.say("/mca-stop");
   const { out } = w.ask("stop", { args: ["--json"] });
   assert.deepEqual(JSON.parse(out), {
     verdict: "ok",
     intent: "stop",
-    matched: "/agency-stop",
-    detail: 'stop ("/agency-stop")',
+    matched: "/mca-stop",
+    detail: 'stop ("/mca-stop")',
   });
 });
 
@@ -318,19 +318,19 @@ test("Antigravity ignores a record of another workspace", () => {
   second.say("ship it", {
     harness: "antigravity",
     session: "conv-1",
-    env: { AGENCY_HOOKS_DIR: first.hooksDir },
+    env: { MCA_HOOKS_DIR: first.hooksDir },
   });
   assert.equal(
     first.ask("ship", {
       session: "",
-      extraEnv: { AGENCY_HOOKS_DIR: first.hooksDir },
+      extraEnv: { MCA_HOOKS_DIR: first.hooksDir },
     }).code,
     1,
   );
   assert.equal(
     second.ask("ship", {
       session: "",
-      extraEnv: { AGENCY_HOOKS_DIR: first.hooksDir },
+      extraEnv: { MCA_HOOKS_DIR: first.hooksDir },
     }).code,
     0,
   );
@@ -338,7 +338,7 @@ test("Antigravity ignores a record of another workspace", () => {
 
 const switchedOff = [
   ["the gate is off", { gates: { ownerAsk: { enabled: false } } }, {}],
-  ["the skip variable is set", undefined, { AGENCY_SKIP_OWNER_ASK: "1" }],
+  ["the skip variable is set", undefined, { MCA_SKIP_OWNER_ASK: "1" }],
 ];
 
 for (const [name, kit, extraEnv] of switchedOff) {
@@ -441,6 +441,6 @@ for (const [name, argv] of usageCases) {
     const err = [];
     const code = runWith(w, argv, out, err);
     assert.equal(code, 2);
-    assert.match(err.join(""), /^Usage: agency\.mjs asked/);
+    assert.match(err.join(""), /^Usage: mca\.mjs asked/);
   });
 }

@@ -12,7 +12,7 @@ after(() => world.cleanup());
 const ws = world.workspace;
 const driver = guardDriver(world);
 const HARNESSES = harnessesFor(driver);
-const CLI = ".agents/core/bin/agency.mjs";
+const CLI = ".agents/core/bin/mca.mjs";
 const KIT = `${ws}/.agents/kit.json`;
 
 function table(title, rows) {

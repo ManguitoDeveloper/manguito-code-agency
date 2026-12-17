@@ -42,7 +42,7 @@ test("a dry run does not print the run line", async () => {
   assert.doesNotMatch(result.out, /Run the kit CLI with/);
 });
 
-test("unknown commands are forwarded to the workspace's agency.mjs", async () => {
+test("unknown commands are forwarded to the workspace's mca.mjs", async () => {
   await world.mca(quiet);
   const result = await world.mca(["sync"]);
   assert.equal(result.code, 0, result.err);
@@ -59,7 +59,7 @@ test("forwarding works from a child repo folder and in copy mode", async () => {
 
 test("copy mode: .agents/core runs sync on its own", async () => {
   await world.mca([...quiet, "--copy"]);
-  const script = `${world.ws}/.agents/core/bin/agency.mjs`;
+  const script = `${world.ws}/.agents/core/bin/mca.mjs`;
   assert.equal(lstatSync(`${world.ws}/.agents/core`).isSymbolicLink(), false);
   assert.equal(existsSync(`${world.ws}/.agents/workspace`), false);
   const run = spawnSync(process.execPath, [script, "sync"], {
@@ -80,7 +80,7 @@ test("forwarded exit codes and usage errors pass through", async () => {
   await world.mca(quiet);
   const result = await world.mca(["bogus"]);
   assert.equal(result.code, 2);
-  assert.match(result.err, /Usage: agency\.mjs sync/);
+  assert.match(result.err, /Usage: mca\.mjs sync/);
 });
 
 const usage = [

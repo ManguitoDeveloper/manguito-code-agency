@@ -3,7 +3,7 @@ import { spawnCommandSync } from "../spawn-command.mjs";
 export const MIN_EXEC_FORM_VERSION = "2.1.139";
 export const MIN_ON_FAILURE_VERSION = "2.1.295";
 
-const KIT_SCRIPT = "/.agents/core/bin/agency.mjs";
+const KIT_SCRIPT = "/.agents/core/bin/mca.mjs";
 const VERSION = /(\d+)\.(\d+)\.(\d+)/;
 const PROBE_TIMEOUT_MS = 3000;
 

@@ -55,7 +55,7 @@ export function makeE2eWorld(template, { workspace = "ws" } = {}) {
     PATH: emptyPath,
     HOME: home,
     MCA_ENGINE_HOME: engine,
-    AGENCY_HOOKS_DIR: hooksDir,
+    MCA_HOOKS_DIR: hooksDir,
   };
   const world = {
     box,
@@ -76,8 +76,8 @@ export function makeE2eWorld(template, { workspace = "ws" } = {}) {
         err: result.stderr,
       };
     },
-    agency(args, { cwd = ws } = {}) {
-      const bin = join(cwd, ".agents", "core", "bin", "agency.mjs");
+    kit(args, { cwd = ws } = {}) {
+      const bin = join(cwd, ".agents", "core", "bin", "mca.mjs");
       const result = spawnSync(process.execPath, [bin, ...args], {
         cwd,
         env,

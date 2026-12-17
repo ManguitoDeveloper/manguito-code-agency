@@ -8,7 +8,7 @@ import { useWorlds } from "../helpers/e2e-lifecycle.mjs";
 const open = useWorlds();
 
 const remember = (world, dir, name) =>
-  world.agency(
+  world.kit(
     [
       "memory",
       "add",
@@ -31,8 +31,8 @@ test("memory written in one workspace never shows up in another sharing the engi
   world.mca(quiet, { cwd: other });
   assert.equal(remember(world, world.ws, "first-note").code, 0);
   assert.equal(remember(world, other, "second-note").code, 0);
-  const listed = world.agency(["memory", "list"]);
-  const listedOther = world.agency(["memory", "list"], { cwd: other });
+  const listed = world.kit(["memory", "list"]);
+  const listedOther = world.kit(["memory", "list"], { cwd: other });
   assert.match(listed.out, /first-note/);
   assert.doesNotMatch(listed.out, /second-note/);
   assert.match(listedOther.out, /second-note/);

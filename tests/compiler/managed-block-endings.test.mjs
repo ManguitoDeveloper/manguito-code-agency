@@ -7,7 +7,7 @@ import {
 } from "../../payload/core/lib/compiler/managed-block.mjs";
 import { restoreMarkdown, stripBlock } from "../../src/installer/md-block.mjs";
 
-const block = "<!-- agency:begin -->\nbody\n<!-- agency:end -->";
+const block = "<!-- mca:begin -->\nbody\n<!-- mca:end -->";
 
 const endings = [
   ["LF", "\n"],
@@ -65,8 +65,8 @@ for (const [label, eol, trailing] of trailingRows) {
   test(`strip leaves no stray line after an end marker followed by ${label}`, () => {
     const original = inEnding("# Title\n\ntext\n", eol);
     const spaced = applyBlock(original, block).replace(
-      "agency:end -->",
-      `agency:end -->${trailing}`,
+      "mca:end -->",
+      `mca:end -->${trailing}`,
     );
     assert.equal(stripBlock(spaced), original);
   });

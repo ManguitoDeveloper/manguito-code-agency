@@ -58,7 +58,7 @@ const installCases = [
   ],
   [
     "MCA-78: a loop link in a skill folder",
-    [[".claude/skills/agency-setup", "."]],
+    [[".claude/skills/mca-setup", "."]],
     [],
     false,
     null,
@@ -111,7 +111,7 @@ for (const [label, links] of uninstallCases) {
     const result = runMcaProcess(world, ["uninstall", "--yes"]);
     assert.equal(result.timedOut, false);
     assert.equal(result.code, 0, result.err);
-    assert.match(result.out, /Skipped \.agents\/skills\/agency-/);
+    assert.match(result.out, /Skipped \.agents\/skills\/mca-/);
     assert.equal(enginesClean(world), true);
     assert.equal(world.exists(join(".agents", "kit.lock.json")), true);
   });

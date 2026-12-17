@@ -62,9 +62,16 @@ import {
   listSkills,
   loadCatalog,
   removeSkill,
+  retireSuperseded,
+  retiredNotice,
   selectAutoInstall,
   updateSkills,
 } from "./installer/skills.mjs";
+import {
+  collectProgramConsent,
+  parseAllowScripts,
+  recordProgramConsent,
+} from "./installer/consent-ask.mjs";
 import {
   removeEngine,
   uninstallWorkspace,
@@ -132,11 +139,13 @@ const COMMANDS = {
     "trust-kit-json": flag,
     permissions: text,
     "no-permissions": flag,
+    "allow-scripts": text,
   },
   upgrade: {
     engine: text,
     workspace: text,
     rollback: flag,
+    force: flag,
     yes: { ...flag, short: "y" },
   },
   update: {
@@ -144,7 +153,9 @@ const COMMANDS = {
     workspace: text,
     all: flag,
     rollback: flag,
+    force: flag,
     yes: { ...flag, short: "y" },
+    "allow-scripts": text,
   },
   uninstall: {
     workspace: text,
@@ -173,8 +184,9 @@ const USAGE = [
   "  init [--workspace <dir>] [--engine <dir>] [--yes] [--dry-run] [--copy]",
   "       [--harness claude,antigravity] [--allow-few-repos] [--no-third-party]",
   "       [--force] [--trust-kit-json] [--permissions on|off | --no-permissions]",
-  "  upgrade [--rollback [--yes]] [--engine <dir>] [--workspace <dir>]",
-  "  update [--all] [--yes] [--engine <dir>] [--workspace <dir>]",
+  "       [--allow-scripts <skill,...>]",
+  "  upgrade [--rollback [--yes]] [--force] [--engine <dir>] [--workspace <dir>]",
+  "  update [--all] [--yes] [--force] [--allow-scripts <skill,...>] [--engine <dir>] [--workspace <dir>]",
   "  uninstall [--yes] [--force] [--purge] [--remove-engine]",
   "            [--engine <dir> | --engine-dir <dir>]",
   "            [--workspace <dir>]",
@@ -265,7 +277,21 @@ function createIo(ctx) {
       resume();
     }
   };
-  return { out, err, banner, confirm, interactive, term, progress };
+  const ownTerminal =
+    interactive &&
+    (ctx.confirm !== undefined ||
+      ctx.interactive !== undefined ||
+      process.stdout.isTTY === true);
+  return {
+    out,
+    err,
+    banner,
+    confirm,
+    interactive,
+    ownTerminal,
+    term,
+    progress,
+  };
 }
 
 function engineFor({ opts, env, homedir, cwd, ws }) {
@@ -355,9 +381,20 @@ async function resolvePermissions({ opts, flagged, ws, analysis, io }) {
   return { state, store: state, detail: false };
 }
 
+function allowScriptsFlag(opts, io) {
+  const allow = parseAllowScripts(opts["allow-scripts"]);
+  if (allow.length > 0 && !io.ownTerminal) {
+    throw usageError(
+      "--allow-scripts needs a person at the keyboard: run it in your own terminal",
+    );
+  }
+  return allow;
+}
+
 async function commandInit(opts, ctx, io) {
   const { env, homedir, cwd } = ctx;
   const flagged = permissionsFlag(opts);
+  const allowScripts = allowScriptsFlag(opts, io);
   if (flagged === "on" && !io.interactive) {
     throw usageError(
       "--permissions on needs a person at the keyboard: run it in your own terminal",
@@ -495,6 +532,13 @@ async function commandInit(opts, ctx, io) {
     }
   }
   const fetcher = ctx.fetcher ?? createGitFetcher();
+  const consentAnswers = await collectProgramConsent(ws, entries, {
+    allow: allowScripts,
+    yes: Boolean(opts.yes),
+    ownTerminal: io.ownTerminal,
+    ask: io.confirm,
+    print: io.out,
+  });
   io.progress.plan(INIT_STEP_COUNT);
   const { session, installed } = await applyInit({
     workspace: ws,
@@ -516,7 +560,14 @@ async function commandInit(opts, ctx, io) {
     steps: io.progress,
     installSkills:
       entries.length > 0
-        ? (s, steps) => installAuto(s, entries, fetcher, steps)
+        ? async (s, steps) => {
+            for (const [skill, answer] of consentAnswers) {
+              recordProgramConsent(s.ws, skill, answer, io.out);
+            }
+            await installAuto(s, entries, fetcher, steps);
+            const catalog = loadCatalog(s.payloadRoot, kit, { trusted: true });
+            retireSuperseded(s, { catalog, print: io.out });
+          }
         : undefined,
   });
   if (installed.rotated !== null) {
@@ -653,6 +704,7 @@ async function commandUpgrade(opts, ctx, io) {
     expect,
     steps: io.progress,
     claudeVersion: detectClaudeVersion(ctx.pathOptions),
+    force: Boolean(opts.force),
   });
   printUpgrade(io, result, { rollback: Boolean(opts.rollback) });
   return result.workspaces.some((w) => w.status === "error") ? 1 : 0;
@@ -664,6 +716,7 @@ async function commandUpdate(opts, ctx, io) {
       "mca update has no --rollback; use mca upgrade --rollback",
     );
   }
+  const allowScripts = allowScriptsFlag(opts, io);
   const { env, homedir, cwd } = ctx;
   const packageRoot = ctx.packageRoot ?? defaultPackageRoot;
   const ws = optionalWorkspace(opts, cwd);
@@ -679,9 +732,12 @@ async function commandUpdate(opts, ctx, io) {
     workspace: ws,
     all: Boolean(opts.all),
     yes: Boolean(opts.yes),
+    force: Boolean(opts.force),
     platform: ctx.platform,
     claudeVersion: detectClaudeVersion(ctx.pathOptions),
     interactive: io.interactive,
+    ownTerminal: io.ownTerminal,
+    allowScripts,
     fetcher: ctx.fetcher ?? createGitFetcher(),
     io: {
       print: io.out,
@@ -888,6 +944,7 @@ async function commandSkills(opts, positionals, ctx, io) {
   const kit = effectiveKit(session.ws, session.payloadRoot);
   const catalog = loadCatalog(session.payloadRoot, kit, {
     trusted: isSealed(session.ws, session.manifest.inputs),
+    onRetired: retiredNotice(io.out),
   });
   const fetcher = ctx.fetcher ?? createGitFetcher();
   let pinnedDeclined = false;
@@ -994,7 +1051,7 @@ function forward(argv, ctx, io) {
     "payload",
     "core",
     "bin",
-    "agency.mjs",
+    "mca.mjs",
   );
   const run = spawnSync(process.execPath, [script, ...argv], {
     cwd: ctx.cwd,

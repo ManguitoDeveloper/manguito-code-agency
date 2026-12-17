@@ -39,7 +39,7 @@ for (const rel of [
   });
 }
 
-for (const rel of [".agents/core/bin/agency.mjs", ".agents/kit.lock.json"]) {
+for (const rel of [".agents/core/bin/mca.mjs", ".agents/kit.lock.json"]) {
   test(`MCA-60: ${rel} keeps the engine message`, () => {
     assert.match(
       reason(`${ws}/${rel}`),
@@ -50,7 +50,7 @@ for (const rel of [".agents/core/bin/agency.mjs", ".agents/kit.lock.json"]) {
 
 test("MCA-67: the moved-aside folder is protected", () => {
   assert.match(
-    reason(`${ws}/.agents/.removed/20260101T000000Z/core/bin/agency.mjs`),
+    reason(`${ws}/.agents/.removed/20260101T000000Z/core/bin/mca.mjs`),
     /read-only/,
   );
 });

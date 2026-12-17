@@ -258,10 +258,7 @@ test("a change older than every topic marks none stale", () => {
 
 test("the block message ends with the opt-out line", () => {
   const lines = parseOut(stop(world({}))).reason.split("\n");
-  assert.match(
-    lines.at(-1),
-    /gates\.checklist\.enabled.*AGENCY_SKIP_CHECKLIST=1/,
-  );
+  assert.match(lines.at(-1), /gates\.checklist\.enabled.*MCA_SKIP_CHECKLIST=1/);
 });
 
 test("an expired deadline fails open and a normal one finds the topic", () => {
@@ -303,7 +300,7 @@ test("the skip variable and subagents are never blocked", () => {
   const w = world({});
   assert.equal(
     w.run("claude", "stop", w.fixture("claude", "stop"), {
-      AGENCY_SKIP_CHECKLIST: "1",
+      MCA_SKIP_CHECKLIST: "1",
     }),
     "",
   );

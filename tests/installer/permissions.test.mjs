@@ -39,11 +39,12 @@ test("a workspace with no stacks gets only the kit and search rules", () => {
   const analysis = analyze();
   assert.deepEqual(kitRules(analysis), ["kit", "web-search"]);
   assert.deepEqual(analysis.items, [
-    "Bash(node .agents/core/bin/agency.mjs doctor)",
-    "Bash(node .agents/core/bin/agency.mjs report check *)",
-    "Bash(node .agents/core/bin/agency.mjs git check *)",
-    "Bash(node .agents/core/bin/agency.mjs asked *)",
-    "Bash(node .agents/core/bin/agency.mjs consent impeccable)",
+    "Bash(node .agents/core/bin/mca.mjs doctor)",
+    "Bash(node .agents/core/bin/mca.mjs report check *)",
+    "Bash(node .agents/core/bin/mca.mjs git check *)",
+    "Bash(node .agents/core/bin/mca.mjs asked *)",
+    "Bash(node .agents/core/bin/mca.mjs consent impeccable)",
+    "Bash(node .agents/core/bin/mca.mjs consent design-taste-frontend)",
     "WebSearch",
   ]);
 });
@@ -137,9 +138,7 @@ for (const [label, setup, rule, present] of SHAPES) {
 test("Windows adds a PowerShell twin for each command rule but not for WebSearch", () => {
   const items = analyze("win32").items;
   assert.ok(items.includes("WebSearch"));
-  assert.ok(
-    items.includes("PowerShell(node .agents/core/bin/agency.mjs doctor)"),
-  );
+  assert.ok(items.includes("PowerShell(node .agents/core/bin/mca.mjs doctor)"));
   assert.equal(items.includes("PowerShell(WebSearch)"), false);
   assert.equal(
     analyze("linux").items.some((r) => r.startsWith("PowerShell(")),
@@ -153,18 +152,18 @@ const ANTIGRAVITY = [
   ["win32", "pnpm run lint *", "command(regex:pnpm run lint( .*)?)"],
   [
     "win32",
-    "node .agents/core/bin/agency.mjs report check *",
-    "command(regex:node \\.agents/core/bin/agency\\.mjs report check( .*)?)",
+    "node .agents/core/bin/mca.mjs report check *",
+    "command(regex:node \\.agents/core/bin/mca\\.mjs report check( .*)?)",
   ],
   [
     "win32",
-    "node .agents/core/bin/agency.mjs git check *",
-    "command(regex:node \\.agents/core/bin/agency\\.mjs git check( .*)?)",
+    "node .agents/core/bin/mca.mjs git check *",
+    "command(regex:node \\.agents/core/bin/mca\\.mjs git check( .*)?)",
   ],
   [
     "win32",
-    "node .agents/core/bin/agency.mjs asked *",
-    "command(regex:node \\.agents/core/bin/agency\\.mjs asked( .*)?)",
+    "node .agents/core/bin/mca.mjs asked *",
+    "command(regex:node \\.agents/core/bin/mca\\.mjs asked( .*)?)",
   ],
   ["win32", "go test ./...", "command(regex:go test \\./\\.\\.\\.)"],
 ];
@@ -431,13 +430,11 @@ test("Windows init writes PowerShell twins and prints the regex Antigravity form
   const result = await world.mca(quiet, { platform: "win32" });
   assert.equal(result.code, 0, result.err);
   assert.ok(
-    allowOf(world).includes(
-      "PowerShell(node .agents/core/bin/agency.mjs doctor)",
-    ),
+    allowOf(world).includes("PowerShell(node .agents/core/bin/mca.mjs doctor)"),
   );
   assert.match(
     result.out,
-    /command\(regex:node \\\.agents\/core\/bin\/agency\\\.mjs report check\( \.\*\)\?\)/,
+    /command\(regex:node \\\.agents\/core\/bin\/mca\\\.mjs report check\( \.\*\)\?\)/,
   );
 });
 
@@ -456,7 +453,7 @@ test("permissions show lists kit rules, declined ones and the user's own count",
   const shown = await world.mca(["permissions", "show"]);
   assert.equal(shown.code, 0, shown.err);
   assert.match(shown.out, /^Permissions: on$/m);
-  assert.match(shown.out, /Allow rules the kit added \(5\):/);
+  assert.match(shown.out, /Allow rules the kit added \(6\):/);
   assert.match(
     shown.out,
     /Rules you removed, never added again \(1\):\n {2}WebSearch/,

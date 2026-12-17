@@ -12,7 +12,7 @@ import { formatChecks, hasFailure, runWorkspaceChecks } from "./index.mjs";
 
 const coreDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-export const usage = "agency.mjs doctor [--workspace <dir>]";
+export const usage = "mca.mjs doctor [--workspace <dir>]";
 
 function readLockFile(workspace, engineDirs) {
   const verified = readVerifiedLock(workspace, engineDirs);

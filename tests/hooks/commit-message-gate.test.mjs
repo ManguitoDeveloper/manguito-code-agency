@@ -526,7 +526,7 @@ test("a JS config with a side effect never runs inside the hook", () => {
   }
 });
 
-test("the opt-outs: gates.commitMessage.enabled and AGENCY_SKIP_COMMIT_MESSAGE", () => {
+test("the opt-outs: gates.commitMessage.enabled and MCA_SKIP_COMMIT_MESSAGE", () => {
   const off = commitWorld({
     kit: { gates: { commitMessage: { enabled: false } } },
   });
@@ -542,7 +542,7 @@ test("the opt-outs: gates.commitMessage.enabled and AGENCY_SKIP_COMMIT_MESSAGE",
     'git commit -m "Update stuff."',
     w.alpha,
     {
-      AGENCY_SKIP_COMMIT_MESSAGE: "1",
+      MCA_SKIP_COMMIT_MESSAGE: "1",
     },
   );
   assert.equal(skipped.decision, "pass");

@@ -19,7 +19,14 @@ import { isUnprintable } from "../../payload/core/lib/printable.mjs";
 import { listTree } from "./links.mjs";
 import { NAME_RE, claudeLink, skillRoot } from "./lock-guard.mjs";
 import { hashInput, isSealed } from "./surface.mjs";
-import { consentState } from "../../payload/core/lib/state/impeccable-consent.mjs";
+import {
+  consentState,
+  isGatedSkill,
+} from "../../payload/core/lib/state/program-consent.mjs";
+import {
+  frontmatterProblem,
+  stripFrontmatterKeys,
+} from "./program-frontmatter.mjs";
 import { plainSteps } from "./steps.mjs";
 import {
   KIT_REL,
@@ -37,6 +44,9 @@ const WEB_DEPS = ["react-dom", "vue", "svelte", "next", "vite"];
 const SKIPPED_DIRS = new Set(["node_modules", ".git"]);
 
 const PROGRAM_STATES = new Set(["installed", "withheld"]);
+const FRONTMATTER_KEY_RE = /^[a-z][a-z-]{0,31}$/;
+const HARD_MAX_FILES = 4000;
+const HARD_MAX_BYTES = 64 * 1024 * 1024;
 
 function invalid(message) {
   return new InstallerError("SKILL_INVALID", message);
@@ -101,7 +111,44 @@ export function validateEntry(entry, options) {
     commit: entry.commit,
     autoInstall: entry.autoInstall === true,
     program: validateProgram(entry),
+    programFrontmatter: validateFrontmatterKeys(entry),
+    supersedes: validateSupersedes(entry),
+    limits: validateLimits(entry.limits, entry.name),
   };
+}
+
+function validateFrontmatterKeys(entry) {
+  const keys = entry.programFrontmatter ?? [];
+  const ok =
+    Array.isArray(keys) &&
+    keys.length <= 4 &&
+    keys.every((key) => FRONTMATTER_KEY_RE.test(key));
+  if (!ok) throw invalid(`Invalid programFrontmatter for ${entry.name}`);
+  return keys;
+}
+
+function validateSupersedes(entry) {
+  const names = entry.supersedes ?? [];
+  const ok =
+    Array.isArray(names) &&
+    names.length <= 4 &&
+    names.every((name) => NAME_RE.test(name) && name !== entry.name);
+  if (!ok) throw invalid(`Invalid supersedes for ${entry.name}`);
+  return names;
+}
+
+export function validateLimits(limits, name = "skill") {
+  if (limits === undefined || limits === null) return null;
+  const ok =
+    typeof limits === "object" &&
+    Number.isInteger(limits.maxFiles) &&
+    Number.isInteger(limits.maxBytes) &&
+    limits.maxFiles > 0 &&
+    limits.maxBytes > 0 &&
+    limits.maxFiles <= HARD_MAX_FILES &&
+    limits.maxBytes <= HARD_MAX_BYTES;
+  if (!ok) throw invalid(`Invalid size limits for ${name}`);
+  return { maxFiles: limits.maxFiles, maxBytes: limits.maxBytes };
 }
 
 function validProgramPath(item) {
@@ -125,8 +172,8 @@ function validateProgram(entry) {
 const isProgramPath = (rel, program) =>
   program.some((prefix) => rel.startsWith(prefix));
 
-export function programIsAllowed(workspace) {
-  return consentState(workspace) === "allowed";
+export function programIsAllowed(workspace, skill) {
+  return isGatedSkill(skill) && consentState(workspace, skill) === "allowed";
 }
 
 export function recordedProgram(owned, program) {
@@ -162,11 +209,27 @@ function sameSkill(a, b) {
   );
 }
 
+const NO_PROGRAM = {
+  program: [],
+  programFrontmatter: [],
+  supersedes: [],
+  limits: null,
+};
+
 export const PINNED_NOTE = "(pinned by kit.json, not the catalog)";
 export const PINNED_INTERACTIVE_NOTE =
   "Note: skills pinned by kit.json need an interactive run; --yes does not accept them.";
 
-export function loadCatalog(payloadRoot, kit, { trusted = false } = {}) {
+export function retiredNotice(print) {
+  return (name, successor) =>
+    print(`${name}: listed in kit.json but replaced by ${successor}; ignored`);
+}
+
+export function loadCatalog(
+  payloadRoot,
+  kit,
+  { trusted = false, onRetired = null } = {},
+) {
   const extra = kit.skills?.thirdParty?.entries ?? [];
   const shippedByName = new Map(
     readShipped(payloadRoot).map((entry) => [entry.name, entry]),
@@ -184,7 +247,7 @@ export function loadCatalog(payloadRoot, kit, { trusted = false } = {}) {
     seen.add(parsed.name);
     const shipped = shippedByName.get(parsed.name);
     if (shipped === undefined) {
-      merged.set(parsed.name, { ...parsed, default: false, program: [] });
+      merged.set(parsed.name, { ...parsed, default: false, ...NO_PROGRAM });
     } else if (trusted) {
       const same = sameSkill(shipped, parsed);
       merged.set(parsed.name, {
@@ -192,6 +255,9 @@ export function loadCatalog(payloadRoot, kit, { trusted = false } = {}) {
         default: same && shipped.default,
         pinned: !same,
         program: shipped.program,
+        programFrontmatter: shipped.programFrontmatter,
+        supersedes: shipped.supersedes,
+        limits: shipped.limits,
       });
     } else {
       merged.set(parsed.name, {
@@ -201,7 +267,18 @@ export function loadCatalog(payloadRoot, kit, { trusted = false } = {}) {
       });
     }
   }
-  return [...merged.values()].sort((a, b) => byName(a.name, b.name));
+  const retired = new Set(
+    [...shippedByName.values()].flatMap((entry) => entry.supersedes),
+  );
+  if (onRetired !== null) {
+    for (const name of seen) {
+      const successor = successorOf([...shippedByName.values()], name);
+      if (successor !== undefined) onRetired(name, successor.name);
+    }
+  }
+  return [...merged.values()]
+    .filter((entry) => !retired.has(entry.name))
+    .sort((a, b) => byName(a.name, b.name));
 }
 
 function readJsonSafe(path) {
@@ -267,6 +344,7 @@ export function selectAutoInstall({ catalog, stacks, kit, manifest }) {
   if (kit.skills?.thirdParty?.autoInstall === false) return [];
   return catalog.filter((entry) => {
     if (!entry.autoInstall) return false;
+    if (declinedViaPredecessor(kit, entry)) return false;
     const wanted =
       entry.default || entry.stacks.some((stack) => stacks.includes(stack));
     if (!wanted) return false;
@@ -293,6 +371,7 @@ export function pendingOffers({
     if (manifest.thirdPartyGet(shipped.name)) continue;
     const current = catalog.find((entry) => entry.name === shipped.name);
     if (current.autoInstall !== true) continue;
+    if (declinedViaPredecessor(kit, current)) continue;
     const kind = shipped.default ? "default" : "stack";
     if (sameSkill(current, shipped)) {
       offers.push({ ...shipped, kind, pinned: false });
@@ -391,7 +470,7 @@ export function createGitFetcher({
   };
   const remote = (repo) => `${remoteBase}${repo}.git`;
   return {
-    async fetch({ repo, path, commit }) {
+    async fetch({ repo, path, commit, limits: override = null }) {
       validateRepo(repo);
       validatePath(path, { allowEmpty: true });
       validateCommit(commit);
@@ -419,7 +498,11 @@ export function createGitFetcher({
           "--detach",
           "FETCH_HEAD",
         ]);
-        return collectFetched(dir, path, limits);
+        return collectFetched(
+          dir,
+          path,
+          validateLimits(override, repo) ?? limits,
+        );
       } catch (error) {
         if (error.code === "GIT_FAILED") {
           throw fetchFailed(repo, commit, error.message);
@@ -523,18 +606,50 @@ function isOwnClaudeLink(ws, link, dest) {
 }
 
 function withheldNotice(name) {
-  return `${name}: its program (scripts) is not installed until you allow it; run agency.mjs consent impeccable allow in your own terminal, then mca update`;
+  return `${name}: its program (scripts) is not installed until you allow it; run mca.mjs consent ${name} allow in your own terminal, then mca update`;
+}
+
+const SKILL_FILE = "SKILL.md";
+
+function withholdContent(file, keys) {
+  if (file.path !== SKILL_FILE || keys.length === 0) return file;
+  return { ...file, content: stripFrontmatterKeys(file.content, keys) };
+}
+
+function shapeFiles(ws, entry, allFiles) {
+  const program = entry.program ?? [];
+  const withhold = program.length > 0 && !programIsAllowed(ws, entry.name);
+  if (!withhold) return { withhold, files: allFiles, problem: null };
+  const keys = entry.programFrontmatter ?? [];
+  const skillFile = allFiles.find((file) => file.path === SKILL_FILE);
+  const problem =
+    skillFile === undefined
+      ? null
+      : frontmatterProblem(skillFile.content, keys);
+  const files = allFiles
+    .filter((file) => !isProgramPath(file.path, program))
+    .map((file) => withholdContent(file, keys));
+  return { withhold, files, problem };
+}
+
+function refuseUnreadable(report, rel, problem) {
+  report.skip(
+    rel,
+    `${problem}; refused while its program is withheld, the previous install stays`,
+    true,
+  );
 }
 
 export function installFetched(session, entry, allFiles) {
   const { ws, confinement, manifest, report } = session;
   assertFileShape(allFiles);
   const program = entry.program ?? [];
-  const withhold = program.length > 0 && !programIsAllowed(ws);
-  const files = withhold
-    ? allFiles.filter((file) => !isProgramPath(file.path, program))
-    : allFiles;
+  const { withhold, files, problem } = shapeFiles(ws, entry, allFiles);
   const dest = skillRoot(entry.name);
+  if (problem !== null) {
+    refuseUnreadable(report, `${dest}/${SKILL_FILE}`, problem);
+    return false;
+  }
   const owned = manifest.thirdPartyGet(entry.name);
   const taken = lstatSync(join(ws, dest), { throwIfNoEntry: false });
   let flag = taken === undefined ? "wx" : "w";
@@ -695,6 +810,7 @@ export async function installAuto(
             repo: entry.repo,
             path: entry.path,
             commit: entry.commit,
+            limits: entry.limits,
           });
           installFetched(session, entry, files);
         },
@@ -793,8 +909,10 @@ export async function addSkill(
       },
       { allowEmpty: true },
     );
-    entry.program =
-      catalog.find((item) => item.name === entry.name)?.program ?? [];
+    const shipped = catalog.find((item) => item.name === entry.name);
+    entry.program = shipped?.program ?? [];
+    entry.programFrontmatter = shipped?.programFrontmatter ?? [];
+    entry.limits = shipped?.limits ?? null;
     const ok = await confirm(
       `Install ${entry.name} from ${entry.repo}@${commit.slice(0, 8)} (license unknown, check the source)?`,
     );
@@ -818,6 +936,7 @@ export async function addSkill(
       repo: entry.repo,
       path: entry.path,
       commit: entry.commit,
+      limits: entry.limits,
     }),
   );
   const done = await steps.step(`Installing ${entry.name}`, () =>
@@ -856,15 +975,71 @@ export async function updateSkills(
   steps.add(owned.length);
   let updated = 0;
   for (const item of owned) {
-    const applied = await steps.step(`Checking ${item.name}`, () =>
-      updateOne(session, { item, catalog, fetcher, confirm, print }),
-    );
+    const successor = successorOf(catalog, item.name);
+    const applied = await steps.step(`Checking ${item.name}`, () => {
+      if (successor === undefined) {
+        return updateOne(session, { item, catalog, fetcher, confirm, print });
+      }
+      print(`${item.name}: superseded by ${successor.name}, not checked`);
+      return false;
+    });
     if (applied) updated += 1;
   }
   return updated;
 }
 
-function withholdProgram(session, owned, program) {
+function successorOf(catalog, name) {
+  return catalog.find((entry) => entry.supersedes?.includes(name));
+}
+
+export function retireSuperseded(session, { catalog, print }) {
+  let retired = 0;
+  for (const owned of session.manifest.thirdPartyList()) {
+    const successor = successorOf(catalog, owned.name);
+    if (successor === undefined) continue;
+    if (!session.manifest.thirdPartyGet(successor.name)) continue;
+    if (!removeInstalled(session, owned)) continue;
+    print(`${owned.name}: replaced by ${successor.name}`);
+    retired += 1;
+  }
+  return retired;
+}
+
+export function declinedViaPredecessor(kit, entry) {
+  const listed = kit.skills?.thirdParty?.entries ?? [];
+  return listed.some(
+    (item) =>
+      entry.supersedes?.includes(item.name) && item.autoInstall === false,
+  );
+}
+
+function skillFileRel(owned) {
+  return `${skillRoot(owned.name)}/${SKILL_FILE}`;
+}
+
+function withholdSkillFile(session, owned, keys, hashes) {
+  const rel = skillFileRel(owned);
+  const abs = join(session.ws, rel);
+  const present = lstatSync(abs, { throwIfNoEntry: false });
+  if (keys.length === 0 || present === undefined || !present.isFile()) return;
+  const current = readFileSync(abs);
+  const problem = frontmatterProblem(current, keys);
+  if (problem !== null) {
+    session.report.skip(
+      rel,
+      `${problem}; left as it is, check it by hand`,
+      true,
+    );
+    return;
+  }
+  const stripped = stripFrontmatterKeys(current, keys);
+  if (stripped === current) return;
+  if (hashes[rel] !== sha256(current)) moveAside(session, rel);
+  session.confinement.writeFile(rel, stripped);
+  hashes[rel] = sha256(stripped);
+}
+
+function withholdProgram(session, owned, program, keys) {
   const { ws, locked, manifest, report } = session;
   const root = `${skillRoot(owned.name)}/`;
   const dropped = owned.files.filter(
@@ -886,6 +1061,7 @@ function withholdProgram(session, owned, program) {
       ([rel]) => !dropped.includes(rel),
     ),
   );
+  withholdSkillFile(session, owned, keys, hashes);
   manifest.thirdPartyUpsert({
     ...owned,
     files: owned.files.filter((file) => !dropped.includes(file)),
@@ -901,11 +1077,14 @@ async function installProgram(session, { owned, base, program, fetcher }) {
     repo: owned.repo,
     path: base.path,
     commit: owned.commit,
+    limits: base.limits,
   });
   assertFileShape(fetched);
   const dest = skillRoot(owned.name);
   const files = [...owned.files];
   const hashes = { ...owned.hashes };
+  const original = restorableSkillFile(session, owned, base, fetched);
+  if (original === false) return;
   let complete = true;
   for (const file of fetched.filter((item) =>
     isProgramPath(item.path, program),
@@ -923,6 +1102,10 @@ async function installProgram(session, { owned, base, program, fetcher }) {
     files.push(rel);
     hashes[rel] = sha256(file.content);
   }
+  if (original !== null) {
+    confinement.writeFile(skillFileRel(owned), original.content);
+    hashes[skillFileRel(owned)] = sha256(original.content);
+  }
   manifest.thirdPartyUpsert({
     ...owned,
     files,
@@ -932,19 +1115,59 @@ async function installProgram(session, { owned, base, program, fetcher }) {
   report.change("update", dest, "program installed");
 }
 
+function restorableSkillFile(session, owned, base, fetched) {
+  const keys = base.programFrontmatter ?? [];
+  if (keys.length === 0) return null;
+  const rel = skillFileRel(owned);
+  const abs = join(session.ws, rel);
+  const present = lstatSync(abs, { throwIfNoEntry: false });
+  if (present === undefined || !present.isFile()) return null;
+  if (sha256(readFileSync(abs)) !== owned.hashes?.[rel]) {
+    session.report.skip(
+      rel,
+      "edited locally; the program and its hook stay withheld",
+      true,
+    );
+    return false;
+  }
+  return fetched.find((file) => file.path === SKILL_FILE) ?? null;
+}
+
+function enforceWithheld(session, item, base) {
+  const root = skillRoot(item.name);
+  for (const prefix of base.program) {
+    const rel = `${root}/${prefix.slice(0, -1)}`;
+    const present = lstatSync(join(session.ws, rel), {
+      throwIfNoEntry: false,
+    });
+    if (present !== undefined) moveAside(session, rel);
+  }
+  const hashes = { ...item.hashes };
+  withholdSkillFile(session, item, base.programFrontmatter ?? [], hashes);
+  const rel = skillFileRel(item);
+  if (item.program === "withheld" && hashes[rel] === item.hashes?.[rel]) {
+    return;
+  }
+  session.manifest.thirdPartyUpsert({ ...item, hashes, program: "withheld" });
+}
+
 async function reconcileProgram(session, { item, base, fetcher }) {
   const program = base?.program ?? [];
   if (program.length === 0) return;
-  const want = programIsAllowed(session.ws) ? "installed" : "withheld";
+  const want = programIsAllowed(session.ws, item.name)
+    ? "installed"
+    : "withheld";
   const have = recordedProgram(item, program);
   if (want === have) {
-    if (item.program !== want) {
+    if (want === "withheld") enforceWithheld(session, item, base);
+    else if (item.program !== want) {
       session.manifest.thirdPartyUpsert({ ...item, program: want });
     }
     return;
   }
-  if (want === "withheld") withholdProgram(session, item, program);
-  else await installProgram(session, { owned: item, base, program, fetcher });
+  if (want === "withheld") {
+    withholdProgram(session, item, program, base.programFrontmatter ?? []);
+  } else await installProgram(session, { owned: item, base, program, fetcher });
 }
 
 async function updateOne(session, { item, catalog, fetcher, confirm, print }) {
@@ -967,8 +1190,14 @@ async function updateOne(session, { item, catalog, fetcher, confirm, print }) {
     repo: next.repo,
     path: next.path,
     commit: head,
+    limits: next.limits,
   });
-  const diff = summarize(join(session.ws, skillRoot(item.name)), files);
+  const shaped = shapeFiles(session.ws, next, files);
+  if (shaped.problem !== null) {
+    refuseUnreadable(session.report, skillFileRel(item), shaped.problem);
+    return false;
+  }
+  const diff = summarize(join(session.ws, skillRoot(item.name)), shaped.files);
   print(
     `${item.name}: ${item.commit.slice(0, 8)} -> ${head.slice(0, 8)} (${diff.added.length} added, ${diff.changed.length} changed, ${diff.removed.length} removed)`,
   );
@@ -1001,7 +1230,7 @@ function entryFields(entry) {
 export function removeSkill(session, { name, catalog }) {
   const owned = session.manifest.thirdPartyGet(name);
   const base = catalog.find((entry) => entry.name === name);
-  if (!owned && !base) {
+  if (!owned && !base && successorOf(catalog, name) === undefined) {
     throw new InstallerError(
       "SKILL_NOT_INSTALLED",
       `${name} is not a kit-installed skill`,
@@ -1010,5 +1239,9 @@ export function removeSkill(session, { name, catalog }) {
   if (owned) removeInstalled(session, owned);
   if (base)
     upsertKitEntry(session, { ...entryFields(base), autoInstall: false });
+  const successor = successorOf(catalog, name);
+  if (successor !== undefined) {
+    upsertKitEntry(session, { ...entryFields(successor), autoInstall: false });
+  }
   return { installed: owned !== undefined && owned !== null };
 }

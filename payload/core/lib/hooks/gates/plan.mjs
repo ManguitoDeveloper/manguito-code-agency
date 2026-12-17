@@ -51,7 +51,7 @@ export const plan = {
       if (plansCover(plans, rel, windowDays)) continue;
       return {
         action: "warn",
-        message: `Plan-first reminder: editing source (${rel}) but no plan in ${plansDir} names this file and none was updated in the last ${windowDays} days. Non-trivial work is planned and approved first; set AGENCY_SKIP_PLAN=1 for a trivial one-liner.`,
+        message: `Plan-first reminder: editing source (${rel}) but no plan in ${plansDir} names this file and none was updated in the last ${windowDays} days. Non-trivial work is planned and approved first; set MCA_SKIP_PLAN=1 for a trivial one-liner.`,
       };
     }
     return null;

@@ -99,7 +99,7 @@ test("--copy installs real files instead of links", () => {
   world.mca([...quiet, "--copy"]);
   const core = join(world.ws, ".agents", "core");
   assert.equal(lstatSync(core).isSymbolicLink(), false);
-  assert.equal(existsSync(join(core, "bin", "agency.mjs")), true);
+  assert.equal(existsSync(join(core, "bin", "mca.mjs")), true);
   const lock = world.readJson(join(world.ws, ".agents", "kit.lock.json"));
   assert.equal(
     lock.entries.find((e) => e.path === ".agents/core").mode,

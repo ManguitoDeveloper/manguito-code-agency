@@ -19,7 +19,7 @@ import {
 } from "./check.mjs";
 import { isBranchName } from "./repo.mjs";
 
-export const usage = `agency.mjs git check <repo> --for <${MODES.join("|")}> [--base <branch>] [--workspace <dir>]\n       agency.mjs git check <repo> --for ${COMMIT_MODE} --message-file <file> [--workspace <dir>]\n       agency.mjs git redact <file> [--workspace <dir>]`;
+export const usage = `mca.mjs git check <repo> --for <${MODES.join("|")}> [--base <branch>] [--workspace <dir>]\n       mca.mjs git check <repo> --for ${COMMIT_MODE} --message-file <file> [--workspace <dir>]\n       mca.mjs git redact <file> [--workspace <dir>]`;
 
 const MAX_FILE_BYTES = 64 * 1024;
 const MAX_REDACT_LINES = 200;

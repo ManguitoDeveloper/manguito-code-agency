@@ -163,6 +163,39 @@ describe("nested shell walk keeps every 0.2.0 deny", () => {
   }
 });
 
+describe("a shell without functions does not leave on return", () => {
+  const body = "function f { cd nosuch || return; cd nosuch | rm -rf *; }; f";
+  const rows = [
+    ["bash", "bash", "pass"],
+    ["zsh", "zsh", "pass"],
+    ["ksh", "ksh", "pass"],
+    ["csh", "csh", "deny"],
+    ["tcsh", "tcsh", "deny"],
+    ["su", "su root", "deny"],
+    ["runuser", "runuser root", "deny"],
+  ];
+  for (const [name, program, expected] of rows) {
+    test(`${name} -c judges the function form as ${expected}`, () => {
+      assert.equal(shell(`${program} -c '${body}'`, alpha), expected);
+      assert.equal(powershell(`${program} -c '${body}'`, alpha), expected);
+      assert.equal(
+        antigravity(`${program} -c '${body}'`),
+        expected === "pass" ? "allow" : "deny",
+      );
+    });
+  }
+
+  test("a POSIX shell inside csh keeps its functions", () => {
+    assert.equal(shell(`csh -c "bash -c '${body}'"`, alpha), "pass");
+    assert.equal(powershell(`csh -c "bash -c '${body}'"`, alpha), "pass");
+  });
+
+  test("csh inside a POSIX shell loses them again", () => {
+    assert.equal(shell(`bash -c "csh -c '${body}'"`, alpha), "deny");
+    assert.equal(powershell(`bash -c "csh -c '${body}'"`, alpha), "deny");
+  });
+});
+
 describe("nested shell walk is linear", () => {
   const repeated = (tokens, size) => {
     const copies = Math.ceil(size / tokens.length);

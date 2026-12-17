@@ -201,7 +201,7 @@ function slashIntents(head) {
   const visible = dropQuoted(dropFenced(head).toLowerCase());
   const lines = visible.split("\n").map((line) => line.trimStart());
   return INTENTS.filter((intent) => {
-    const command = `/agency-${intent}`;
+    const command = `/mca-${intent}`;
     return lines.some((line) => {
       if (!line.startsWith(command)) return false;
       return line.length === command.length || /\s/.test(line[command.length]);
@@ -267,8 +267,7 @@ export function classifyMessage(message, extraPhrases = null, repoNames = []) {
     .replace(INVISIBLE, "");
   const repos = repoWords(repoNames);
   const matched = {};
-  for (const intent of slashIntents(head))
-    matched[intent] = `/agency-${intent}`;
+  for (const intent of slashIntents(head)) matched[intent] = `/mca-${intent}`;
   const sentences = imperatives(head);
   const plain = [];
   for (const intent of Object.keys(PLAIN_PHRASES)) {
@@ -469,7 +468,7 @@ export function askedVerdict(
   { env, workspace, kit, now = Date.now() },
 ) {
   const off =
-    kit?.gates?.ownerAsk?.enabled !== true || env.AGENCY_SKIP_OWNER_ASK === "1";
+    kit?.gates?.ownerAsk?.enabled !== true || env.MCA_SKIP_OWNER_ASK === "1";
   if (off) {
     return {
       verdict: "warn",

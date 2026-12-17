@@ -1,5 +1,7 @@
 export const HOOK_TIMEOUT_SECONDS = 5;
 
+export const HOOK_SCRIPT = ".agents/core/bin/mca.mjs";
+
 export const toolEvents = new Set(["PreToolUse", "PostToolUse"]);
 
 export const matcherKinds = {

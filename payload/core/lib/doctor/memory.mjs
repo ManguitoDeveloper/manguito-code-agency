@@ -14,7 +14,7 @@ export function checkMemory(add, { ws, kit }) {
   const problems = [];
   if (entriesNewerThanIndex(paths)) {
     problems.push(
-      "MEMORY.md is older than its entries; run agency.mjs memory rebuild",
+      "MEMORY.md is older than its entries; run mca.mjs memory rebuild",
     );
   }
   const lock = lockState(join(paths.dir, ".lock"), { staleMs: LOCK_STALE_MS });

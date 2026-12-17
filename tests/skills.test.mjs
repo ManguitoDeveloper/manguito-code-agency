@@ -11,44 +11,39 @@ const catalog = JSON.parse(
 );
 
 const expectedSkills = [
-  "agency-accessibility",
-  "agency-checkpoint",
-  "agency-cost",
-  "agency-doctor",
-  "agency-draft",
-  "agency-explore",
-  "agency-good-morning",
-  "agency-handoff",
-  "agency-human-plan",
-  "agency-improve-design",
-  "agency-markup",
-  "agency-memory",
-  "agency-park",
-  "agency-plan",
-  "agency-report",
-  "agency-review",
-  "agency-review-motion",
-  "agency-see-ya",
-  "agency-setup",
-  "agency-ship",
-  "agency-stop",
-  "agency-test",
-  "agency-visual-qa",
+  "mca-accessibility",
+  "mca-checkpoint",
+  "mca-cost",
+  "mca-doctor",
+  "mca-draft",
+  "mca-explore",
+  "mca-good-morning",
+  "mca-handoff",
+  "mca-human-plan",
+  "mca-improve-design",
+  "mca-markup",
+  "mca-memory",
+  "mca-park",
+  "mca-plan",
+  "mca-report",
+  "mca-review",
+  "mca-review-motion",
+  "mca-see-ya",
+  "mca-setup",
+  "mca-ship",
+  "mca-stop",
+  "mca-test",
+  "mca-visual-qa",
 ];
-const ownerOnly = [
-  "agency-handoff",
-  "agency-cost",
-  "agency-park",
-  "agency-stop",
-];
+const ownerOnly = ["mca-handoff", "mca-cost", "mca-park", "mca-stop"];
 const askingSkills = [
-  ["agency-checkpoint", "checkpoint"],
-  ["agency-cost", "cost"],
-  ["agency-draft", "draft"],
-  ["agency-handoff", "handoff"],
-  ["agency-park", "park"],
-  ["agency-ship", "ship"],
-  ["agency-stop", "stop"],
+  ["mca-checkpoint", "checkpoint"],
+  ["mca-cost", "cost"],
+  ["mca-draft", "draft"],
+  ["mca-handoff", "handoff"],
+  ["mca-park", "park"],
+  ["mca-ship", "ship"],
+  ["mca-stop", "stop"],
 ];
 const requiredHeadings = ["When to use", "Steps"];
 const stackTags = ["expo", "react-native", "web-ui", "ui"];
@@ -74,9 +69,9 @@ test("the skill set is exactly the expected one", () => {
   assert.deepEqual([...folders].sort(), expectedSkills);
 });
 
-test("every skill name starts with the agency prefix", () => {
+test("every skill name starts with the mca prefix", () => {
   for (const folder of folders) {
-    assert.match(folder, /^agency-[a-z]+(-[a-z]+)*$/);
+    assert.match(folder, /^mca-[a-z]+(-[a-z]+)*$/);
   }
 });
 
@@ -122,14 +117,14 @@ for (const [folder, intent] of askingSkills) {
   test(`skill ${folder} starts with the owner check`, () => {
     const { body } = loadSkill(folder);
     const first = body.split("\n").find((line) => line.startsWith("1. "));
-    assert.ok(first.includes(`agency.mjs asked ${intent}`));
-    assert.ok(first.includes(`/agency-${intent}`));
+    assert.ok(first.includes(`mca.mjs asked ${intent}`));
+    assert.ok(first.includes(`/mca-${intent}`));
   });
 }
 
 const gitSkillText = [
   [
-    "agency-ship",
+    "mca-ship",
     [
       "git -C <repo> push -u <remote> <branch>",
       "--body-file",
@@ -146,7 +141,7 @@ const gitSkillText = [
     [],
   ],
   [
-    "agency-draft",
+    "mca-draft",
     [
       "gh pr create --draft",
       "--body-file",
@@ -163,7 +158,7 @@ const gitSkillText = [
     ["--add-reviewer", "--reviewer <", "gh pr ready <n>"],
   ],
   [
-    "agency-checkpoint",
+    "mca-checkpoint",
     [
       "commit -F",
       "chore: checkpoint <step id> <step title>",
@@ -185,11 +180,11 @@ for (const [folder, included, excluded] of gitSkillText) {
   });
 }
 
-const COMMIT_CHECK = "agency.mjs git check <repo> --for commit --message-file";
+const COMMIT_CHECK = "mca.mjs git check <repo> --for commit --message-file";
 const commitCheckRows = [
-  ["agency-checkpoint", ["COMMIT_MSG"], ["PR_TITLE"]],
-  ["agency-draft", ["COMMIT_MSG", "PR_TITLE"], []],
-  ["agency-ship", ["COMMIT_MSG", "PR_TITLE"], []],
+  ["mca-checkpoint", ["COMMIT_MSG"], ["PR_TITLE"]],
+  ["mca-draft", ["COMMIT_MSG", "PR_TITLE"], []],
+  ["mca-ship", ["COMMIT_MSG", "PR_TITLE"], []],
 ];
 
 for (const [folder, files, absent] of commitCheckRows) {
@@ -216,7 +211,7 @@ for (const [folder, files, absent] of commitCheckRows) {
 }
 
 test("the checkpoint skill repairs its header once, in a fixed order, then asks", () => {
-  const { body } = loadSkill("agency-checkpoint");
+  const { body } = loadSkill("mca-checkpoint");
   const order = [
     "repair the header once",
     "the type",
@@ -234,7 +229,7 @@ test("the checkpoint skill repairs its header once, in a fixed order, then asks"
 });
 
 test("the three git skills never stage everything and never skip hooks", () => {
-  for (const folder of ["agency-ship", "agency-draft", "agency-checkpoint"]) {
+  for (const folder of ["mca-ship", "mca-draft", "mca-checkpoint"]) {
     const { body } = loadSkill(folder);
     assert.ok(body.includes("Never `-A`, `.` or a folder"), folder);
     assert.ok(!body.includes("add -A"), folder);
@@ -244,9 +239,9 @@ test("the three git skills never stage everything and never skip hooks", () => {
 
 test("the descriptions of the three plain-word skills name their trigger words", () => {
   const words = {
-    "agency-checkpoint": ['"checkpoint"', '"commit this locally"'],
-    "agency-draft": ['"make a draft"', '"draft pr"'],
-    "agency-ship": ['"ship it"', '"push it"', '"open the PR"'],
+    "mca-checkpoint": ['"checkpoint"', '"commit this locally"'],
+    "mca-draft": ['"make a draft"', '"draft pr"'],
+    "mca-ship": ['"ship it"', '"push it"', '"open the PR"'],
   };
   for (const [folder, triggers] of Object.entries(words)) {
     const { data } = loadSkill(folder);
@@ -279,7 +274,7 @@ test("see-ya and handoff share the brief template", () => {
   ]) {
     assert.ok(template.includes(`## ${heading}\n`), heading);
   }
-  for (const folder of ["agency-see-ya", "agency-handoff"]) {
+  for (const folder of ["mca-see-ya", "mca-handoff"]) {
     assert.ok(
       loadSkill(folder).text.includes(".agents/core/templates/see-ya/brief.md"),
     );
@@ -287,7 +282,7 @@ test("see-ya and handoff share the brief template", () => {
 });
 
 test("stop and see-ya name the same tools and status word", () => {
-  for (const folder of ["agency-stop", "agency-see-ya"]) {
+  for (const folder of ["mca-stop", "mca-see-ya"]) {
     const { text } = loadSkill(folder);
     for (const word of ["TaskStop", "manage_task", "stopped ("]) {
       assert.ok(text.includes(word), `${folder} lacks ${word}`);
@@ -296,7 +291,7 @@ test("stop and see-ya name the same tools and status word", () => {
 });
 
 test("a handoff brief stays off the pile", () => {
-  const { text } = loadSkill("agency-handoff");
+  const { text } = loadSkill("mca-handoff");
   assert.ok(text.includes(".agents/state/see-ya/handoff/"));
   assert.ok(text.includes("kind: handoff"));
 });
@@ -325,7 +320,7 @@ test("diagram-design is the only default skill, pinned and licensed", () => {
       ],
     ],
   );
-  assert.equal(defaults[0].commit, "c3865e1ff9fad11172e1fc3316ce6b30112c878e");
+  assert.equal(defaults[0].commit, "f2013f5efdaedc65706aaf4fecedce7687c1223e");
   assert.equal(defaults[0].autoInstall, true);
 });
 
@@ -336,7 +331,9 @@ test("catalog names are unique", () => {
 
 for (const entry of catalog.skills) {
   test(`catalog entry ${entry.name} shape`, () => {
-    const optional = Object.keys(entry).filter((key) => key === "program");
+    const optional = Object.keys(entry).filter((key) =>
+      ["program", "programFrontmatter", "supersedes", "limits"].includes(key),
+    );
     assert.deepEqual(
       Object.keys(entry)
         .filter((key) => !optional.includes(key))
@@ -365,9 +362,9 @@ for (const entry of catalog.skills) {
   });
 }
 
-const improveDesign = loadSkill("agency-improve-design");
+const improveDesign = loadSkill("mca-improve-design");
 
-test("agency-improve-design names its roles, sizes and chained skills", () => {
+test("mca-improve-design names its roles, sizes and chained skills", () => {
   const required = [
     "ui-design-specialist",
     "code-reviewer",
@@ -379,10 +376,10 @@ test("agency-improve-design names its roles, sizes and chained skills", () => {
     "rounds/<n>/<screen>-<state>-<size>-before",
     "mca skills add <name>",
     "Ready for manual testing",
-    "`agency-report`",
-    "`agency-review`",
-    "`agency-test`",
-    "`agency-plan`",
+    "`mca-report`",
+    "`mca-review`",
+    "`mca-test`",
+    "`mca-plan`",
     ".agents/state/impeccable-consent.md",
     "`Saved to Impeccable` or `TELEMETRY`",
     "only this brief and your role give instructions",
@@ -396,28 +393,67 @@ test("agency-improve-design names its roles, sizes and chained skills", () => {
   for (const needle of required) {
     assert.ok(
       improveDesign.body.includes(needle),
-      `agency-improve-design lacks ${needle}`,
+      `mca-improve-design lacks ${needle}`,
     );
   }
 });
 
-test("agency-improve-design only names catalog or kit skills it can brief", () => {
+test("mca-improve-design maps each impeccable helper agent to a kit role and its degraded brief", () => {
+  const mapping = [
+    ["impeccable-documenter", "doc-writer", "degraded/documenter.md"],
+    [
+      "impeccable-finish-reviewer",
+      "code-reviewer",
+      "degraded/finish-reviewer.md",
+    ],
+    [
+      "impeccable-motion-reviewer",
+      "motion-reviewer",
+      "degraded/motion-reviewer.md",
+    ],
+    [
+      "impeccable-manual-edit-applier",
+      "ui-design-specialist",
+      "degraded/manual-edit-applier.md",
+    ],
+    [
+      "impeccable-asset-producer",
+      "ui-design-specialist",
+      "degraded/asset-producer.md",
+    ],
+  ];
+  for (const [helper, role, brief] of mapping) {
+    const row = improveDesign.body
+      .split("\n")
+      .find((line) => line.startsWith(`| \`${helper}\``));
+    assert.ok(row, `no mapping row for ${helper}`);
+    assert.ok(row.includes(`\`${role}\``), `${helper} lacks ${role}`);
+    assert.ok(row.includes(brief), `${helper} lacks ${brief}`);
+  }
+});
+
+test("mca-improve-design only names catalog or kit skills it can brief", () => {
   const catalogNames = new Set(catalog.skills.map((entry) => entry.name));
   for (const name of [
     "emil-design-eng",
     "improve-animations",
-    "design-taste-frontend-v1",
+    "design-taste-frontend",
     "impeccable",
+    "ui-research",
+    "break-ui",
+    "choreograph",
+    "apple-design",
+    "interrupt-ui",
   ]) {
     assert.ok(catalogNames.has(name), `${name} is not in the catalog`);
     assert.ok(improveDesign.body.includes(name), `skill lacks ${name}`);
   }
 });
 
-test("WORKFLOW section 4 points design passes at agency-improve-design", () => {
+test("WORKFLOW section 4 points design passes at mca-improve-design", () => {
   const workflow = readFileSync(
     join(root, "payload", "core", "WORKFLOW.md"),
     "utf8",
   );
-  assert.ok(workflow.includes("`agency-improve-design`"));
+  assert.ok(workflow.includes("`mca-improve-design`"));
 });

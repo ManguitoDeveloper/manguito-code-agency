@@ -6,7 +6,7 @@ const world = makeHookWorld();
 after(() => world.cleanup());
 const ws = world.workspace;
 const { shell, powershell } = guardDriver(world);
-const CLI = ".agents/core/bin/agency.mjs";
+const CLI = ".agents/core/bin/mca.mjs";
 
 const alpha = `${ws}/alpha`;
 
@@ -204,73 +204,73 @@ const keywordCases = [
   ],
   [
     "a folder with the CLI below it",
-    "cd alpha/.agents && node core/bin/agency.mjs doctor",
+    "cd alpha/.agents && node core/bin/mca.mjs doctor",
     ws,
     "ask",
   ],
   [
     "a folder with the CLI two levels down",
-    "cd alpha/.agents/core && node bin/agency.mjs doctor",
+    "cd alpha/.agents/core && node bin/mca.mjs doctor",
     ws,
     "ask",
   ],
   [
     "the CLI's own folder",
-    "cd alpha/.agents/core/bin && node agency.mjs doctor",
+    "cd alpha/.agents/core/bin && node mca.mjs doctor",
     ws,
     "ask",
   ],
   [
     "the CLI's own folder by dot",
-    "cd alpha/.agents/core/bin && node ./agency.mjs doctor",
+    "cd alpha/.agents/core/bin && node ./mca.mjs doctor",
     ws,
     "ask",
   ],
   [
     "the root's own kit folder",
-    "cd .agents && node core/bin/agency.mjs doctor",
+    "cd .agents && node core/bin/mca.mjs doctor",
     ws,
     "pass",
   ],
   [
     "the root's own CLI folder",
-    "cd .agents/core/bin && node agency.mjs doctor",
+    "cd .agents/core/bin && node mca.mjs doctor",
     ws,
     "pass",
   ],
   [
     "a relative CLI from a child kit folder",
-    "node core/bin/agency.mjs doctor",
+    "node core/bin/mca.mjs doctor",
     `${ws}/alpha/.agents`,
     "ask",
   ],
   [
     "a bare CLI from a child CLI folder",
-    "node agency.mjs doctor",
+    "node mca.mjs doctor",
     `${ws}/alpha/.agents/core/bin`,
     "ask",
   ],
   [
     "a relative CLI from the root's kit folder",
-    "node core/bin/agency.mjs doctor",
+    "node core/bin/mca.mjs doctor",
     `${ws}/.agents`,
     "pass",
   ],
   [
     "a script of the same name in a child repo",
-    "cd alpha && node scripts/agency.mjs doctor",
+    "cd alpha && node scripts/mca.mjs doctor",
     ws,
     "pass",
   ],
   [
     "an unknown folder and a partial path",
-    "cd $R && node core/bin/agency.mjs doctor",
+    "cd $R && node core/bin/mca.mjs doctor",
     ws,
     "ask",
   ],
   [
     "an unknown folder and a bare name",
-    "cd $R && node agency.mjs doctor",
+    "cd $R && node mca.mjs doctor",
     ws,
     "ask",
   ],
@@ -282,7 +282,7 @@ const keywordCases = [
   ],
   [
     "an unknown folder and an upward path",
-    "cd $R && node ../core/bin/agency.mjs doctor",
+    "cd $R && node ../core/bin/mca.mjs doctor",
     ws,
     "ask",
   ],
@@ -343,13 +343,25 @@ const powershellFolderCases = [
   ],
   [
     "a relative CLI from a child kit folder",
-    "node core/bin/agency.mjs doctor",
+    "node core/bin/mca.mjs doctor",
     `${ws}/alpha/.agents`,
     "ask",
   ],
 ];
 
 const cases = [
+  [
+    "a stray 0.2.x copy at the workspace path",
+    "node .agents/core/bin/agency.mjs doctor",
+    ws,
+    "ask",
+  ],
+  [
+    "a stray 0.2.x copy by absolute path",
+    `node ${ws}/.agents/core/bin/agency.mjs doctor`,
+    ws,
+    "ask",
+  ],
   ["the workspace copy from the root", `node ${CLI} git check x`, ws, "pass"],
   [
     "the workspace copy by absolute path",
@@ -438,13 +450,13 @@ const cases = [
   ["cd to the previous folder", `cd - && node ${CLI} doctor`, ws, "ask"],
   [
     "a dot segment in the path",
-    `node alpha/.agents/core/./bin/agency.mjs`,
+    `node alpha/.agents/core/./bin/mca.mjs`,
     ws,
     "ask",
   ],
   [
     "a double slash in the path",
-    `node alpha/.agents/core/bin//agency.mjs`,
+    `node alpha/.agents/core/bin//mca.mjs`,
     ws,
     "ask",
   ],
@@ -488,7 +500,7 @@ const powershellCases = [
   ],
   [
     "a backslash path from a child repo",
-    "node .agents\\core\\bin\\agency.mjs doctor",
+    "node .agents\\core\\bin\\mca.mjs doctor",
     `${ws}/alpha`,
     "ask",
   ],
@@ -502,13 +514,13 @@ const powershellCases = [
   ["-r from the root", `node -r x ${CLI} doctor`, ws, "pass"],
   [
     "a dot segment in the path",
-    `node alpha/.agents/core/./bin/agency.mjs`,
+    `node alpha/.agents/core/./bin/mca.mjs`,
     ws,
     "ask",
   ],
   [
     "a double slash in the path",
-    `node alpha/.agents/core/bin//agency.mjs`,
+    `node alpha/.agents/core/bin//mca.mjs`,
     ws,
     "ask",
   ],

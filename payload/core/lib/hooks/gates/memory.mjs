@@ -75,7 +75,7 @@ function stop(event, ctx) {
   return {
     action: event.harness === "claude" ? "block" : "warn",
     message:
-      "The user corrected you this turn: if it should stick, record it with the agency-memory skill.",
+      "The user corrected you this turn: if it should stick, record it with the mca-memory skill.",
   };
 }
 

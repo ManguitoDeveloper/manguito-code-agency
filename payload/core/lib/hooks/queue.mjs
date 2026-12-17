@@ -24,9 +24,9 @@ export function hooksDir(
   env = process.env,
   { platform = process.platform, tmp = tmpdir(), uid = currentUid() } = {},
 ) {
-  if (env.AGENCY_HOOKS_DIR) return env.AGENCY_HOOKS_DIR;
-  if (platform === "win32") return join(tmp, "agency-hooks");
-  const name = uid === undefined ? "agency-hooks" : `agency-hooks-${uid}`;
+  if (env.MCA_HOOKS_DIR) return env.MCA_HOOKS_DIR;
+  if (platform === "win32") return join(tmp, "mca-hooks");
+  const name = uid === undefined ? "mca-hooks" : `mca-hooks-${uid}`;
   return join(env.TMPDIR || tmp, name);
 }
 
@@ -45,7 +45,7 @@ export function isPrivateDir(dir, { uid = currentUid() } = {}) {
 export function ensureHooksDir(env = process.env, { uid } = {}) {
   const dir = hooksDir(env);
   try {
-    if (env.AGENCY_HOOKS_DIR) {
+    if (env.MCA_HOOKS_DIR) {
       mkdirSync(dir, { recursive: true });
       return dir;
     }

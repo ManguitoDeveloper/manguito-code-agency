@@ -16,7 +16,7 @@ const MAX_CHECKLIST_BYTES = 1024 * 1024;
 const CLOSED =
   /^(?:done|waiting|skipped|replaced|cancelled|canceled|dropped|n\/a)\b/;
 const OPT_OUT =
-  "To turn this check off, set gates.checklist.enabled to false in .agents/kit.json or set AGENCY_SKIP_CHECKLIST=1.";
+  "To turn this check off, set gates.checklist.enabled to false in .agents/kit.json or set MCA_SKIP_CHECKLIST=1.";
 
 export function splitCells(line) {
   return line

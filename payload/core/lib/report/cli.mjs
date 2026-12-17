@@ -9,10 +9,10 @@ import { stripUnprintable } from "../printable.mjs";
 import { ReportPathError } from "./paths.mjs";
 
 export const usage = [
-  "agency.mjs report check <file|folder> [--workspace <dir>]",
-  "agency.mjs report open <file> [--workspace <dir>]",
-  "agency.mjs report embed <image> [--workspace <dir>]",
-  "agency.mjs report inline <file> [--workspace <dir>]",
+  "mca.mjs report check <file|folder> [--workspace <dir>]",
+  "mca.mjs report open <file> [--workspace <dir>]",
+  "mca.mjs report embed <image> [--workspace <dir>]",
+  "mca.mjs report inline <file> [--workspace <dir>]",
 ].join("\n");
 
 const line = (path, number, rule) =>

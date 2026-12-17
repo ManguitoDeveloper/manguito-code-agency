@@ -21,8 +21,11 @@ import {
   loadCatalog,
   detectStacks,
   pendingOffers,
+  retireSuperseded,
+  retiredNotice,
   updateSkills,
 } from "./skills.mjs";
+import { resolveProgramConsent } from "./consent-ask.mjs";
 import { findChildRepos } from "./detect.mjs";
 import { isSealed } from "./surface.mjs";
 import { runUpgrade } from "./upgrade.mjs";
@@ -46,7 +49,10 @@ function sourceLine(entry) {
   return `${OFFER_LABEL[entry.kind]}: ${entry.name}  ${entry.repo}@${entry.commit.slice(0, 8)}  license ${entry.license}${path}  https://github.com/${entry.repo}/tree/${tree}${pinned}`;
 }
 
-async function offerSkills(session, { kit, trusted, io, fetcher, steps }) {
+async function offerSkills(
+  session,
+  { kit, trusted, io, fetcher, steps, consent },
+) {
   const failures = [];
   for (const entry of pendingOffers({
     payloadRoot: session.payloadRoot,
@@ -61,6 +67,12 @@ async function offerSkills(session, { kit, trusted, io, fetcher, steps }) {
       { explicit: entry.pinned, kind: "skill-offer" },
     );
     if (!accepted) continue;
+    if (entry.program?.length > 0) {
+      await resolveProgramConsent(session.ws, entry.name, {
+        ...consent,
+        print: io.print,
+      });
+    }
     steps.add(1);
     try {
       await steps.step(`Installing ${entry.name}`, async () => {
@@ -68,6 +80,7 @@ async function offerSkills(session, { kit, trusted, io, fetcher, steps }) {
           repo: entry.repo,
           path: entry.path,
           commit: entry.commit,
+          limits: entry.limits,
         });
         installFetched(session, entry, files);
       });
@@ -81,11 +94,14 @@ async function offerSkills(session, { kit, trusted, io, fetcher, steps }) {
 }
 
 async function updateWorkspaceSkills(path, context) {
-  const { engineDir, homedir, now, fetcher, io, steps } = context;
+  const { engineDir, homedir, now, fetcher, io, steps, consent } = context;
   const session = openSession({ workspace: path, engineDir, homedir, now });
   const kit = effectiveKit(session.ws, session.payloadRoot);
   const trusted = isSealed(session.ws, session.manifest.inputs);
-  const catalog = loadCatalog(session.payloadRoot, kit, { trusted });
+  const catalog = loadCatalog(session.payloadRoot, kit, {
+    trusted,
+    onRetired: retiredNotice(io.print),
+  });
   const outcome = { offline: false, failures: [] };
   const attempt = async (work) => {
     try {
@@ -97,6 +113,15 @@ async function updateWorkspaceSkills(path, context) {
     }
   };
   try {
+    for (const owned of session.manifest.thirdPartyList()) {
+      const gated = catalog.find((entry) => entry.name === owned.name);
+      if (gated?.program?.length > 0) {
+        await resolveProgramConsent(session.ws, owned.name, {
+          ...consent,
+          print: io.print,
+        });
+      }
+    }
     await attempt(async () => {
       const count = await updateSkills(session, {
         catalog,
@@ -116,10 +141,12 @@ async function updateWorkspaceSkills(path, context) {
             io,
             fetcher,
             steps,
+            consent,
           })),
         );
       });
     }
+    retireSuperseded(session, { catalog, print: io.print });
   } finally {
     writeLock(session);
   }
@@ -199,9 +226,12 @@ export async function runUpdate({
   yes = false,
   platform,
   interactive = true,
+  ownTerminal = interactive,
+  allowScripts = [],
   fetcher,
   io,
   claudeVersion = null,
+  force = false,
 }) {
   const upgrade = await runUpgrade({
     engineHome,
@@ -211,6 +241,7 @@ export async function runUpdate({
     steps,
     noteDefaults: (path) => !all && path !== workspace,
     claudeVersion,
+    force,
   });
   io.upgraded(upgrade);
   const engineDir = requireEngine({ engineHome: upgrade.engine, homedir });
@@ -230,6 +261,7 @@ export async function runUpdate({
     fetcher,
     steps,
     io: { ...io, confirm },
+    consent: { allow: allowScripts, yes, ownTerminal, ask: io.confirm },
   };
   const permissionsContext = {
     engineDir,

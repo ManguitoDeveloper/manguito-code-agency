@@ -10,7 +10,7 @@ const ws = world.workspace;
 const driver = guardDriver(world);
 const { shell, powershell, antigravity } = driver;
 const HARNESSES = harnessesFor(driver);
-const CLI = ".agents/core/bin/agency.mjs";
+const CLI = ".agents/core/bin/mca.mjs";
 const KIT = `${ws}/.agents/kit.json`;
 
 describe("PowerShell folder moves the guard cannot follow still block rooted targets", () => {
@@ -146,25 +146,25 @@ describe("CDPATH makes a relative cd unknowable", () => {
   const ROWS = [
     [
       "an inline assignment",
-      `CDPATH=alpha cd .agents; node core/bin/agency.mjs doctor`,
+      `CDPATH=alpha cd .agents; node core/bin/mca.mjs doctor`,
       "ask",
     ],
     [
       "an export",
-      `export CDPATH=alpha; cd .agents; node core/bin/agency.mjs doctor`,
+      `export CDPATH=alpha; cd .agents; node core/bin/mca.mjs doctor`,
       "ask",
     ],
     [
       "an assignment then pushd",
-      `CDPATH=alpha; pushd .agents; node core/bin/agency.mjs doctor`,
+      `CDPATH=alpha; pushd .agents; node core/bin/mca.mjs doctor`,
       "ask",
     ],
     [
       "a dot-relative target",
-      `export CDPATH=alpha; cd ./.agents; node core/bin/agency.mjs doctor`,
+      `export CDPATH=alpha; cd ./.agents; node core/bin/mca.mjs doctor`,
       "pass",
     ],
-    ["no CDPATH", `cd .agents; node core/bin/agency.mjs doctor`, "pass"],
+    ["no CDPATH", `cd .agents; node core/bin/mca.mjs doctor`, "pass"],
     ["CDPATH with a parent target", "export CDPATH=alpha; cd ..; ls", "pass"],
     [
       "CDPATH with an absolute target",

@@ -1,10 +1,10 @@
 import * as adapter from "../../hooks/adapters/antigravity.mjs";
-import { commandEntry, matcherFor } from "./shared.mjs";
+import { HOOK_SCRIPT, commandEntry, matcherFor } from "./shared.mjs";
 
-export const antigravityGroupPrefix = "agency-";
+export const antigravityGroupPrefix = "mca-";
 
 export function antigravityCommand(event) {
-  return `node ./core/bin/agency.mjs hook --harness antigravity --event ${event}`;
+  return `node ./${HOOK_SCRIPT.slice(".agents/".length)} hook --harness antigravity --event ${event}`;
 }
 
 export function antigravityHooks() {

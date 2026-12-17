@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { runReportCommand } from "../../payload/core/lib/report/cli.mjs";
 import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
-import { agencyBin } from "../helpers/compiler-fixture.mjs";
+import { mcaBin } from "../helpers/compiler-fixture.mjs";
 import { makeTempDir } from "../helpers/temp-dir.mjs";
 import {
   capture,
@@ -271,7 +271,7 @@ test("open refuses a folder", async () => {
 });
 
 test("report with no sub-command prints usage and exits 2", () => {
-  const result = spawnSync(process.execPath, [agencyBin, "report"], {
+  const result = spawnSync(process.execPath, [mcaBin, "report"], {
     encoding: "utf8",
   });
   assert.equal(result.status, 2);
@@ -295,20 +295,13 @@ test("the real binary checks and refuses through the shell-free path", () => {
   writeAt(root, `${REPORTS}/t/bad.html`, page({ body: "<script>x</script>" }));
   const ok = spawnSync(
     process.execPath,
-    [
-      agencyBin,
-      "report",
-      "check",
-      `${REPORTS}/t/plan.html`,
-      "--workspace",
-      root,
-    ],
+    [mcaBin, "report", "check", `${REPORTS}/t/plan.html`, "--workspace", root],
     { cwd: root, encoding: "utf8" },
   );
   assert.equal(ok.status, 0);
   const no = spawnSync(
     process.execPath,
-    [agencyBin, "report", "check", `${REPORTS}/t`, "--workspace", root],
+    [mcaBin, "report", "check", `${REPORTS}/t`, "--workspace", root],
     { cwd: root, encoding: "utf8" },
   );
   assert.equal(no.status, 1);

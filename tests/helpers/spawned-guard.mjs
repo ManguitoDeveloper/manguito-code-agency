@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { test } from "node:test";
-import { agencyBin } from "./compiler-fixture.mjs";
+import { mcaBin } from "./compiler-fixture.mjs";
 import { psQuote } from "./guard-tables.mjs";
 
 export const HOOK_KILL_MS = 5000;
@@ -65,7 +65,7 @@ export function spawnGuard(world, path, command, env = {}) {
   const started = process.hrtime.bigint();
   const result = spawnSync(
     process.execPath,
-    [agencyBin, "hook", "--harness", harness, "--event", "pre-tool"],
+    [mcaBin, "hook", "--harness", harness, "--event", "pre-tool"],
     {
       cwd: world.workspace,
       input: stdin,

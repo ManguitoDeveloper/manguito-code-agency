@@ -12,11 +12,11 @@ import {
 } from "./store.mjs";
 
 export const usage = [
-  "agency.mjs memory add --name <text> --description <text> --type <rule|fact|decision|gotcha|preference> [--body <text> | --body-file <path|->]",
-  "agency.mjs memory update <slug> --rev <n> [--description <text>] [--type <type>] [--body <text> | --body-file <path|->]",
-  "agency.mjs memory supersede <slug> --name <text> --description <text> --type <type> [--body <text> | --body-file <path|->]",
-  "agency.mjs memory list",
-  "agency.mjs memory rebuild",
+  "mca.mjs memory add --name <text> --description <text> --type <rule|fact|decision|gotcha|preference> [--body <text> | --body-file <path|->]",
+  "mca.mjs memory update <slug> --rev <n> [--description <text>] [--type <type>] [--body <text> | --body-file <path|->]",
+  "mca.mjs memory supersede <slug> --name <text> --description <text> --type <type> [--body <text> | --body-file <path|->]",
+  "mca.mjs memory list",
+  "mca.mjs memory rebuild",
   "common options: [--workspace <dir>] [--author <role>] [--harness <id>] [--session <id>]",
 ].join("\n");
 
@@ -59,9 +59,9 @@ function resolveWorkspaceDir(values, env) {
 
 function metaOf(values, env) {
   return {
-    author: values.author ?? env.AGENCY_AUTHOR ?? "",
-    harness: values.harness ?? env.AGENCY_HARNESS ?? "",
-    session: values.session ?? env.AGENCY_SESSION ?? "",
+    author: values.author ?? env.MCA_AUTHOR ?? "",
+    harness: values.harness ?? env.MCA_HARNESS ?? "",
+    session: values.session ?? env.MCA_SESSION ?? "",
   };
 }
 
@@ -144,7 +144,7 @@ export function runMemoryCommand(argv, env = process.env) {
       process.stderr.write(`${error.message}\n${usage}\n`);
       return 2;
     }
-    process.stderr.write(`agency: memory: ${error.message}\n`);
+    process.stderr.write(`mca: memory: ${error.message}\n`);
     return 1;
   }
 }

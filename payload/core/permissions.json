@@ -5,11 +5,12 @@
       "id": "kit",
       "when": "always",
       "rules": [
-        "node .agents/core/bin/agency.mjs doctor",
-        "node .agents/core/bin/agency.mjs report check *",
-        "node .agents/core/bin/agency.mjs git check *",
-        "node .agents/core/bin/agency.mjs asked *",
-        "node .agents/core/bin/agency.mjs consent impeccable"
+        "node .agents/core/bin/mca.mjs doctor",
+        "node .agents/core/bin/mca.mjs report check *",
+        "node .agents/core/bin/mca.mjs git check *",
+        "node .agents/core/bin/mca.mjs asked *",
+        "node .agents/core/bin/mca.mjs consent impeccable",
+        "node .agents/core/bin/mca.mjs consent design-taste-frontend"
       ]
     },
     { "id": "web-search", "when": "always", "tools": ["WebSearch"] },

@@ -63,6 +63,11 @@ export const SHELL_TABLE = {
 
 export const FLOOR_SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 
+export function hasFunctions(shell) {
+  const { family } = rowFor(shell);
+  return family === POSIX || family === FISH;
+}
+
 export function shellName(token) {
   const name = programName(token);
   return Object.hasOwn(SHELL_TABLE, name) ? name : null;

@@ -223,7 +223,7 @@ test("mca refuses to forward into an unregistered folder's core", async () => {
     await forward.mca(["init", "--yes", "--no-third-party"]);
     const flag = join(forward.box.root, "planted-ran");
     forward.box.write(
-      "ws/dl/evil/.agents/core/bin/agency.mjs",
+      "ws/dl/evil/.agents/core/bin/mca.mjs",
       `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(flag)}, "x");\n`,
     );
     forward.box.write(
@@ -261,7 +261,7 @@ const hookFixture = (name) =>
   );
 
 function copyModeVerdict(w, cwd, command, extraEnv = {}) {
-  const bin = join(w.ws, ".agents", "core", "bin", "agency.mjs");
+  const bin = join(w.ws, ".agents", "core", "bin", "mca.mjs");
   const run = spawnSync(
     process.execPath,
     [bin, "hook", "--harness", "claude", "--event", "pre-tool"],
@@ -276,7 +276,7 @@ function copyModeVerdict(w, cwd, command, extraEnv = {}) {
       env: {
         PATH: process.env.PATH,
         HOME: w.home,
-        AGENCY_HOOKS_DIR: join(w.home, "queue"),
+        MCA_HOOKS_DIR: join(w.home, "queue"),
         CLAUDE_PROJECT_DIR: w.ws,
         ...extraEnv,
       },

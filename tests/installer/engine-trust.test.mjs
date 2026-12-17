@@ -106,12 +106,12 @@ test("MCA-44: a tampered engine version is refused on reuse and upgrade", async 
   await world.mca(quiet);
   const [{ id }] = listVersions(world.engine);
   const bin = join(world.engine, "versions", id, "payload", "core", "bin");
-  tamper(join(bin, "agency.mjs"));
+  tamper(join(bin, "mca.mjs"));
   for (const command of [quiet, ["upgrade"]]) {
     const result = await world.mca(command);
     assert.equal(result.code, 1);
     assert.match(result.err, /VERSION_CONFLICT/);
-    assert.match(result.err, /modified payload\/core\/bin\/agency\.mjs/);
+    assert.match(result.err, /modified payload\/core\/bin\/mca\.mjs/);
   }
 });
 
@@ -132,7 +132,7 @@ test("MCA-44: a tampered older version is not rolled back to", async () => {
       "payload",
       "core",
       "bin",
-      "agency.mjs",
+      "mca.mjs",
     ),
   );
   const before = snapshotTree(world.engine, {
@@ -152,9 +152,9 @@ test("MCA-44: the sync step refuses to spawn a tampered current version", async 
   const [{ id }] = listVersions(world.engine);
   const bin = join(world.engine, "versions", id, "payload", "core", "bin");
   const flag = world.box.path("RAN");
-  chmodSync(join(bin, "agency.mjs"), 0o644);
+  chmodSync(join(bin, "mca.mjs"), 0o644);
   writeFileSync(
-    join(bin, "agency.mjs"),
+    join(bin, "mca.mjs"),
     `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(flag)}, "x");\n`,
   );
   const session = openSession({

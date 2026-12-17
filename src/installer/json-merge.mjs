@@ -185,50 +185,50 @@ export function isEmptyObject(value) {
   return isObject(value) && Object.keys(value).length === 0;
 }
 
-function isKitCommand(hook, marker) {
-  if (
-    typeof hook?.command === "string" &&
-    hook.command.includes(marker.shellForm)
-  ) {
-    return true;
+function isMarkedCommand(hook, marker) {
+  const { command, args } = hook ?? {};
+  if (command === "node" && Array.isArray(args)) {
+    return args[0] === marker.script && args[1] === "hook";
   }
-  const script = Array.isArray(hook?.args) ? hook.args[0] : undefined;
   return (
-    typeof script === "string" &&
-    script.endsWith(marker.script) &&
-    hook.args[1] === "hook"
+    typeof command === "string" &&
+    (command === marker.shellForm || command.startsWith(`${marker.shellForm} `))
   );
 }
 
-function holdsKitCommand(group, marker) {
+function isKitCommand(hook, markers) {
+  return markers.some((marker) => isMarkedCommand(hook, marker));
+}
+
+function holdsKitCommand(group, markers) {
   return (
     Array.isArray(group?.hooks) &&
-    group.hooks.some((hook) => isKitCommand(hook, marker))
+    group.hooks.some((hook) => isKitCommand(hook, markers))
   );
 }
 
-function withoutKit(list, marker) {
+function withoutKit(list, markers) {
   return list.flatMap((group) => {
-    if (!holdsKitCommand(group, marker)) return [group];
-    const kept = group.hooks.filter((hook) => !isKitCommand(hook, marker));
+    if (!holdsKitCommand(group, markers)) return [group];
+    const kept = group.hooks.filter((hook) => !isKitCommand(hook, markers));
     return kept.length === 0 ? [] : [{ ...group, hooks: kept }];
   });
 }
 
-function placeKit(list, groups, marker) {
-  const at = list.findIndex((group) => holdsKitCommand(group, marker));
-  const rest = withoutKit(list, marker);
+function placeKit(list, groups, markers) {
+  const at = list.findIndex((group) => holdsKitCommand(group, markers));
+  const rest = withoutKit(list, markers);
   rest.splice(at === -1 ? rest.length : at, 0, ...groups);
   return rest;
 }
 
-export function mergeHooks(root, groups, marker) {
+export function mergeHooks(root, groups, markers) {
   const value = clone(root);
   if (value.hooks !== undefined && !isObject(value.hooks)) return value;
   const hooks = value.hooks ?? {};
   for (const event of Object.keys(hooks)) {
     if (!Array.isArray(hooks[event])) continue;
-    const list = placeKit(hooks[event], groups[event] ?? [], marker);
+    const list = placeKit(hooks[event], groups[event] ?? [], markers);
     if (list.length === 0) delete hooks[event];
     else hooks[event] = list;
   }

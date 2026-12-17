@@ -1,10 +1,16 @@
 import { readFileSync } from "node:fs";
 import { InstallerError } from "./confine.mjs";
-import { configDocuments } from "./config.mjs";
+import { antigravityHooksRel, configDocuments } from "./config.mjs";
 import { linkSpecs } from "./links.mjs";
 import { isWellTypedPrior } from "./prior-policy.mjs";
 import { validateCommit, validateRepo } from "./skills.mjs";
 import { defaultKitPath } from "../../payload/core/lib/compiler/kit.mjs";
+import {
+  LEGACY_GROUP_PREFIX,
+  LEGACY_SKILL_PREFIX,
+  LEGACY_SKILL_ROOTS,
+} from "../../payload/core/lib/legacy-names.mjs";
+import { antigravityGroupPrefix } from "../../payload/core/lib/compiler/hooks/antigravity.mjs";
 import { blockFiles } from "../../payload/core/lib/compiler/managed-block.mjs";
 import {
   claudeAllowPath,
@@ -86,7 +92,7 @@ function ownedTemplates(kit, documents) {
   const specs = linkSpecs({
     workspace: "/w",
     engineRoot: "/e",
-    skillNames: [`agency-${PROBE}`],
+    skillNames: [`mca-${PROBE}`],
     kit,
     copy: false,
   });
@@ -101,7 +107,15 @@ function ownedTemplates(kit, documents) {
       ],
     ],
     ["json", documents.map((document) => document.rel)],
-    ["link", specs.map((spec) => spec.rel)],
+    [
+      "link",
+      [
+        ...specs.map((spec) => spec.rel),
+        ...LEGACY_SKILL_ROOTS.map(
+          (root) => `${root}/${LEGACY_SKILL_PREFIX}${PROBE}`,
+        ),
+      ],
+    ],
     ["role", allTargets().map((t) => t.rolePath(PROBE))],
   ];
 }
@@ -111,7 +125,15 @@ function keyTemplates(rel) {
   const document = documents.find((item) => item.rel === rel);
   if (document === undefined) return [];
   const keys = document.desired.map(([key]) => key);
-  return rel === ".mcp.json" ? [...keys, ...probeKeys] : keys;
+  if (rel === ".mcp.json") return [...keys, ...probeKeys];
+  if (rel !== antigravityHooksRel) return keys;
+  const legacy = keys
+    .filter((key) => key.startsWith(antigravityGroupPrefix))
+    .map(
+      (key) =>
+        `${LEGACY_GROUP_PREFIX}${key.slice(antigravityGroupPrefix.length)}`,
+    );
+  return [...keys, ...legacy];
 }
 
 export function assertSafePath(path, label = "path") {

@@ -444,7 +444,7 @@ test("linkSpecs makes every link a copy on win32", () => {
   const base = {
     workspace: "/w",
     engineRoot: "/e",
-    skillNames: ["agency-a"],
+    skillNames: ["mca-a"],
     kit: { harnesses: { claude: { enabled: true } } },
   };
   const copies = (platform) =>

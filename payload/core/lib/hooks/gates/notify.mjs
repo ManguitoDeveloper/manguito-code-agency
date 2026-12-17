@@ -24,8 +24,8 @@ function launch(command, title, line) {
       stdio: "ignore",
       env: {
         ...process.env,
-        AGENCY_NOTIFY_TITLE: title,
-        AGENCY_NOTIFY_MESSAGE: line,
+        MCA_NOTIFY_TITLE: title,
+        MCA_NOTIFY_MESSAGE: line,
       },
     });
     child.on("error", () => {});
