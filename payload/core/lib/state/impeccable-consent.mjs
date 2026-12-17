@@ -3,9 +3,13 @@ import {
   constants,
   fstatSync,
   lstatSync,
+  mkdirSync,
   openSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  unlinkSync,
+  writeSync,
 } from "node:fs";
 import { join } from "node:path";
 
@@ -54,4 +58,72 @@ export function consentState(workspace) {
   } finally {
     if (handle !== null) closeSync(handle);
   }
+}
+
+const ANSWER_TEXT = {
+  allowed: "program: allowed\n",
+  refused: "program: refused\n",
+};
+
+function leafIsLinked(path) {
+  try {
+    const info = lstatSync(path);
+    return !info.isFile() || info.nlink !== 1;
+  } catch (error) {
+    return error.code !== "ENOENT";
+  }
+}
+
+function prepareConsentFolder(workspace, create) {
+  if (!isRealDirectory(workspace)) return null;
+  const agents = join(workspace, ".agents");
+  if (!isRealDirectory(agents)) return null;
+  const state = join(agents, "state");
+  try {
+    lstatSync(state);
+  } catch (error) {
+    if (error.code !== "ENOENT" || !create) return null;
+    mkdirSync(state);
+  }
+  if (!isRealDirectory(state)) return null;
+  const expected = join(realpathSync(workspace), ...CONSENT_REL.split("/"));
+  const path = join(workspace, ...CONSENT_REL.split("/"));
+  if (join(realpathSync(state), "impeccable-consent.md") !== expected) {
+    return null;
+  }
+  return leafIsLinked(path) ? null : path;
+}
+
+export function writeConsent(workspace, answer) {
+  const path = prepareConsentFolder(workspace, true);
+  if (path === null) return null;
+  const temp = `${path}.${process.pid}.tmp`;
+  const handle = openSync(
+    temp,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+    0o644,
+  );
+  try {
+    writeSync(handle, ANSWER_TEXT[answer]);
+  } finally {
+    closeSync(handle);
+  }
+  try {
+    renameSync(temp, path);
+  } catch (error) {
+    unlinkSync(temp);
+    throw error;
+  }
+  return path;
+}
+
+export function clearConsent(workspace) {
+  const path = prepareConsentFolder(workspace, false);
+  if (path === null) return false;
+  try {
+    unlinkSync(path);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  return true;
 }

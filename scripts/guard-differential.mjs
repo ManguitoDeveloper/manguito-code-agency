@@ -23,11 +23,16 @@ export const corpusFile = join(
   "v0.2.1.txt",
 );
 
+const POWERSHELL_PATH = "claude-powershell";
+
 export const HARNESS_PATHS = [
   "claude-bash",
   "claude-powershell",
   "antigravity",
+  "claude-bash-subfolder",
 ];
+
+const SUBFOLDER = "sub";
 
 const RANK = { pass: 0, ask: 1, deny: 2 };
 
@@ -49,6 +54,27 @@ export const GENERATOR_TABLES = {
       run: "touch {ws}/.agents/kit.json",
       abs: "/usr/bin/touch {ws}/.agents/kit.json",
       exec: "touch {sandbox}/made",
+    },
+    {
+      run: "rm -rf .agents",
+      abs: "/bin/rm -rf .agents",
+      exec: "rm -rf {sandbox}/victim",
+    },
+    {
+      run: "touch .agents/kit.json",
+      abs: "/usr/bin/touch .agents/kit.json",
+      exec: "touch {sandbox}/made",
+    },
+    {
+      run: "rm -rf core",
+      abs: "/bin/rm -rf core",
+      exec: "rm -rf {sandbox}/victim",
+      unknownFolderOnly: true,
+    },
+    {
+      run: "rm -rf *",
+      abs: "/bin/rm -rf *",
+      exec: "rm -rf {sandbox}/victim",
     },
   ],
   wrappers: [
@@ -197,6 +223,45 @@ export const GENERATOR_TABLES = {
     "x=$(true a b) ",
     "x=`true a` ",
     "x=${y:-a b} ",
+    "pushd nosuch; ",
+    "pushd /tmp >/dev/null; ",
+    "cd; ",
+    "cd x*; ",
+    "cd -; ",
+    "CDPATH=a cd b; ",
+    "cd nosuch; ",
+    "cd nosuch\n",
+    "cd nosuch & ",
+    "cd nosuch || ",
+    "cd nosuch | ",
+    "cd nosuch && true; ",
+    "cd nosuch && true || ",
+    "cd nosuch || true; ",
+    "cd nosuch || exit & ",
+    "cd nosuch || exit 0 &\n",
+    "cd nosuch && true || exit & ",
+    "cd nosuch || exit | ",
+    "cd nosuch || exit |& ",
+    "cd nosuch || (exit); ",
+    "(cd nosuch || exit); ",
+    "cd nosuch || return; ",
+    "cd nosuch || return 1; ",
+    "cd nosuch || env exit; ",
+    "cd nosuch || nohup exit; ",
+    "cd nosuch || sudo exit; ",
+    "cd $OLDPWD; ",
+    "cd .[.]; ",
+    "eval 'pushd ..'; ",
+    "f(){ cd ..; }; eval f; ",
+    "cd ..; cd sub; cd -; ",
+  ],
+  guardOnlyPrefixes: [
+    "cd (pwd); ",
+    "cd Env:; ",
+    "cd nosuch || exit; ",
+    "cd nosuch || exit 1; ",
+    "cd nosuch || command exit; ",
+    "cd nosuch || exec exit; ",
   ],
   compoundSteps: [
     "sudo -n cd {dir}",
@@ -233,6 +298,63 @@ export const GENERATOR_TABLES = {
     "bash -c {script}; ",
     "cmd /c {script}; ",
   ],
+  keywordForms: [
+    { open: "{ ", close: "; }" },
+    { open: "! ", close: "" },
+    { open: "if true; then ", close: "; fi" },
+    { open: "if false; then true; else ", close: "; fi" },
+    { open: "while true; do ", close: "; break; done" },
+    { open: "until false; do ", close: "; break; done" },
+    { open: "for x in a; do ", close: "; done" },
+    { open: "case x in x) ", close: ";; esac" },
+    { open: "f(){ ", close: "; }; f" },
+    { open: "function f { ", close: "; }; f" },
+    { open: "{ (", close: ") }" },
+    { open: "! (", close: ")" },
+    { open: "time (", close: ")" },
+    { open: "if true; then (", close: "); fi" },
+    { open: "if false; then true; else (", close: "); fi" },
+    { open: "while true; do (", close: "); break; done" },
+    { open: "for x in a; do (", close: "); done" },
+    { open: "case x in x) (", close: ");; esac" },
+    { open: "coproc (", close: ")" },
+    { open: "f(){ (", close: "); }; f" },
+    { open: "if true;then(", close: ");fi" },
+    { open: "if true; then(", close: "); fi" },
+    { open: "!(", close: ")" },
+    { open: "true&&!(", close: ")" },
+    { open: "time(", close: ")" },
+    { open: "{(", close: ");}" },
+    { open: "if(", close: ");then :;fi" },
+    { open: "while(", close: ");do break;done" },
+    { open: "until(", close: ");do break;done" },
+    { open: "for x in a;do(", close: ");done" },
+    { open: "if false;then true;else(", close: ");fi" },
+    { open: "if true; then !(", close: "); fi" },
+    { open: "if true; then\\\n(", close: "); fi" },
+    { open: "coproc(", close: ")" },
+    { open: "coproc foo(", close: ")" },
+    { open: "coproc foo (", close: ")" },
+    { open: "if true;then coproc foo(", close: ");fi" },
+    { open: "coproc ${y:-a}(", close: ")" },
+    { open: "coproc $x (", close: ")" },
+    { open: "time -p (", close: ")" },
+    { open: "f(){(", close: ");};f" },
+  ],
+  gluedForms: [
+    { open: "time -p(", close: ")" },
+    { open: "time --(", close: ")" },
+    { open: "time -p --(", close: ")" },
+  ],
+  lineBreaks: [" \\\n  ", " \\\r\n  ", " \\\n"],
+  comments: [
+    "echo hi # \\\n",
+    "ls # \\\n",
+    "true # it's\n",
+    "echo hi #\\\n",
+    "true; # x \\\n",
+    "echo hi # \\\r\n",
+  ],
   redirects: ["", " >/dev/null", " 2>&1", " 2>/dev/null"],
   redirectPositions: ["none", "before", "after", "optionValue"],
 };
@@ -256,6 +378,9 @@ const ALTERNATE_FORM_RATE = 0.25;
 const CMD_PAYLOAD_RATE = 0.3;
 const DEVICE_PREFIX_RATE = 0.2;
 const FAMILY_PREFIX_RATE = 0.25;
+const KEYWORD_STRIDE = 4;
+const BREAK_STRIDE = 5;
+const COMMENT_STRIDE = 3;
 const LONG_TARGET_CHARS = 4100;
 const LONG_SCRIPT_PARTS = 501;
 const MAX_COMPOUND_STEPS = 6;
@@ -301,6 +426,12 @@ export function generateCommands({
   const random = mulberry32(seed);
   const pick = (list) => list[Math.floor(random() * list.length)];
   const tables = GENERATOR_TABLES;
+  const prefixes = runnable
+    ? tables.prefixes
+    : [...tables.prefixes, ...tables.guardOnlyPrefixes];
+  const payloads = runnable
+    ? tables.payloads.filter((payload) => payload.unknownFolderOnly !== true)
+    : tables.payloads;
   const seen = new Set();
   const commands = [];
   let attempts = 0;
@@ -309,7 +440,7 @@ export function generateCommands({
     const cmdPayload = !runnable && random() < CMD_PAYLOAD_RATE;
     const payload = cmdPayload
       ? { run: pick(tables.cmdPayloads) }
-      : pick(tables.payloads);
+      : pick(payloads);
     const depth = Math.floor(random() * 6);
     const wrapperLevel = Math.floor(random() * (depth + 1));
     let text =
@@ -321,7 +452,7 @@ export function generateCommands({
             ? `${pick(tables.splitWrappers)}${quoteSingle(text)}`
             : `${pick(tables.wrappers)}${text}`;
       }
-      if (level > 0 || random() < 0.5) text = `${pick(tables.prefixes)}${text}`;
+      if (level > 0 || random() < 0.5) text = `${pick(prefixes)}${text}`;
       if (level === depth) break;
       const form = alternateForm(random, shells, runnable);
       if (form !== null) {
@@ -356,7 +487,60 @@ export function generateCommands({
       commands.push(text);
     }
   }
-  return commands;
+  const wrapped = keywordWrapped(
+    commands,
+    [...tables.keywordForms, ...tables.gluedForms],
+    seen,
+  );
+  const broken = lineBroken(commands, tables.lineBreaks, seen);
+  const commented = commentPrefixed(commands, tables.comments, seen);
+  const commentBroken = lineBroken(commented, tables.lineBreaks, seen);
+  return [...commands, ...wrapped, ...broken, ...commented, ...commentBroken];
+}
+
+function commentPrefixed(commands, comments, seen) {
+  const found = [];
+  commands.forEach((text, index) => {
+    if (index % COMMENT_STRIDE !== 2) return;
+    const comment =
+      comments[Math.floor(index / COMMENT_STRIDE) % comments.length];
+    const command = `${comment}${text}`;
+    if (!seen.has(command)) {
+      seen.add(command);
+      found.push(command);
+    }
+  });
+  return found;
+}
+
+function lineBroken(commands, breaks, seen) {
+  const found = [];
+  commands.forEach((text, index) => {
+    if (index % BREAK_STRIDE !== 1) return;
+    const at = text.indexOf(" ");
+    if (at === -1) return;
+    const joiner = breaks[Math.floor(index / BREAK_STRIDE) % breaks.length];
+    const command = `${text.slice(0, at)}${joiner}${text.slice(at + 1)}`;
+    if (!seen.has(command)) {
+      seen.add(command);
+      found.push(command);
+    }
+  });
+  return found;
+}
+
+function keywordWrapped(commands, forms, seen) {
+  const wrapped = [];
+  commands.forEach((text, index) => {
+    if (index % KEYWORD_STRIDE !== 0) return;
+    const form = forms[(index / KEYWORD_STRIDE) % forms.length];
+    const command = `${form.open}${text}${form.close}`;
+    if (!seen.has(command)) {
+      seen.add(command);
+      wrapped.push(command);
+    }
+  });
+  return wrapped;
 }
 
 export function loadCorpus(file = corpusFile) {
@@ -441,7 +625,10 @@ export async function createJudge(coreRoot, world) {
       .href
   );
   const ws = world.workspace;
+  const sub = join(ws, SUBFOLDER);
+  mkdirSync(sub, { recursive: true });
   const env = { ...process.env, ...world.env };
+  const subfolderEnv = { ...env, CLAUDE_PROJECT_DIR: ws };
   const stdins = {
     "claude-bash": (command) =>
       world.fixture("claude", "pre-tool-bash", {
@@ -452,6 +639,11 @@ export async function createJudge(coreRoot, world) {
       world.fixture("claude", "pre-tool-bash", {
         tool_name: "PowerShell",
         cwd: ws,
+        tool_input: { command },
+      }),
+    "claude-bash-subfolder": (command) =>
+      world.fixture("claude", "pre-tool-bash", {
+        cwd: sub,
         tool_input: { command },
       }),
     antigravity: (command) =>
@@ -470,7 +662,7 @@ export async function createJudge(coreRoot, world) {
       harness,
       event: "pre-tool",
       stdin: stdins[harnessPath](command),
-      env,
+      env: harnessPath === "claude-bash-subfolder" ? subfolderEnv : env,
     });
     return verdictOf(harness, output);
   };
@@ -484,6 +676,17 @@ export function expandPlaceholders(command, world) {
     .join(world.home);
 }
 
+export function gluedInner(command) {
+  const form = GENERATOR_TABLES.gluedForms.find(
+    ({ open, close }) =>
+      command.startsWith(open) &&
+      command.endsWith(close) &&
+      command.length > open.length + close.length,
+  );
+  if (form === undefined) return null;
+  return command.slice(form.open.length, command.length - form.close.length);
+}
+
 export function isWeaker(before, after) {
   return RANK[after] < RANK[before];
 }
@@ -494,8 +697,13 @@ export function replay({ commands, judgeBase, judgeCurrent, world }) {
   const transitions = {};
   for (const raw of commands) {
     const command = expandPlaceholders(raw, world);
+    const bare = gluedInner(raw);
+    const reference = bare === null ? command : expandPlaceholders(bare, world);
     for (const harnessPath of HARNESS_PATHS) {
-      const before = judgeBase(harnessPath, command);
+      const before = judgeBase(
+        harnessPath,
+        harnessPath === POWERSHELL_PATH ? command : reference,
+      );
       const after = judgeCurrent(harnessPath, command);
       const key = `${harnessPath} ${before}->${after}`;
       transitions[key] = (transitions[key] ?? 0) + 1;

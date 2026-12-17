@@ -21,7 +21,12 @@ import { loadCatalog } from "./skills.mjs";
 import { formatSurface, reviewFolder } from "./surface.mjs";
 import { locateBlock } from "./md-block.mjs";
 import { parseJsonObject } from "./json-merge.mjs";
+import { permissionLines, rulesFor } from "./permissions.mjs";
 import { migrateKitConfig } from "./kit-migrate.mjs";
+import {
+  claudeAllowPath,
+  claudeSettingsRel,
+} from "../../payload/core/lib/compiler/settings/claude.mjs";
 import { mergeKit } from "../../payload/core/lib/compiler/kit.mjs";
 import { planSync } from "../../payload/core/lib/compiler/sync.mjs";
 
@@ -103,6 +108,8 @@ export function buildPlan({
   options = {},
   thirdParty = [],
   harnessOverride,
+  permissions = null,
+  claudeVersion = null,
 }) {
   const payloadRoot = join(packageRoot, "payload");
   const own = readKitConfig(workspace);
@@ -151,7 +158,11 @@ export function buildPlan({
     coreDir: join(payloadRoot, "core"),
     kit,
   }).entries.map(describeFile);
-  const json = configDocuments(kit)
+  const allowRules =
+    permissions === null
+      ? null
+      : rulesFor(permissions.analysis, permissions.state);
+  const json = configDocuments(kit, { allowRules, claudeVersion })
     .map((document) =>
       describeJson(workspace, document, manifest.get(document.rel)),
     )
@@ -179,8 +190,17 @@ export function buildPlan({
       defaults: loadDefaults(payloadRoot),
       catalog: loadCatalog(payloadRoot, {}),
       sealed: manifest.inputs,
+      rulesHeld:
+        (manifest.get(claudeSettingsRel)?.items?.[claudeAllowPath] ?? [])
+          .length > 0,
     }),
     thirdParty,
+    permissionLines:
+      permissions === null
+        ? []
+        : permissionLines(permissions.analysis, permissions.state, {
+            detail: permissions.detail,
+          }),
   };
 }
 
@@ -247,6 +267,7 @@ export function formatPlan(plan) {
     lines.push(`Antigravity models: ${models}`);
   }
   lines.push("Plan:", ...summarizeItems(plan.items));
+  lines.push(...plan.permissionLines);
   lines.push(...formatSurface(plan.surface));
   if (plan.thirdParty.length > 0) {
     lines.push("Third-party skills to install:");

@@ -13,6 +13,7 @@ import {
   writeExpoApp,
 } from "../helpers/mca-fixture.mjs";
 import { onWindows } from "../helpers/platform.mjs";
+import { scriptedPrompt } from "../helpers/scripted-prompt.mjs";
 import { ESC, SGR, makeStream, makeTimers } from "../helpers/fake-terminal.mjs";
 
 const catalog = JSON.parse(
@@ -239,7 +240,7 @@ describe("TTY output", () => {
     assert.ok(
       text.indexOf("manguito-code-agency ") < text.indexOf("Workspace: "),
     );
-    assert.match(text, /roles 15/);
+    assert.match(text, /roles 16/);
   });
 
   test("status still prints its banner when an overlay role is malformed", async () => {
@@ -249,7 +250,7 @@ describe("TTY output", () => {
     const result = await term.run(["status"]);
     assert.equal(result.code, 0, result.err);
     const text = plain(term.text());
-    assert.match(text, /roles 15/);
+    assert.match(text, /roles 16/);
     assert.match(text, /Workspace: /);
   });
 
@@ -449,4 +450,24 @@ describe("the readline question", () => {
     assert.doesNotMatch(text, new RegExp(ESC));
     bidi.cleanup();
   });
+  const UNINSTALL_ROWS = [
+    ["a", 1],
+    ["all", 1],
+    ["x", 1],
+    ["", 1],
+    ["y", 0],
+    ["YES", 0],
+  ];
+
+  for (const [reply, code] of UNINSTALL_ROWS) {
+    test(`a question without a kind reads [y/N] and answers ${JSON.stringify(reply)} with exit ${code}`, async () => {
+      const world = makeWorld();
+      await world.mca(quiet);
+      const prompt = scriptedPrompt([reply]);
+      const result = await world.mca(["uninstall"], prompt.extra);
+      assert.equal(result.code, code, result.err);
+      assert.match(prompt.questions[0], /Uninstall from .+ \[y\/N\]$/);
+      world.cleanup();
+    });
+  }
 });

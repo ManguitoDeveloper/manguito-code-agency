@@ -17,6 +17,9 @@ import {
   stackSkillNames,
   writeWebRepo,
 } from "../helpers/mca-fixture.mjs";
+import { installImpeccable } from "../helpers/impeccable-program.mjs";
+import { writeConsent } from "../../payload/core/lib/state/impeccable-consent.mjs";
+import { unanswer, writePnpmRepo } from "../helpers/allow-rules.mjs";
 import { posixOnly, escapeRegExp } from "../helpers/platform.mjs";
 
 let world;
@@ -70,7 +73,7 @@ test("status summarizes engine, version, harnesses, connectors, links and skills
   assert.match(result.out, /\(up to date\)/);
   assert.match(result.out, /Harnesses enabled: claude, antigravity/);
   assert.match(result.out, /Connectors: chrome-devtools: off/);
-  assert.match(result.out, /Links and copies: 31/);
+  assert.match(result.out, /Links and copies: 47/);
   assert.match(result.out, /Third-party skills: none/);
   assert.match(result.out, /Registered: yes/);
 });
@@ -484,3 +487,105 @@ for (const [name, prepare, status, pattern] of stackSkillCases) {
     assert.match(result.check("stack-skills").line, pattern);
   });
 }
+
+const programCases = [
+  [
+    "ok when consent is allowed and the program is installed",
+    async () => installImpeccable(world, "allowed"),
+    "OK",
+    /consent is allowed and its program is installed/,
+  ],
+  [
+    "ok when consent is missing and the program is withheld",
+    async () => installImpeccable(world, null),
+    "OK",
+    /consent is not allowed and its program is withheld/,
+  ],
+  [
+    "warns when the program is present without consent",
+    async () => {
+      await installImpeccable(world, "allowed");
+      writeConsent(world.ws, "refused");
+    },
+    "WARN",
+    /installed but consent is not allowed; run mca update to remove it/,
+  ],
+  [
+    "warns when consent is allowed and the program is missing",
+    async () => {
+      await installImpeccable(world, null);
+      writeConsent(world.ws, "allowed");
+    },
+    "WARN",
+    /allowed but its program is not installed; run mca update/,
+  ],
+];
+
+for (const [name, prepare, status, pattern] of programCases) {
+  test(`doctor: impeccable-program ${name}`, async () => {
+    await prepare();
+    const result = await doctor();
+    assert.equal(result.check("impeccable-program").status, status, result.out);
+    assert.match(result.check("impeccable-program").line, pattern);
+  });
+}
+
+test("doctor: impeccable-program is silent when impeccable is not installed", async () => {
+  const result = await doctor();
+  assert.doesNotMatch(result.out, /impeccable-program/);
+});
+
+const PERMISSION_STATES = [
+  ["on", () => {}, "OK", /^on; \d+ rules active \(kit, web-search\)$/],
+  [
+    "off",
+    () => world.mca(["permissions", "off"]),
+    "OK",
+    /^off; the kit adds no allow rules$/,
+  ],
+  [
+    "unanswered",
+    () => unanswer(world),
+    "WARN",
+    /not answered yet; run mca update/,
+  ],
+  [
+    "a value that is neither on nor off",
+    () => {
+      const kit = world.json(".agents/kit.json");
+      kit.permissions.defaults = "maybe";
+      world.box.write("ws/.agents/kit.json", JSON.stringify(kit));
+    },
+    "WARN",
+    /must be "on" or "off"/,
+  ],
+  [
+    "a repo found after the rules were written",
+    () => writePnpmRepo(world, "alpha", { lint: "eslint ." }),
+    "WARN",
+    /kit allow rule\(s\) are not in \.claude\/settings\.json yet; run mca update/,
+  ],
+];
+
+for (const [label, change, status, message] of PERMISSION_STATES) {
+  test(`doctor permissions: ${label}`, async () => {
+    await change();
+    const result = await doctor();
+    const check = result.check("permissions");
+    assert.equal(check.status, status, check.line);
+    assert.match(check.line.replace(/^\S+\s+permissions: /, ""), message);
+  });
+}
+
+test("doctor permissions: a script that grew a screened word names its repo and the fix", async () => {
+  writePnpmRepo(world, "alpha", { lint: "eslint ." });
+  await world.mca(["update", "--yes"], { fetcher: fakeFetcher() });
+  writePnpmRepo(world, "alpha", { lint: "eslint . && git push" });
+  const result = await doctor();
+  const check = result.check("permissions");
+  assert.equal(check.status, "WARN", check.line);
+  assert.match(
+    check.line,
+    /alpha: script lint contains "push"; run mca update to drop its rule/,
+  );
+});

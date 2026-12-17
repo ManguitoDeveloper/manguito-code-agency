@@ -38,17 +38,21 @@ import {
   BLOCK_FILES,
   KIT_REL,
   LOCK_REL,
+  PERMISSIONS_SETTING,
   createManifest,
   applyHarnessOverride,
   effectiveKit,
   loadDefaults,
   loadLock,
+  permissionsSetting,
   readKitConfig,
+  recordPermissions,
   relativeEngineHome,
   sha256,
   workspaceEngineHome,
 } from "./manifest.mjs";
 import { migrateKitConfig } from "./kit-migrate.mjs";
+import { removeJsonKey } from "./json-text.mjs";
 import { plainSteps } from "./steps.mjs";
 import { extractBlock } from "./md-block.mjs";
 import { hashInput, isSealed, readFolderInputs } from "./surface.mjs";
@@ -156,6 +160,71 @@ export function writeKitConfig(session, config) {
   if (keepSealed) manifest.setInput(KIT_REL, hashInput(ws, KIT_REL));
 }
 
+export function writeKitSetting(session, config) {
+  const { ws, manifest } = session;
+  const text = renderJson(config);
+  manifest.setSetting(PERMISSIONS_SETTING, permissionsSetting(config));
+  if (hashInput(ws, KIT_REL) === null || isSealed(ws, manifest.inputs)) {
+    manifest.setInput(KIT_REL, sha256(text));
+    journalLock(session);
+  }
+  session.confinement.writeFile(KIT_REL, text);
+}
+
+function withoutDefaults(config) {
+  const next = {};
+  for (const [key, value] of Object.entries(config)) {
+    if (key !== "permissions") {
+      next[key] = value;
+      continue;
+    }
+    const rest = Object.fromEntries(
+      Object.entries(value).filter(([name]) => name !== "defaults"),
+    );
+    if (Object.keys(rest).length > 0) next[key] = rest;
+  }
+  return next;
+}
+
+function kitTextWithoutDefaults(ws, config) {
+  const rest = withoutDefaults(config);
+  const raw = readFileSync(join(ws, KIT_REL), "utf8");
+  const text = removeJsonKey(raw, ["permissions", "defaults"], rest);
+  return text ?? renderJson(rest);
+}
+
+export function releaseKitSetting(session) {
+  const { ws, manifest, report } = session;
+  const recorded = manifest.settings[PERMISSIONS_SETTING];
+  if (recorded === undefined) return false;
+  const config = readKitConfig(ws);
+  if (config === null || permissionsSetting(config) !== recorded) {
+    manifest.removeSetting(PERMISSIONS_SETTING);
+    return false;
+  }
+  const text = kitTextWithoutDefaults(ws, config);
+  if (isSealed(ws, manifest.inputs)) {
+    manifest.setInput(KIT_REL, sha256(text));
+    journalLock(session);
+  }
+  session.confinement.writeFile(KIT_REL, text);
+  manifest.removeSetting(PERMISSIONS_SETTING);
+  report.change("update", KIT_REL, `permissions.defaults ${recorded} removed`);
+  return true;
+}
+
+function dropKitSetting(session, config) {
+  const { ws, manifest, report } = session;
+  const text = kitTextWithoutDefaults(ws, config);
+  if (isSealed(ws, manifest.inputs)) {
+    manifest.setInput(KIT_REL, sha256(text));
+    journalLock(session);
+  }
+  session.confinement.writeFile(KIT_REL, text);
+  report.change("update", KIT_REL, "permissions.defaults on removed");
+  return withoutDefaults(config);
+}
+
 function sameRealPath(a, b) {
   try {
     return canonicalPath(a) === canonicalPath(b);
@@ -191,13 +260,17 @@ export function seedWorkspace(session, { engineExplicit, harnessOverride }) {
     report.change("seed", dest);
   }
   const home = relativeEngineHome(ws, session.engineRoot);
-  const current = readKitConfig(ws);
+  let current = readKitConfig(ws);
   if (current === null) {
     const seed = loadDefaults(payloadRoot);
     seed.engine = { ...seed.engine, home };
     seed.workspace = { ...seed.workspace, repos: session.repos };
     applyHarnessOverride(seed, harnessOverride);
-    writeKitConfig(session, seed);
+    if (recordPermissions(seed, session.options.permissions)) {
+      writeKitSetting(session, seed);
+    } else {
+      writeKitConfig(session, seed);
+    }
     report.change("create", KIT_REL);
   } else {
     const recorded = workspaceEngineHome(ws, current);
@@ -207,6 +280,19 @@ export function seedWorkspace(session, { engineExplicit, harnessOverride }) {
       current.engine = { ...current.engine, home };
       writeKitConfig(session, current);
       report.change("update", KIT_REL, "engine.home");
+    }
+    if (
+      session.options.dropPermissions === true &&
+      permissionsSetting(current) === "on"
+    ) {
+      current = dropKitSetting(session, current);
+    } else if (recordPermissions(current, session.options.permissions)) {
+      writeKitSetting(session, current);
+      report.change(
+        "update",
+        KIT_REL,
+        `permissions.defaults ${session.options.permissions}`,
+      );
     }
     migrateKit(session, current);
     if (harnessOverride) {
@@ -520,6 +606,8 @@ export function mergeJsonFile(session, document) {
       sha256: null,
       keys: merged.keys,
       prior: merged.prior,
+      items: merged.items,
+      declined: merged.declined,
     });
     journalLock(session);
     confinement.writeFile(rel, text);
@@ -530,6 +618,8 @@ export function mergeJsonFile(session, document) {
       sha256: sha256(text),
       keys: merged.keys,
       prior: merged.prior,
+      items: merged.items,
+      declined: merged.declined,
     });
     return;
   }
@@ -555,6 +645,9 @@ export function mergeJsonFile(session, document) {
   const merged = mergeDocument(parsed.value, document, entry ?? {});
   if (merged.manual.length > 0)
     report.snippet(rel, manualSnippet(merged.manual));
+  for (const rule of merged.removed) {
+    report.notice(`removed kit permission rule from ${rel}: ${rule}`);
+  }
   if (entry?.mode === "created" && isEmptyObject(merged.value) && idle) {
     confinement.remove(rel);
     manifest.remove(rel);
@@ -574,6 +667,8 @@ export function mergeJsonFile(session, document) {
         sha256: null,
         keys: merged.keys,
         prior: merged.prior,
+        items: merged.items,
+        declined: merged.declined,
         backup,
       });
       journalLock(session);
@@ -588,12 +683,21 @@ export function mergeJsonFile(session, document) {
     sha256: digest,
     keys: merged.keys,
     prior: merged.prior,
+    items: merged.items,
+    declined: merged.declined,
     backup,
   });
 }
 
 export function applyConfig(session) {
-  for (const document of configDocuments(sessionKit(session))) {
+  const allowRules = session.options.releaseItems
+    ? []
+    : (session.options.allowRules ?? null);
+  const claudeVersion = session.options.claudeVersion ?? null;
+  for (const document of configDocuments(sessionKit(session), {
+    allowRules,
+    claudeVersion,
+  })) {
     mergeJsonFile(session, document);
   }
 }

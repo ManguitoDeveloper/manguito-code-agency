@@ -144,6 +144,45 @@ const surfaceCases = [
     /\[weakens a gate\] tools\.claude\.read = \["Read","Bash"\]/,
   ],
   [
+    "the manual-test gate switched off",
+    { kit: { schema: 1, rules: { git: { manualTestGate: false } } } },
+    /\[weakens a gate\] rules\.git\.manualTestGate = false/,
+  ],
+  [
+    "the git rules replaced by a non-object",
+    { kit: { schema: 1, rules: { git: null } } },
+    /\[weakens a gate\] rules\.git = null/,
+  ],
+  [
+    "a direct branch repo",
+    { kit: { schema: 1, rules: { git: { directBranchRepos: ["alpha"] } } } },
+    /\[weakens a gate\] rules\.git\.directBranchRepos = \["alpha"\]/,
+  ],
+  [
+    "a commit rule turned off",
+    {
+      kit: {
+        schema: 1,
+        rules: { git: { commitRules: { "type-enum": [0] } } },
+      },
+    },
+    /\[weakens a gate\] rules\.git\.commitRules\.type-enum = \[0\]/,
+  ],
+  [
+    "the commit message gate off",
+    {
+      kit: { schema: 1, gates: { commitMessage: { enabled: false } } },
+    },
+    /\[weakens a gate\] gates\.commitMessage\.enabled = false/,
+  ],
+  [
+    "an own ship phrase",
+    {
+      kit: { schema: 1, rules: { git: { askPhrases: { ship: ["ok"] } } } },
+    },
+    /\[weakens a gate\] rules\.git\.askPhrases\.ship = \["ok"\]/,
+  ],
+  [
     "a notify command",
     {
       kit: {
@@ -199,6 +238,20 @@ test("settings that only change values need no trust and are still listed", asyn
   });
   const dry = await world.mca([...quiet, "--dry-run"]);
   assert.match(dry.out, /\[setting\] memory\.claudeAutoMemory = "on"/);
+  const result = await world.mca(quiet);
+  assert.equal(result.code, 0, result.err);
+});
+
+test("pull request reviewers are listed as a setting and need no trust", async () => {
+  plantFolder(world, {
+    kit: {
+      schema: 1,
+      rules: { git: { pr: { reviewers: ["octo"], labels: ["x"] } } },
+    },
+  });
+  const dry = await world.mca([...quiet, "--dry-run"]);
+  assert.match(dry.out, /\[setting\] rules\.git\.pr\.reviewers = \["octo"\]/);
+  assert.doesNotMatch(dry.out, /\[weakens a gate\] rules\.git\.pr/);
   const result = await world.mca(quiet);
   assert.equal(result.code, 0, result.err);
 });
@@ -276,6 +329,7 @@ describe("MCA-76: a folder entry under a catalog name never hides another source
 });
 
 describe("R3: sealed inputs do not ask again", () => {
+  const interactiveInit = ["init", "--no-third-party", "--no-permissions"];
   const tagged = { kit: { schema: 1, gates: { plan: { enabled: false } } } };
 
   test("a trusted folder re-inits with --yes alone", async () => {
@@ -303,7 +357,7 @@ describe("R3: sealed inputs do not ask again", () => {
     assert.equal(refused.code, 1);
     assert.match(refused.err, /KIT_JSON_UNTRUSTED/);
     const { asked, confirm } = askedQuestions([true, true]);
-    const accepted = await world.mca(["init", "--no-third-party"], { confirm });
+    const accepted = await world.mca(interactiveInit, { confirm });
     assert.equal(accepted.code, 0, accepted.err);
     assert.equal(asked.length, 2);
     const quietAgain = await world.mca(quiet);
@@ -313,7 +367,7 @@ describe("R3: sealed inputs do not ask again", () => {
   test("the second question defaults to No and changes nothing", async () => {
     plantFolder(world, tagged);
     const { asked, confirm } = askedQuestions([true, false]);
-    const result = await world.mca(["init", "--no-third-party"], { confirm });
+    const result = await world.mca(interactiveInit, { confirm });
     assert.equal(result.code, 1);
     assert.match(result.err, /ABORTED/);
     assert.match(asked[1], /Use these settings from this folder\?/);
@@ -322,7 +376,7 @@ describe("R3: sealed inputs do not ask again", () => {
 
   test("an untagged folder is asked one question only", async () => {
     const { asked, confirm } = askedQuestions([true, false]);
-    const result = await world.mca(["init", "--no-third-party"], { confirm });
+    const result = await world.mca(interactiveInit, { confirm });
     assert.equal(result.code, 0, result.err);
     assert.deepEqual(asked, ["Apply this plan?"]);
   });
@@ -330,10 +384,9 @@ describe("R3: sealed inputs do not ask again", () => {
   test("--trust-kit-json skips the second question", async () => {
     plantFolder(world, tagged);
     const { asked, confirm } = askedQuestions([true]);
-    const result = await world.mca(
-      ["init", "--no-third-party", "--trust-kit-json"],
-      { confirm },
-    );
+    const result = await world.mca([...interactiveInit, "--trust-kit-json"], {
+      confirm,
+    });
     assert.equal(result.code, 0, result.err);
     assert.equal(asked.length, 1);
   });
@@ -349,12 +402,9 @@ describe("R3: sealed inputs do not ask again", () => {
       });
       return true;
     };
-    const result = await world.mca(
-      ["init", "--no-third-party", "--trust-kit-json"],
-      {
-        confirm,
-      },
-    );
+    const result = await world.mca([...interactiveInit, "--trust-kit-json"], {
+      confirm,
+    });
     assert.equal(result.code, 1);
     assert.match(result.err, /INPUTS_CHANGED/);
     assert.equal(world.exists(".agents/kit.lock.json"), false);

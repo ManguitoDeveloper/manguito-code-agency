@@ -44,7 +44,7 @@ function runGates(event, ctx) {
   return combine(results);
 }
 
-function dispatch({ adapter, eventName, stdin, env }) {
+function dispatch({ adapter, eventName, stdin, env, started }) {
   const normalized = adapter.normalize(stdin, env);
   if (!normalized) return "";
   const event = { ...normalized, event: eventName };
@@ -61,12 +61,15 @@ function dispatch({ adapter, eventName, stdin, env }) {
   event.paths = event.paths.map((path) =>
     resolve(event.cwd || workspace, normalizeMsysPath(path)),
   );
-  const ctx = buildContext({
-    workspace,
-    kit,
-    env,
-    homedir,
-  });
+  const ctx = {
+    ...buildContext({
+      workspace,
+      kit,
+      env,
+      homedir,
+    }),
+    started,
+  };
   const result = runGates(event, ctx);
   const notice =
     reason !== null && eventName === "session-start"
@@ -83,9 +86,10 @@ export function runHook({
 }) {
   const adapter = adapters[harness];
   if (!adapter) return "";
+  const started = Date.now();
   try {
     return (
-      dispatch({ adapter, eventName, stdin, env }) ||
+      dispatch({ adapter, eventName, stdin, env, started }) ||
       adapter.passOutput(eventName)
     );
   } catch {

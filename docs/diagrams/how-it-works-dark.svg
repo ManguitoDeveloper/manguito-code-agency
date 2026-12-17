@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 664 488" width="664" height="488" role="img" aria-labelledby="how-it-works-dark-title how-it-works-dark-desc">
+<title id="how-it-works-dark-title">How the engine, a workspace and the harness fit together</title>
+<desc id="how-it-works-dark-desc">One engine per machine is linked into each workspace .agents/ folder, which the sync command compiles into harness files and hooks.</desc>
+<defs><marker id="how-it-works-dark-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 z" fill="#bfc0c0"/></marker></defs>
+<rect width="664" height="488" rx="8" fill="#2d3142"/>
+<path d="M332 96 L332 152" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#how-it-works-dark-arrow)"/>
+<path d="M332 216 L332 272" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#how-it-works-dark-arrow)"/>
+<path d="M332 336 L332 392" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#how-it-works-dark-arrow)"/>
+<rect x="344" y="118" width="92" height="12" rx="2" fill="#2d3142"/>
+<text x="390" y="127" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">LINKS / COPIES</text>
+<rect x="344" y="238" width="92" height="12" rx="2" fill="#2d3142"/>
+<text x="390" y="247" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">MCA SYNC</text>
+<rect x="40" y="32" width="584" height="64" rx="6" fill="#2d3142"/>
+<rect x="40" y="32" width="584" height="64" rx="6" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1"/>
+<text x="332" y="62" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif" text-anchor="middle">Engine (once per machine)</text>
+<text x="332" y="78" fill="#949eb2" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" text-anchor="middle">~/Documents/Projects/.manguito-code-agency</text>
+<rect x="40" y="152" width="584" height="64" rx="6" fill="#2d3142"/>
+<rect x="40" y="152" width="584" height="64" rx="6" fill="none" stroke="#f5f5f5" stroke-width="1"/>
+<text x="332" y="182" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif" text-anchor="middle">Workspace .agents/</text>
+<text x="332" y="198" fill="#949eb2" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" text-anchor="middle">core, skills, overlay, memory, state</text>
+<rect x="40" y="272" width="584" height="64" rx="6" fill="#2d3142"/>
+<rect x="40" y="272" width="584" height="64" rx="6" fill="none" stroke="#f5f5f5" stroke-width="1"/>
+<text x="332" y="302" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif" text-anchor="middle">Harness files</text>
+<text x="332" y="318" fill="#949eb2" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" text-anchor="middle">AGENTS.md, CLAUDE.md, .claude/, Antigravity agents</text>
+<rect x="40" y="392" width="584" height="64" rx="6" fill="#2d3142"/>
+<rect x="40" y="392" width="584" height="64" rx="6" fill="none" stroke="#f5f5f5" stroke-width="1"/>
+<text x="332" y="422" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif" text-anchor="middle">Hooks</text>
+<text x="332" y="438" fill="#949eb2" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" text-anchor="middle">plan gate, comment gate, guard, idle-chat guard, checklist gate, commit-message gate, owner-ask record</text>
+</svg>

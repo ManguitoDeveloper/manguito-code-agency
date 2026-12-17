@@ -1,0 +1,181 @@
+{
+  "schema": 1,
+  "groups": [
+    {
+      "id": "kit",
+      "when": "always",
+      "rules": [
+        "node .agents/core/bin/agency.mjs doctor",
+        "node .agents/core/bin/agency.mjs report check *",
+        "node .agents/core/bin/agency.mjs git check *",
+        "node .agents/core/bin/agency.mjs asked *",
+        "node .agents/core/bin/agency.mjs consent impeccable"
+      ]
+    },
+    { "id": "web-search", "when": "always", "tools": ["WebSearch"] },
+    {
+      "id": "github-read",
+      "when": "github-remote",
+      "rules": [
+        "gh pr view *",
+        "gh pr list *",
+        "gh pr diff *",
+        "gh pr checks *",
+        "gh run view *",
+        "gh run list *",
+        "gh issue view *",
+        "gh issue list *",
+        "gh repo view *"
+      ]
+    },
+    { "id": "gate-scripts", "when": "package-scripts", "source": "scripts" },
+    { "id": "ecosystems", "when": "ecosystem-marker", "source": "ecosystems" }
+  ],
+  "scripts": {
+    "names": [
+      "lint",
+      "format:check",
+      "typecheck",
+      "type-check",
+      "check-types",
+      "test",
+      "test:unit",
+      "validate",
+      "knip"
+    ],
+    "screen": [
+      "push",
+      "publish",
+      "deploy",
+      "release",
+      "migrate",
+      "reset",
+      "rm -rf",
+      "curl",
+      "wget",
+      "docker",
+      "vercel",
+      "netlify",
+      "firebase",
+      "kubectl",
+      "terraform",
+      "psql",
+      "sudo"
+    ],
+    "screenWords": ["git", "gh", "ssh", "scp", "eas"],
+    "runners": [
+      "turbo",
+      "nx",
+      "lerna",
+      "run-s",
+      "run-p",
+      "npm-run-all",
+      "concurrently"
+    ],
+    "maxDepth": 5
+  },
+  "packageManagers": {
+    "pnpm": {
+      "lockfiles": ["pnpm-lock.yaml"],
+      "direct": false,
+      "forms": ["{pm} run {s}", "{pm} run {s} *"]
+    },
+    "npm": {
+      "lockfiles": ["package-lock.json", "npm-shrinkwrap.json"],
+      "direct": false,
+      "directOnly": ["test"],
+      "forms": ["{pm} run {s}"],
+      "directForms": ["{pm} {s}"]
+    },
+    "yarn": {
+      "lockfiles": ["yarn.lock"],
+      "direct": false,
+      "forms": ["{pm} run {s}", "{pm} run {s} *"]
+    },
+    "bun": {
+      "lockfiles": ["bun.lock", "bun.lockb"],
+      "direct": false,
+      "forms": ["{pm} run {s}", "{pm} run {s} *"]
+    }
+  },
+  "ecosystems": [
+    {
+      "id": "python",
+      "marker": "pyproject.toml",
+      "exact": [
+        "pytest",
+        "python -m pytest",
+        "ruff check",
+        "ruff format --check",
+        "mypy ."
+      ]
+    },
+    {
+      "id": "go",
+      "marker": "go.mod",
+      "exact": ["go test ./...", "go vet ./..."]
+    },
+    {
+      "id": "rust",
+      "marker": "Cargo.toml",
+      "exact": [
+        "cargo test",
+        "cargo check",
+        "cargo clippy",
+        "cargo fmt --check"
+      ]
+    }
+  ],
+  "harnessForms": {
+    "claudeBash": "Bash({rule})",
+    "claudePowerShell": "PowerShell({rule})",
+    "antigravityPosix": "command({rule})",
+    "antigravityWindows": "command(regex:{pattern}( .*)?)",
+    "antigravityExact": "command(regex:{pattern})"
+  },
+  "neverAllowed": [
+    "Bash",
+    "Bash(*)",
+    "*",
+    "bash *",
+    "sh *",
+    "zsh *",
+    "node *",
+    "python *",
+    "python3 *",
+    "npx *",
+    "pnpm dlx *",
+    "pnpm exec *",
+    "pnpm run *",
+    "npm exec *",
+    "npm run *",
+    "yarn dlx *",
+    "bun x *",
+    "bunx *",
+    "make *",
+    "gradle *",
+    "go *",
+    "go test *",
+    "cargo *",
+    "docker *",
+    "sed *",
+    "find *",
+    "awk *",
+    "xargs *",
+    "env *",
+    "curl *",
+    "wget *",
+    "ssh *",
+    "scp *",
+    "rm *",
+    "git *",
+    "git -C *",
+    "git branch *",
+    "git push *",
+    "gh *",
+    "gh api *",
+    "gh pr *",
+    "psql *",
+    "adb shell *"
+  ]
+}

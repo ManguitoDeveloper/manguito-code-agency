@@ -13,6 +13,7 @@ export const localFile = join(root, "tests", "genericity.local.txt");
 const emailAllowlist = [
   /@example\.(com|org|net)$/i,
   /@users\.noreply\.github\.com$/i,
+  /^noreply@anthropic\.com$/i,
 ];
 
 export const genericPatterns = [

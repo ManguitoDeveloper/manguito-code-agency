@@ -13,11 +13,31 @@ import {
 } from "./engine.mjs";
 import { convergeBase, openSession, writeLock } from "./apply.mjs";
 import { effectiveKit, isValidWorkspace } from "./manifest.mjs";
+import { syncAllowRules } from "./permissions.mjs";
 import { detectStacks, pendingOffers } from "./skills.mjs";
 import { findChildRepos } from "./detect.mjs";
 import { isSealed } from "./surface.mjs";
 import { plainSteps } from "./steps.mjs";
 import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
+
+const ITEMS_FIRST_VERSION = [0, 2, 3];
+
+function toNumber(part) {
+  const number = Number(part);
+  return String(number) === part ? number : NaN;
+}
+
+export function releasesKitItems(version) {
+  const core = String(version).split("+")[0].split("-")[0].split(".");
+  const parts = core.map(toNumber);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return true;
+  for (let index = 0; index < 3; index += 1) {
+    if (parts[index] !== ITEMS_FIRST_VERSION[index]) {
+      return parts[index] < ITEMS_FIRST_VERSION[index];
+    }
+  }
+  return false;
+}
 
 const NOTE_LABEL = {
   default: "New default skill",
@@ -50,6 +70,8 @@ function syncWorkspace({
   now,
   vouched,
   noteDefaults,
+  releaseItems = false,
+  claudeVersion = null,
 }) {
   if (!isValidWorkspace(path, engineDir)) {
     return {
@@ -65,7 +87,9 @@ function syncWorkspace({
       homedir,
       now,
       vouched,
+      options: { releaseItems, claudeVersion },
     });
+    if (!releaseItems) session.options.allowRules = syncAllowRules(session);
     convergeBase(session);
     if (noteDefaults(path)) noteMissingSkills(session);
     writeLock(session);
@@ -111,6 +135,7 @@ export async function runUpgrade({
   expect,
   steps = plainSteps,
   noteDefaults = () => true,
+  claudeVersion = null,
 }) {
   let result;
   const expected = registeredCount(engineHome, homedir);
@@ -175,6 +200,8 @@ export async function runUpgrade({
         now,
         vouched,
         noteDefaults,
+        claudeVersion,
+        releaseItems: rollback && releasesKitItems(result.to),
       }),
     );
   }

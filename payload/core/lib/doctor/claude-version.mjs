@@ -1,7 +1,9 @@
 import { spawnCommandSync } from "../spawn-command.mjs";
 
 export const MIN_EXEC_FORM_VERSION = "2.1.139";
+export const MIN_ON_FAILURE_VERSION = "2.1.295";
 
+const KIT_SCRIPT = "/.agents/core/bin/agency.mjs";
 const VERSION = /(\d+)\.(\d+)\.(\d+)/;
 const PROBE_TIMEOUT_MS = 3000;
 
@@ -17,6 +19,12 @@ export function isOlder(version, minimum) {
     if (left[i] !== right[i]) return left[i] < right[i];
   }
   return false;
+}
+
+export function supportsOnFailure(version) {
+  return (
+    typeof version === "string" && !isOlder(version, MIN_ON_FAILURE_VERSION)
+  );
 }
 
 export function detectClaudeVersion({ pathEnv } = {}) {
@@ -53,6 +61,39 @@ export function checkClaudeVersion(add, version) {
       "claude-version",
       "ok",
       `Claude Code ${version} supports exec-form hooks`,
+    );
+  }
+}
+
+function guardBlocksOnFailure(settings) {
+  const groups = settings?.hooks?.PreToolUse;
+  if (!Array.isArray(groups)) return false;
+  return groups.some(
+    (group) =>
+      Array.isArray(group?.hooks) &&
+      group.hooks.some(
+        (hook) =>
+          hook?.args?.[0]?.endsWith(KIT_SCRIPT) === true &&
+          hook.onFailure === "block",
+      ),
+  );
+}
+
+export function checkGuardTimeout(add, version, settings) {
+  if (version === null || settings === undefined) return;
+  if (!supportsOnFailure(version)) {
+    add(
+      "guard-timeout",
+      "ok",
+      `Claude Code ${version} is older than ${MIN_ON_FAILURE_VERSION}; if the guard times out the call continues (update Claude Code to fail closed)`,
+    );
+  } else if (guardBlocksOnFailure(settings)) {
+    add("guard-timeout", "ok", "a guard timeout or failure blocks the call");
+  } else {
+    add(
+      "guard-timeout",
+      "warn",
+      'the guard hook has no onFailure "block", so a guard timeout lets the call continue; run mca update',
     );
   }
 }

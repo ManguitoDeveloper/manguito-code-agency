@@ -32,6 +32,9 @@ export function emptyLock() {
 }
 
 function normalizeEntry(entry) {
+  const listed = {};
+  if (entry.items) listed.items = entry.items;
+  if (entry.declined) listed.declined = entry.declined;
   return {
     path: entry.path,
     mode: entry.mode,
@@ -40,6 +43,7 @@ function normalizeEntry(entry) {
     keys: entry.keys ?? null,
     prior: entry.prior ?? null,
     backup: entry.backup ?? null,
+    ...listed,
   };
 }
 
@@ -106,6 +110,7 @@ export function createManifest(lock = emptyLock()) {
   );
   const state = { engineVersion: lock.engineVersion };
   let inputs = { ...lock.inputs };
+  let settings = { ...lock.settings };
   return {
     get engineVersion() {
       return state.engineVersion;
@@ -121,6 +126,17 @@ export function createManifest(lock = emptyLock()) {
     },
     setInput(path, digest) {
       inputs = { ...inputs, [path]: digest };
+    },
+    get settings() {
+      return settings;
+    },
+    setSetting(path, value) {
+      settings = { ...settings, [path]: value };
+    },
+    removeSetting(path) {
+      settings = Object.fromEntries(
+        Object.entries(settings).filter(([name]) => name !== path),
+      );
     },
     get: (path) => entries.get(path),
     upsert(entry) {
@@ -141,6 +157,7 @@ export function createManifest(lock = emptyLock()) {
         thirdParty: this.thirdPartyList(),
       };
       if (Object.keys(inputs).length > 0) body.inputs = inputs;
+      if (Object.keys(settings).length > 0) body.settings = settings;
       return `${JSON.stringify(seal(body), null, 2)}\n`;
     },
   };
@@ -198,6 +215,23 @@ export function effectiveKit(workspace, payloadRoot, { harnessOverride } = {}) {
   return own === null
     ? applyHarnessOverride(defaults, harnessOverride)
     : mergeKit(defaults, own);
+}
+
+export function permissionsSetting(kit) {
+  const value = kit?.permissions?.defaults;
+  return value === "on" || value === "off" ? value : null;
+}
+
+export const PERMISSIONS_SETTING = "permissions.defaults";
+
+export function recordPermissions(config, answer) {
+  if (answer !== "on" && answer !== "off") return false;
+  if (permissionsSetting(config) === answer) return false;
+  const section = config.permissions;
+  const plain =
+    section !== null && typeof section === "object" && !Array.isArray(section);
+  config.permissions = { ...(plain ? section : {}), defaults: answer };
+  return true;
 }
 
 export function workspaceEngineHome(workspace, kitConfig) {

@@ -1,4 +1,5 @@
 import * as adapter from "../../hooks/adapters/claude.mjs";
+import { supportsOnFailure } from "../../doctor/claude-version.mjs";
 import { execEntry, matcherFor } from "./shared.mjs";
 
 const SCRIPT = ".agents/core/bin/agency.mjs";
@@ -19,11 +20,23 @@ export function claudeArgs(event) {
   ];
 }
 
-export function claudeHooks() {
+const FAIL_CLOSED_EVENTS = new Set(["PreToolUse"]);
+
+export function claudeHooks({ claudeVersion = null } = {}) {
   const hooks = {};
   for (const [harnessEvent, event] of Object.entries(adapter.events)) {
     const matcher = matcherFor(adapter, harnessEvent, event);
-    const group = { hooks: [execEntry("node", claudeArgs(event))] };
+    const failClosed =
+      FAIL_CLOSED_EVENTS.has(harnessEvent) && supportsOnFailure(claudeVersion);
+    const group = {
+      hooks: [
+        execEntry(
+          "node",
+          claudeArgs(event),
+          failClosed ? { onFailure: "block" } : {},
+        ),
+      ],
+    };
     hooks[harnessEvent] = [matcher === null ? group : { matcher, ...group }];
   }
   return hooks;

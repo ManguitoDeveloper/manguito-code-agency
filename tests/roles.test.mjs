@@ -18,6 +18,7 @@ const expectedRoles = [
   "db-engineer",
   "device-checker",
   "devops-engineer",
+  "doc-writer",
   "explorer",
   "feature-engineer",
   "motion-reviewer",
@@ -29,6 +30,7 @@ const expectedRoles = [
 ];
 const alwaysOffRoles = [
   "explorer",
+  "doc-writer",
   "code-reviewer",
   "security-auditor",
   "qa-engineer",
@@ -45,7 +47,7 @@ const requiredKeys = [
   "alwaysOn",
   "tools",
 ];
-const accessLevels = ["read-only", "plans-only", "write"];
+const accessLevels = ["read-only", "plans-only", "docs-only", "write"];
 const writeTools = ["write", "edit"];
 
 function loadRoles() {
@@ -62,7 +64,7 @@ function loadRoles() {
 
 const roles = loadRoles();
 
-test("exactly the 15 canonical roles exist", () => {
+test("exactly the 16 canonical roles exist", () => {
   assert.deepEqual(roles.map((r) => r.data.name).sort(), expectedRoles);
   assert.deepEqual(
     roles.map((r) => r.file),
@@ -109,6 +111,37 @@ test("read-only roles print their own report shape", () => {
     assert.ok(role.body.includes("## Report"), role.data.name);
     assert.ok(role.body.includes("Gate: n/a"), role.data.name);
   }
+});
+
+test("scoped-access roles name their writes and their gate", () => {
+  const scoped = roles.filter(
+    (r) => !["read-only", "write"].includes(r.data.access),
+  );
+  assert.deepEqual(scoped.map((r) => r.data.name).sort(), [
+    "doc-writer",
+    "planner",
+  ]);
+  for (const role of scoped) {
+    assert.ok(role.body.includes("## Writes"), role.data.name);
+    assert.ok(role.body.includes("## Report"), role.data.name);
+    assert.match(role.body, /Gate: n\/a \(/, role.data.name);
+  }
+});
+
+test("doc-writer is a cheap docs-only role that never writes contract docs", () => {
+  const role = roles.find((r) => r.data.name === "doc-writer");
+  assert.equal(role.data.tier, "fast");
+  assert.equal(role.data.effort, "low");
+  assert.equal(role.data.access, "docs-only");
+  assert.equal(Buffer.byteLength(role.data.description), 120);
+  assert.deepEqual(
+    role.data.tools.filter((tool) => ["web", "agents"].includes(tool)),
+    [],
+  );
+  const writes = role.body.split("## Writes")[1].split("## Hard limits")[0];
+  assert.ok(writes.includes("SECURITY.md"));
+  assert.ok(writes.includes("docs/contracts.md"));
+  assert.ok(role.body.includes("Gate: n/a (docs only)"));
 });
 
 test("always-on text stays under the byte budget", () => {

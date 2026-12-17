@@ -1,4 +1,13 @@
 import { cmdParts, cmdScripts, cmdTokens, readCmd } from "./guard-cmd.mjs";
+import {
+  MAX_STATES,
+  departure,
+  forkReason,
+  keepStates,
+  mergeStates,
+  partitionStates,
+  startsList,
+} from "./folder-fork.mjs";
 import { wildcardBase } from "./paths.mjs";
 import {
   FLOOR_SHELLS,
@@ -7,11 +16,12 @@ import {
   shellName,
 } from "./shell-flags.mjs";
 import { splitPowerShell, splitRedirects } from "./powershell.mjs";
-import { isWrapper, programName } from "./wrappers.mjs";
+import { isWrapper, programName, wrapperTable } from "./wrappers.mjs";
 
 const DROP = /\bdrop\s+(?:database|schema)\b/i;
 const HOME_FORM =
   /^(?:~|\$home|\$\{home\}|\$env:(?:userprofile|home)|\$\{env:(?:userprofile|home)\})(?=[\\/]|$)/i;
+const ROOTED = /^(?:[\\/]|[A-Za-z]:)/;
 const NULL_SINK = /^\$null$/i;
 const POWERSHELLS = new Set(["powershell", "pwsh"]);
 const PROVIDER_PATH = /::|^[A-Za-z][\w.]+:/;
@@ -84,6 +94,9 @@ const MOVE_INTO = new Set([
   "push-location",
 ]);
 const MOVE_BACK = new Set(["popd", "pop-location"]);
+const PUSHERS = new Set(["pushd", "push-location"]);
+const PLAIN_MOVES = new Set(["cd", "chdir", "sl", "set-location"]);
+const NON_PLAIN_FOLDER = /[()*?[\]{};,|<>&`$@%!#]/;
 const PATH_PARAMETERS = ["path", "literalpath", "filepath"];
 const DESTINATION_PARAMETERS = ["destination", "destinationpath"];
 const VALUE_PARAMETERS = [
@@ -117,11 +130,26 @@ export const SCRIPT_FILE =
   "Guard: a PowerShell script file or argument list cannot be read. Confirm it by hand.";
 const NO_PATH =
   "Guard: this PowerShell delete names no path the guard can read. Name the path or confirm it by hand.";
+const FOLDERS_FORKED =
+  "Guard: this PowerShell command moves between folders in more ways than the guard can follow. Confirm it by hand.";
 const CMD_UNREADABLE =
   "Guard: this cmd.exe command uses syntax the guard cannot read. Confirm it by hand.";
 export const ENCODED =
   "Guard: an encoded PowerShell command cannot be read. Confirm it by hand.";
 export const ENCODED_FLAG = /^-e(?:c|nc[a-z]*)?$/i;
+
+function stateKey(state) {
+  return [
+    state.cwd,
+    state.known,
+    state.stack.join("\u0001"),
+    state.status,
+  ].join("\u0000");
+}
+
+function folderIndependent(text) {
+  return text !== null && ROOTED.test(text);
+}
 
 function flagName(word) {
   if (word.quoted || !/^-[A-Za-z]/.test(word.text)) return null;
@@ -346,20 +374,30 @@ export function createPowerShellChecker(host) {
       segment.opens ||
       texts.includes(null) ||
       (!state.known && everything.length > 0);
-    if (needsHelp) return result("ask", UNRESOLVED);
     const checks = [
-      ...spec.writes.map((word) => (cwd) => checkWrite(resolvable(word), cwd)),
-      ...spec.removes.map(
-        (word) => (cwd) => checkRemove(resolvable(word), cwd, spec.recursive),
-      ),
-      ...spec.into.map((word) => (cwd) => checkInto(resolvable(word), cwd)),
+      ...spec.writes.map((word) => ({
+        word,
+        run: (cwd) => checkWrite(resolvable(word), cwd),
+      })),
+      ...spec.removes.map((word) => ({
+        word,
+        run: (cwd) => checkRemove(resolvable(word), cwd, spec.recursive),
+      })),
+      ...spec.into.map((word) => ({
+        word,
+        run: (cwd) => checkInto(resolvable(word), cwd),
+      })),
     ];
+    const due = needsHelp
+      ? checks.filter(({ word }) => folderIndependent(resolvable(word)))
+      : checks;
     let asked = null;
-    for (const run of checks) {
+    for (const { run } of due) {
       const verdict = host.settle(() => run(state.cwd));
       if (verdict?.action === "block") return verdict;
       asked ??= verdict;
     }
+    if (needsHelp) return result("ask", UNRESOLVED);
     if (asked !== null) return asked;
     if (texts.some((text) => PROVIDER_PATH.test(text))) {
       return result("ask", PROVIDER);
@@ -534,21 +572,33 @@ export function createPowerShellChecker(host) {
     }
     const name = programName(first.text);
     if (ALWAYS_ASK.has(name)) return result("ask", ALWAYS_ASK.get(name));
-    if (!host.floor() && isWrapper(name)) {
+    if (!host.floor() && isWrapper(name, wrapperTable(host.keywords()))) {
       return nestedWrapper(rest, state.cwd, depth);
     }
     const shell = shellOf(name, first.text);
     if (shell !== null) return nestedBash(args, state.cwd, depth, shell);
     if (POWERSHELLS.has(name)) return nestedPowerShell(args, state.cwd, depth);
     if (name === "cmd") return nestedCmd(args, state, segment, depth);
+    if (name === "node") {
+      const kitCli = host.checkKitCli(
+        name,
+        args.map((word) => word.text),
+        state.cwd,
+        state.known,
+      );
+      if (kitCli) return kitCli;
+    }
     if (name === "git") {
       return host.checkGit(
         rest.map((word) => word.text),
         state.cwd,
       );
     }
-    if (MOVE_INTO.has(name) || MOVE_BACK.has(name))
-      return move(name, args, state);
+    if (MOVE_INTO.has(name) || MOVE_BACK.has(name)) {
+      return host.floor()
+        ? moveFloor(name, args, state)
+        : move(name, args, state, segment);
+    }
     const spec = specFor(name, args);
     if (spec === null) return null;
     const empty = spec.writes.length + spec.removes.length === 0;
@@ -577,26 +627,73 @@ export function createPowerShellChecker(host) {
     return redirected ?? ran;
   }
 
-  function move(name, args, state) {
+  function plainMoveTarget(args, segment) {
+    if (segment.opens) return null;
+    const flags = args.filter((word) => flagName(word) !== null);
+    if (flags.some((word) => !prefixOf(flagName(word), PATH_PARAMETERS))) {
+      return null;
+    }
+    const { paths } = readArguments(args);
+    if (paths.length !== 1) return null;
+    const word = paths[0];
+    const text = resolvable(word);
+    if (text === null || text === "") return null;
+    if (NON_PLAIN_FOLDER.test(text) || /^~|^[-+]$/.test(text)) return null;
+    if (/^[A-Za-z][\w.]*:/.test(text) && !/^[A-Za-z]:(?:[\\/]|$)/.test(text)) {
+      return null;
+    }
+    return text;
+  }
+
+  function moveFloor(name, args, state) {
     if (MOVE_BACK.has(name)) {
-      const back = state.stack.pop();
-      state.cwd = back ?? state.cwd;
+      state.cwd = state.stack.pop() ?? state.cwd;
       return null;
     }
     const target = readArguments(args).paths[0];
-    if (
-      name !== "cd" &&
-      name !== "chdir" &&
-      name !== "sl" &&
-      name !== "set-location"
-    ) {
-      state.stack.push(state.cwd);
-    }
+    if (!PLAIN_MOVES.has(name)) state.stack.push(state.cwd);
     if (target === undefined) return null;
     const path = resolvable(target);
     if (path === null) state.known = false;
     else state.cwd = host.absolute(state.cwd, path);
     return null;
+  }
+
+  function move(name, args, state, segment) {
+    if (MOVE_BACK.has(name)) {
+      const back = state.stack.pop();
+      state.cwd = back ?? state.cwd;
+      return null;
+    }
+    const pushes = PUSHERS.has(name);
+    const goesHome = args.length === 0 && !pushes;
+    if (pushes) state.stack.push(state.cwd);
+    if (args.length === 0 && pushes && !segment.opens) return null;
+    const path = goesHome ? null : plainMoveTarget(args, segment);
+    if (path === null) state.known = false;
+    else state.cwd = host.absolute(state.cwd, path);
+    return null;
+  }
+
+  function leadWords(segment) {
+    const first = segment.words[0];
+    if (first.quoted || first.dynamic) return [];
+    return [
+      first.text.toLowerCase(),
+      ...segment.words.slice(1).map((word) => word.text),
+    ];
+  }
+
+  function forked(verdict, state) {
+    if (state.phantom !== true || state.forkedBy === undefined) return verdict;
+    return result("block", forkReason(verdict.message, state.forkedBy));
+  }
+
+  function movesFolder(segment) {
+    const first = segment.words[0];
+    if (first.dynamic || segment.call) return false;
+    const name = programName(first.text);
+    return PLAIN_MOVES.has(name) || PUSHERS.has(name);
   }
 
   function check(command, startCwd, depth = 0) {
@@ -609,13 +706,72 @@ export function createPowerShellChecker(host) {
     const parsed = splitPowerShell(command);
     if (!parsed.ok) return result("ask", UNREADABLE);
     host.count(parsed.segments);
-    const state = { cwd: startCwd, known: true, stack: [] };
+    const forking = host.keywords() && !host.floor();
+    let states = [
+      { cwd: startCwd, known: true, stack: [], status: null, phantom: false },
+    ];
     let asked = null;
+    let before = "";
+    let listStart = states;
     for (const segment of parsed.segments) {
       host.tick();
-      const verdict = host.settle(() => checkSegment(segment, state, depth));
-      if (verdict?.action === "block") return verdict;
-      asked ??= verdict;
+      if (startsList(before)) listStart = states;
+      const { live, held } = forking
+        ? partitionStates(states, before)
+        : { live: states, held: [] };
+      const forks = forking && movesFolder(segment);
+      const conditional = segment.after === "&&" || segment.after === "||";
+      const next = new Map();
+      for (const state of live) {
+        const stayed = forks ? { ...state, stack: [...state.stack] } : null;
+        const verdict = host.withPhantom(state.phantom, () =>
+          host.settle(() => checkSegment(segment, state, depth)),
+        );
+        if (verdict?.action === "block") return forked(verdict, state);
+        asked ??= verdict;
+        const leaving = departure({
+          before,
+          status: state.status,
+          tokens: leadWords(segment),
+          after: segment.after,
+          nested: segment.lead !== null || segment.call || segment.opens,
+          inFunction: false,
+          nullDevices: ["$null"],
+        });
+        if (leaving === "exit") continue;
+        const moved = { ...state, status: forks && conditional ? "ok" : null };
+        const outcomes = forks
+          ? [
+              moved,
+              {
+                ...stayed,
+                status: conditional ? "failed" : null,
+                phantom: true,
+                forkedBy: segment.words
+                  .map((word) => word.text)
+                  .join(" ")
+                  .slice(0, 80),
+              },
+            ]
+          : [moved];
+        for (const outcome of outcomes) {
+          const key = stateKey(outcome);
+          const prior = next.get(key);
+          if (prior !== undefined) {
+            outcome.phantom = prior.phantom && outcome.phantom;
+          }
+          next.set(key, outcome);
+        }
+      }
+      states = [...next.values(), ...held];
+      if (segment.after === "&")
+        states = mergeStates(states, listStart, stateKey);
+      if (states.length === 0) states = live;
+      if (states.length > MAX_STATES) {
+        asked ??= result("ask", FOLDERS_FORKED);
+        states = keepStates(states, held);
+      }
+      before = segment.after ?? "";
     }
     return asked;
   }

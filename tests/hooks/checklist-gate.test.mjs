@@ -1,62 +1,24 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  appendFileSync,
-  mkdirSync,
-  rmSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { staleChecklists } from "../../payload/core/lib/hooks/gates/checklist.mjs";
-import { makeHookWorld, parseOut } from "../helpers/hooks-fixture.mjs";
+import { parseOut } from "../helpers/hooks-fixture.mjs";
+import {
+  DAY_MS,
+  DONE,
+  HEADER,
+  OPEN,
+  cleanWorlds,
+  prompt,
+  setAge,
+  stop,
+  world,
+} from "../helpers/checklist-world.mjs";
 
-const worlds = [];
-const DAY_MS = 86_400_000;
-const OPEN = "| 1 | Build | lead | running |";
-const DONE = "| 1 | Build | lead | done (tests pass) |";
-const HEADER = "| # | Step | Owner | Status |\n| --- | --- | --- | --- |\n";
-
-function setAge(path, ageMs) {
-  const then = new Date(Date.now() - ageMs);
-  utimesSync(path, then, then);
-}
-
-function world({
-  kit,
-  rows = [OPEN],
-  text = null,
-  checklistAge = 60_000,
-  fileAge = 1000,
-}) {
-  const made = makeHookWorld({ kit });
-  worlds.push(made);
-  const repo = join(made.workspace, "alpha");
-  rmSync(join(repo, ".git"), { recursive: true });
-  execFileSync("git", ["init", "-q", repo]);
-  appendFileSync(join(repo, ".git", "info", "exclude"), "ignored.txt\n");
-  const topicDir = join(made.workspace, ".agents/state/human-plan/feature-x");
-  mkdirSync(topicDir, { recursive: true });
-  made.checklist = join(topicDir, "CHECKLIST.md");
-  writeFileSync(made.checklist, text ?? `${HEADER}${rows.join("\n")}\n`);
-  setAge(made.checklist, checklistAge);
-  made.changed = join(repo, "src", "a.js");
-  writeFileSync(made.changed, "x");
-  setAge(made.changed, fileAge);
-  return made;
-}
-
-after(() => worlds.forEach((made) => made.cleanup()));
-
-function stop(w, extra) {
-  return w.run("claude", "stop", w.fixture("claude", "stop", extra));
-}
-
-function prompt(w, extra) {
-  return w.run("claude", "prompt", w.fixture("claude", "prompt", extra));
-}
+after(cleanWorlds);
 
 test("a stale checklist blocks the stop once with the topic and path", () => {
   const w = world({});

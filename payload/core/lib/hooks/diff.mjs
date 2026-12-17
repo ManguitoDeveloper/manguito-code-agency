@@ -1,9 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { commentOptions, counts, inScope } from "./gates/comments.mjs";
 import { scanText, styleOf } from "./comments-scan.mjs";
 import { findWorkspace, loadKitSafe } from "./config.mjs";
-import { git } from "./git.mjs";
+import { runGit, runGitNoFilters } from "../git/repo.mjs";
+import { readRegularFile } from "./regular-file.mjs";
 
 const BASE_CANDIDATES = [
   "origin/HEAD",
@@ -15,14 +16,13 @@ const BASE_CANDIDATES = [
 
 function defaultBase(repo) {
   for (const candidate of BASE_CANDIDATES) {
-    try {
-      return git(repo, ["merge-base", "HEAD", candidate]).trim();
-    } catch {
-      continue;
-    }
+    const found = runGit(repo, ["merge-base", "HEAD", candidate]);
+    if (found.ok) return found.out.trim();
   }
   return "HEAD";
 }
+
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 const ESCAPES = { n: "\n", t: "\t", r: "\r", '"': '"', "\\": "\\" };
 
@@ -45,7 +45,7 @@ function unquote(quoted) {
   return Buffer.from(bytes).toString("utf8");
 }
 
-function targetFile(raw) {
+export function targetFile(raw) {
   const rest = raw.slice(4);
   const path = rest.startsWith('"')
     ? unquote(rest.trimEnd())
@@ -84,49 +84,59 @@ export function diffComments({ repo, base, cwd = process.cwd() }) {
   if (!existsSync(repoDir)) {
     return { code: 2, out: `gate comments: no such folder: ${repoDir}\n` };
   }
-  let top;
-  try {
-    top = git(repoDir, ["rev-parse", "--show-toplevel"]).trim();
-  } catch {
+  const toplevel = runGit(repoDir, ["rev-parse", "--show-toplevel"]);
+  if (!toplevel.ok) {
     return {
       code: 2,
       out: `gate comments: ${repoDir} is not a git repository; run \`agency.mjs gate comments --diff <repo>\`\n`,
     };
   }
+  const top = toplevel.out.trim();
   const workspace = findWorkspace([top, cwd]);
   const kit = workspace ? loadKitSafe(workspace) : null;
   const options = commentOptions(kit?.gates?.comments);
-  const baseRef = base ?? defaultBase(top);
-  let changed;
-  try {
-    changed = addedLines(
-      git(top, ["diff", "-U0", "--no-color", "--no-ext-diff", baseRef]),
-    );
-  } catch (error) {
-    const reason = String(error.stderr ?? error.message)
-      .trim()
-      .split("\n")[0];
-    return { code: 2, out: `gate comments: ${reason}\n` };
+  if (base !== undefined && base !== null && base.startsWith("-")) {
+    return {
+      code: 2,
+      out: `gate comments: the base ref must not start with a dash: ${base}\n`,
+    };
   }
-  for (const file of git(top, [
+  const baseRef = base ?? defaultBase(top);
+  const diff = runGitNoFilters(top, [
+    "diff",
+    "--ignore-submodules=all",
+    "-U0",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--end-of-options",
+    baseRef,
+  ]);
+  if (!diff.ok) return { code: 2, out: `gate comments: ${diff.err}\n` };
+  const changed = addedLines(diff.out);
+  const untracked = runGit(top, [
     "ls-files",
     "-z",
     "--others",
     "--exclude-standard",
-  ])
-    .split("\0")
-    .filter(Boolean)) {
+  ]);
+  if (!untracked.ok)
+    return { code: 2, out: `gate comments: ${untracked.err}\n` };
+  for (const file of untracked.out.split("\0").filter(Boolean)) {
     changed.set(file, null);
   }
   const findings = [];
   let checked = 0;
   for (const [file, lines] of changed) {
     const abs = join(top, file);
-    if (!inScope(file, options, { checkInclude: false }) || !existsSync(abs))
-      continue;
+    if (!inScope(file, options, { checkInclude: false })) continue;
+    const stat = lstatSync(abs, { throwIfNoEntry: false });
+    if (stat === undefined || !stat.isFile()) continue;
+    const text = readRegularFile(abs, MAX_FILE_BYTES);
+    if (text === null) continue;
     checked += 1;
     for (const item of scanText(
-      readFileSync(abs, "utf8"),
+      text,
       { style: styleOf(file), jsdoc: options.jsdoc },
       lines,
     )) {

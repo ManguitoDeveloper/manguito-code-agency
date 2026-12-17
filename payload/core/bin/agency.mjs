@@ -2,8 +2,23 @@
 import { parseArgs } from "node:util";
 import { runMemoryCommand, usage as memoryUsage } from "../lib/memory/cli.mjs";
 import { runDoctorCommand, usage as doctorUsage } from "../lib/doctor/cli.mjs";
+import { runCostCommand, usage as costUsage } from "../lib/cost/cli.mjs";
+import { runGitCommand, usage as gitUsage } from "../lib/git/cli.mjs";
 import { runReportCommand, usage as reportUsage } from "../lib/report/cli.mjs";
-import { runConsentCommand, usage as consentUsage } from "../lib/state/cli.mjs";
+import {
+  askedUsage,
+  parkUsage,
+  runAskedCommand,
+  runConsentCommand,
+  runParkCommand,
+  runSeeYaCommand,
+  seeYaUsage,
+  usage as consentUsage,
+} from "../lib/state/cli.mjs";
+import {
+  impeccableUsage,
+  runImpeccableCommand,
+} from "../lib/state/impeccable-run.mjs";
 import { stripUnprintable } from "../lib/printable.mjs";
 import { sync } from "../lib/compiler/sync.mjs";
 import { resolveWorkspace } from "../lib/compiler/workspace.mjs";
@@ -14,7 +29,7 @@ import {
   usage as hookUsage,
 } from "../lib/hooks/cli.mjs";
 
-const usage = `Usage: agency.mjs sync [--workspace <dir>]\n       ${doctorUsage}\n       ${hookUsage.split("\n").join("\n       ")}\n       ${memoryUsage.split("\n").join("\n       ")}\n       ${reportUsage.split("\n").join("\n       ")}\n       ${consentUsage}\n`;
+const usage = `Usage: agency.mjs sync [--workspace <dir>]\n       ${doctorUsage}\n       ${hookUsage.split("\n").join("\n       ")}\n       ${memoryUsage.split("\n").join("\n       ")}\n       ${reportUsage.split("\n").join("\n       ")}\n       ${consentUsage}\n       ${costUsage}\n       ${seeYaUsage}\n       ${parkUsage}\n       ${askedUsage}\n       ${gitUsage}\n       ${impeccableUsage}\n`;
 
 function runSync(options) {
   const workspace = resolveWorkspace({
@@ -57,6 +72,12 @@ const commands = {
   memory: runMemoryCommand,
   report: runReportCommand,
   consent: runConsentCommand,
+  "see-ya": runSeeYaCommand,
+  park: runParkCommand,
+  cost: runCostCommand,
+  asked: runAskedCommand,
+  git: runGitCommand,
+  impeccable: runImpeccableCommand,
 };
 
 async function main(argv) {

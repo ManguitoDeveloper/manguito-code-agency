@@ -2,7 +2,12 @@ import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { removeTree } from "../../payload/core/lib/fs-retry.mjs";
-import { isGeneratedText, pruneEmpty, writeLock } from "./apply.mjs";
+import {
+  isGeneratedText,
+  pruneEmpty,
+  releaseKitSetting,
+  writeLock,
+} from "./apply.mjs";
 import { moveAside } from "./backup.mjs";
 import { InstallerError, isInside } from "./confine.mjs";
 import {
@@ -238,6 +243,7 @@ export function uninstallWorkspace(session, { force = false, purge = false }) {
     );
     if (!done) kept.push(entry.path);
   }
+  attempt(session, KIT_REL, () => releaseKitSetting(session));
   for (const owned of manifest.thirdPartyList()) {
     const removed = attempt(session, skillRoot(owned.name), () =>
       removeInstalled(session, owned, { force }),

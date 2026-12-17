@@ -16,7 +16,7 @@ import { treeHash } from "../../payload/core/lib/digest.mjs";
 
 let world;
 
-const quiet = ["init", "--yes", "--no-third-party"];
+const quiet = ["init", "--yes", "--no-third-party", "--no-permissions"];
 const SETTINGS = ".claude/settings.json";
 const MINE = ".claude/agents/my-own.md";
 const REMOVED = ".agents/.removed";

@@ -32,7 +32,7 @@ import {
 
 let world;
 
-const quiet = ["init", "--yes", "--no-third-party"];
+const quiet = ["init", "--yes", "--no-third-party", "--no-permissions"];
 
 const linkModes = [
   { mode: "linked", flags: [] },

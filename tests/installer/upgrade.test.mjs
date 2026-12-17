@@ -11,6 +11,8 @@ import {
   writeWebRepo,
 } from "../helpers/mca-fixture.mjs";
 import { escapeRegExp } from "../helpers/platform.mjs";
+import { ALLOW, SETTINGS, allowOf } from "../helpers/allow-rules.mjs";
+import { releasesKitItems } from "../../src/installer/upgrade.mjs";
 
 let world;
 
@@ -224,3 +226,53 @@ for (const [label, prepare, shown] of [
     assert.equal(fetcher.calls.head.length, 0);
   });
 }
+
+const versionRows = [
+  ["0.2.2", true],
+  ["0.2.2+abc123", true],
+  ["0.1.0", true],
+  ["0.2.3", false],
+  ["0.2.3+abc123", false],
+  ["0.2.10", false],
+  ["0.3.0", false],
+  ["1.0.0", false],
+  ["0.2", true],
+  ["0.2.x", true],
+  ["", true],
+];
+
+for (const [version, expected] of versionRows) {
+  test(`rollback to "${version}" ${expected ? "releases" : "keeps"} the kit's rules`, () => {
+    assert.equal(releasesKitItems(version), expected);
+  });
+}
+
+test("a forward upgrade keeps the kit's rules and a rollback below 0.2.3 releases them", async () => {
+  world.box.write(
+    "ws/.claude/settings.json",
+    `${JSON.stringify({ permissions: { allow: ["Bash(mine)"] } }, null, 2)}\n`,
+  );
+  const legacy = {
+    version: "0.2.2",
+    dir: clonePackage(world.box, { lists: [], version: "0.2.2" }),
+  };
+  await world.mca(quiet, { packageRoot: legacy.dir });
+  const kitRules = allowOf(world).slice(1);
+  assert.ok(kitRules.length > 0);
+  const next = clonePackage(world.box, {
+    lists: [legacy],
+    version: "9.9.9",
+    roleNote: "Upgrade marker line.",
+  });
+  const forward = await world.mca(["upgrade"], { packageRoot: next });
+  assert.equal(forward.code, 0, forward.err);
+  assert.deepEqual(allowOf(world), ["Bash(mine)", ...kitRules]);
+  assert.deepEqual(world.entry(SETTINGS).items, { [ALLOW]: kitRules });
+  const back = await world.mca(["upgrade", "--rollback", "--yes"], {
+    packageRoot: next,
+  });
+  assert.equal(back.code, 0, back.err);
+  assert.deepEqual(allowOf(world), ["Bash(mine)"]);
+  assert.equal(world.entry(SETTINGS).items, undefined);
+  assert.match(back.out + back.err, /removed kit permission rule/);
+});

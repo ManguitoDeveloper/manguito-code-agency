@@ -102,6 +102,7 @@ test("PoC: entries aimed at the engine entry script cannot rewrite it on uninsta
 });
 
 test("PoC: a forged settings entry cannot inject permissions through connectors on", async () => {
+  const before = world.json(SETTINGS).permissions;
   forgeLock(world, (lock) => {
     Object.assign(entryAt(lock, SETTINGS), {
       keys: ["permissions.allow"],
@@ -110,7 +111,11 @@ test("PoC: a forged settings entry cannot inject permissions through connectors 
   });
   const result = await world.mca(["connectors", "on", "chrome-devtools"]);
   assert.equal(result.code, 1);
-  assert.equal(world.json(SETTINGS).permissions, undefined);
+  assert.deepEqual(world.json(SETTINGS).permissions, before);
+  assert.equal(
+    world.json(SETTINGS).permissions.allow.includes("Bash(*)"),
+    false,
+  );
 });
 
 test("the confinement refuses the engine and keeps the workspace", async () => {

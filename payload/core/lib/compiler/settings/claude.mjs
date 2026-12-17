@@ -27,6 +27,12 @@ export function claudeSettingsEntries(kit, connectors) {
   return entries;
 }
 
+export const claudeAllowPath = "permissions.allow";
+
+export function claudeSettingsItems(allowRules = []) {
+  return [[claudeAllowPath, allowRules]];
+}
+
 export function mcpEntries(connectors) {
   return connectors.map((item) => [
     `mcpServers.${item.name}`,

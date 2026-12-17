@@ -6,6 +6,7 @@ Open sessions from the workspace folder, not from a child repo. The folder holds
 | -------------------- | ------------------------------------------- |
 | planner              | Plans, owner approves; writes plans only    |
 | explorer             | Cheap read-only search                      |
+| doc-writer           | Markdown docs and mirrors, never code       |
 | feature-engineer     | Generalist builder                          |
 | devops-engineer      | Build, CI, env, release                     |
 | qa-engineer          | Tests and the full gate, once               |

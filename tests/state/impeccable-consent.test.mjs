@@ -1,16 +1,22 @@
 import { afterEach, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { consentState } from "../../payload/core/lib/state/impeccable-consent.mjs";
+import {
+  consentState,
+  writeConsent,
+} from "../../payload/core/lib/state/impeccable-consent.mjs";
 import { runConsentCommand } from "../../payload/core/lib/state/cli.mjs";
 import { posixOnly } from "../helpers/platform.mjs";
 
@@ -139,5 +145,124 @@ describe("agency.mjs consent impeccable", () => {
     const { code, err } = run(["other", "--workspace", space]);
     assert.equal(code, 2);
     assert.match(err, /Usage: agency.mjs consent impeccable/);
+  });
+});
+
+describe("agency.mjs consent impeccable allow|refuse|clear", () => {
+  const consentFile = () =>
+    join(space, ".agents", "state", "impeccable-consent.md");
+
+  async function runWrite(action, { tty = true, reply = "yes" } = {}) {
+    const out = [];
+    const err = [];
+    const asked = [];
+    const code = await runConsentCommand(
+      ["impeccable", action, "--workspace", space],
+      {
+        cwd: root,
+        isTty: () => tty,
+        ask: (question) => {
+          asked.push(question);
+          return Promise.resolve(reply);
+        },
+        write: (text) => out.push(text),
+        writeErr: (text) => err.push(text),
+      },
+    );
+    return { code, out: out.join(""), err: err.join(""), asked };
+  }
+
+  const answers = [
+    ["allow", "program: allowed\n", "allowed", /\nRun mca update to install/],
+    ["refuse", "program: refused\n", "refused", /^(?![\s\S]*mca update)/],
+  ];
+
+  for (const [action, text, state, hint] of answers) {
+    test(`${action} writes the answer after a typed yes`, async () => {
+      mkdirSync(join(space, ".agents"));
+      const result = await runWrite(action);
+      assert.equal(result.code, 0);
+      assert.match(result.out, /downloads a binary/);
+      assert.match(result.out, new RegExp(`${state}\\n`));
+      assert.match(result.out, hint);
+      assert.equal(readFileSync(consentFile(), "utf8"), text);
+      assert.equal(consentState(space), state);
+      assert.deepEqual(readdirSync(join(space, ".agents", "state")), [
+        "impeccable-consent.md",
+      ]);
+    });
+  }
+
+  test("an answer replaces the previous one", async () => {
+    plant("program: allowed\n");
+    await runWrite("refuse");
+    assert.equal(consentState(space), "refused");
+  });
+
+  test("clear removes the file after a typed yes", async () => {
+    plant("program: allowed\n");
+    const result = await runWrite("clear");
+    assert.equal(result.code, 0);
+    assert.equal(existsSync(consentFile()), false);
+    assert.equal(consentState(space), "missing");
+  });
+
+  test("without a TTY nothing is asked or written", async () => {
+    mkdirSync(join(space, ".agents"));
+    const result = await runWrite("allow", { tty: false });
+    assert.equal(result.code, 1);
+    assert.match(result.err, /your own terminal/);
+    assert.deepEqual(result.asked, []);
+    assert.equal(existsSync(consentFile()), false);
+  });
+
+  const notYes = ["", "y", "Yes", "yes please", "no", "YES"];
+
+  for (const reply of notYes) {
+    test(`the reply ${JSON.stringify(reply)} changes nothing`, async () => {
+      mkdirSync(join(space, ".agents"));
+      const result = await runWrite("allow", { reply });
+      assert.equal(result.code, 1);
+      assert.equal(existsSync(consentFile()), false);
+    });
+  }
+
+  test("a yes with spaces around it counts", async () => {
+    mkdirSync(join(space, ".agents"));
+    assert.equal((await runWrite("allow", { reply: " yes \n" })).code, 0);
+  });
+
+  for (const [name, build] of linked) {
+    test(`${name} is refused and left alone`, posixOnly("links"), async () => {
+      build(join(root, "other"));
+      const result = await runWrite("allow");
+      assert.equal(result.code, 1);
+      assert.match(result.err, /link/);
+      assert.equal(consentState(space), "missing");
+      assert.equal(
+        readFileSync(
+          join(root, "other", ".agents", "state", "impeccable-consent.md"),
+          "utf8",
+        ),
+        "program: allowed\n",
+      );
+    });
+  }
+
+  test("a missing .agents folder is refused", async () => {
+    const result = await runWrite("allow");
+    assert.equal(result.code, 1);
+    assert.equal(existsSync(join(space, ".agents")), false);
+  });
+
+  test("writeConsent returns null for a folder in place of the file", () => {
+    mkdirSync(consentFile(), { recursive: true });
+    assert.equal(writeConsent(space, "allowed"), null);
+  });
+
+  test("rejects an unknown action", async () => {
+    const result = await runWrite("grant");
+    assert.equal(result.code, 2);
+    assert.match(result.err, /Usage: agency.mjs consent impeccable/);
   });
 });

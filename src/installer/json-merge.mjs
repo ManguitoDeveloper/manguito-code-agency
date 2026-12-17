@@ -117,6 +117,70 @@ export function releaseOwned(current, previous, restorable) {
   return { value, manual };
 }
 
+function stringList(value) {
+  return Array.isArray(value)
+    ? value.filter((item) => typeof item === "string")
+    : [];
+}
+
+function parentsBlock(root, dotted) {
+  let node = root;
+  for (const key of splitPath(dotted).slice(0, -1)) {
+    if (!Object.hasOwn(node, key)) return false;
+    node = node[key];
+    if (!isObject(node)) return true;
+  }
+  return false;
+}
+
+export function mergeOwnedItems(current, path, desired, previous = {}) {
+  const value = clone(current);
+  const found = getPath(value, path);
+  const untouchable =
+    parentsBlock(value, path) || (found.found && !Array.isArray(found.value));
+  if (untouchable) {
+    return {
+      value,
+      items: stringList(previous.items?.[path]),
+      declined: stringList(previous.declined?.[path]),
+      removed: [],
+    };
+  }
+  const list = found.found ? found.value : [];
+  const wanted = [...new Set(stringList(desired))];
+  const recorded = [...new Set(stringList(previous.items?.[path]))];
+  const declined = [...new Set(stringList(previous.declined?.[path]))];
+  const owned = [];
+  const removed = [];
+  for (const item of recorded) {
+    const at = list.lastIndexOf(item);
+    if (at === -1) {
+      if (wanted.includes(item) && !declined.includes(item)) {
+        declined.push(item);
+      }
+    } else if (wanted.includes(item)) {
+      owned.push(item);
+    } else {
+      list.splice(at, 1);
+      removed.push(item);
+    }
+  }
+  for (const item of wanted) {
+    if (owned.includes(item) || declined.includes(item)) continue;
+    if (list.includes(item)) continue;
+    list.push(item);
+    owned.push(item);
+  }
+  if (list.length > 0 || found.found) setPath(value, path, list);
+  if (list.length === 0 && removed.length > 0) deletePath(value, path);
+  return { value, items: owned, declined, removed };
+}
+
+export function releaseOwnedItems(current, path, previous = {}) {
+  const { value, removed } = mergeOwnedItems(current, path, [], previous);
+  return { value, removed };
+}
+
 export function isEmptyObject(value) {
   return isObject(value) && Object.keys(value).length === 0;
 }

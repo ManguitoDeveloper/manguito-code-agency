@@ -12,20 +12,43 @@ const catalog = JSON.parse(
 
 const expectedSkills = [
   "agency-accessibility",
+  "agency-checkpoint",
+  "agency-cost",
   "agency-doctor",
+  "agency-draft",
   "agency-explore",
+  "agency-good-morning",
+  "agency-handoff",
   "agency-human-plan",
   "agency-improve-design",
   "agency-markup",
   "agency-memory",
+  "agency-park",
   "agency-plan",
   "agency-report",
   "agency-review",
   "agency-review-motion",
+  "agency-see-ya",
   "agency-setup",
   "agency-ship",
+  "agency-stop",
   "agency-test",
   "agency-visual-qa",
+];
+const ownerOnly = [
+  "agency-handoff",
+  "agency-cost",
+  "agency-park",
+  "agency-stop",
+];
+const askingSkills = [
+  ["agency-checkpoint", "checkpoint"],
+  ["agency-cost", "cost"],
+  ["agency-draft", "draft"],
+  ["agency-handoff", "handoff"],
+  ["agency-park", "park"],
+  ["agency-ship", "ship"],
+  ["agency-stop", "stop"],
 ];
 const requiredHeadings = ["When to use", "Steps"];
 const stackTags = ["expo", "react-native", "web-ui", "ui"];
@@ -60,7 +83,9 @@ test("every skill name starts with the agency prefix", () => {
 for (const folder of expectedSkills) {
   test(`skill ${folder} frontmatter`, () => {
     const { data } = loadSkill(folder);
-    assert.deepEqual(Object.keys(data).sort(), ["description", "name"]);
+    const keys = ["description", "name"];
+    if (ownerOnly.includes(folder)) keys.push("disable-model-invocation");
+    assert.deepEqual(Object.keys(data).sort(), keys.sort());
     assert.equal(data.name, folder);
     assert.equal(typeof data.description, "string");
     assert.ok(data.description.length > 0);
@@ -82,6 +107,199 @@ for (const folder of expectedSkills) {
     }
   });
 }
+
+test("the owner-only key sits on exactly the owner commands", () => {
+  const keyed = folders.filter(
+    (folder) => loadSkill(folder).data["disable-model-invocation"] === true,
+  );
+  assert.deepEqual(
+    keyed.sort(),
+    ownerOnly.filter((folder) => folders.includes(folder)).sort(),
+  );
+});
+
+for (const [folder, intent] of askingSkills) {
+  test(`skill ${folder} starts with the owner check`, () => {
+    const { body } = loadSkill(folder);
+    const first = body.split("\n").find((line) => line.startsWith("1. "));
+    assert.ok(first.includes(`agency.mjs asked ${intent}`));
+    assert.ok(first.includes(`/agency-${intent}`));
+  });
+}
+
+const gitSkillText = [
+  [
+    "agency-ship",
+    [
+      "git -C <repo> push -u <remote> <branch>",
+      "--body-file",
+      "commit -F",
+      "--author @me",
+      "gh pr ready",
+      "--add-reviewer",
+      "A red gate refuses",
+      "`--force`",
+      "`--no-verify`",
+      "git check <repo> --for ship",
+      "git check <repo> --for push",
+    ],
+    [],
+  ],
+  [
+    "agency-draft",
+    [
+      "gh pr create --draft",
+      "--body-file",
+      "commit -F",
+      "--author @me",
+      "Checks that fail",
+      "A red gate does not stop the draft",
+      "git redact",
+      "`--force`",
+      "`--no-verify`",
+      "git check <repo> --for draft",
+      "local commit only",
+    ],
+    ["--add-reviewer", "--reviewer <", "gh pr ready <n>"],
+  ],
+  [
+    "agency-checkpoint",
+    [
+      "commit -F",
+      "chore: checkpoint <step id> <step title>",
+      "--for checkpoint",
+    ],
+    ["git push", "push -u", "gh pr", "--body-file"],
+  ],
+];
+
+for (const [folder, included, excluded] of gitSkillText) {
+  test(`skill ${folder} names what a git command must name`, () => {
+    const { body } = loadSkill(folder);
+    for (const text of included) {
+      assert.ok(body.includes(text), `${folder} lacks ${text}`);
+    }
+    for (const text of excluded) {
+      assert.ok(!body.includes(text), `${folder} must not hold ${text}`);
+    }
+  });
+}
+
+const COMMIT_CHECK = "agency.mjs git check <repo> --for commit --message-file";
+const commitCheckRows = [
+  ["agency-checkpoint", ["COMMIT_MSG"], ["PR_TITLE"]],
+  ["agency-draft", ["COMMIT_MSG", "PR_TITLE"], []],
+  ["agency-ship", ["COMMIT_MSG", "PR_TITLE"], []],
+];
+
+for (const [folder, files, absent] of commitCheckRows) {
+  test(`skill ${folder} checks the message before git commit -F`, () => {
+    const { body } = loadSkill(folder);
+    for (const file of files) {
+      assert.ok(
+        body.includes(`${COMMIT_CHECK} .agents/state/ship/<repo>/${file}`),
+        `${folder} lacks the check on ${file}`,
+      );
+    }
+    for (const file of absent) assert.ok(!body.includes(file), file);
+    const check = body.indexOf(
+      `${COMMIT_CHECK} .agents/state/ship/<repo>/COMMIT_MSG`,
+    );
+    const commit = body.indexOf(
+      "commit -F .agents/state/ship/<repo>/COMMIT_MSG",
+    );
+    assert.ok(
+      check !== -1 && commit > check,
+      `${folder} commits before checking`,
+    );
+  });
+}
+
+test("the checkpoint skill repairs its header once, in a fixed order, then asks", () => {
+  const { body } = loadSkill("agency-checkpoint");
+  const order = [
+    "repair the header once",
+    "the type",
+    "the scope",
+    "the length",
+  ];
+  let at = -1;
+  for (const text of order) {
+    const found = body.indexOf(text);
+    assert.ok(found > at, `${text} is missing or out of order`);
+    at = found;
+  }
+  assert.ok(body.includes("ask the owner one question"));
+  assert.ok(body.includes("chore: checkpoint <step id> <step title>"));
+});
+
+test("the three git skills never stage everything and never skip hooks", () => {
+  for (const folder of ["agency-ship", "agency-draft", "agency-checkpoint"]) {
+    const { body } = loadSkill(folder);
+    assert.ok(body.includes("Never `-A`, `.` or a folder"), folder);
+    assert.ok(!body.includes("add -A"), folder);
+    assert.ok(!body.includes("git add ."), folder);
+  }
+});
+
+test("the descriptions of the three plain-word skills name their trigger words", () => {
+  const words = {
+    "agency-checkpoint": ['"checkpoint"', '"commit this locally"'],
+    "agency-draft": ['"make a draft"', '"draft pr"'],
+    "agency-ship": ['"ship it"', '"push it"', '"open the PR"'],
+  };
+  for (const [folder, triggers] of Object.entries(words)) {
+    const { data } = loadSkill(folder);
+    for (const word of triggers) {
+      assert.ok(data.description.includes(word), `${folder} lacks ${word}`);
+    }
+  }
+});
+
+test("see-ya and handoff share the brief template", () => {
+  const template = readFileSync(
+    join(root, "payload", "core", "templates", "see-ya", "brief.md"),
+    "utf8",
+  );
+  const { data } = parseFrontmatter(template);
+  assert.deepEqual(Object.keys(data).sort(), [
+    "checklist",
+    "next",
+    "saved",
+    "title",
+    "workspace",
+  ]);
+  for (const heading of [
+    "Goal",
+    "Where it stands",
+    "Read first",
+    "Open decisions",
+    "Next steps",
+    "Rules that bind this work",
+  ]) {
+    assert.ok(template.includes(`## ${heading}\n`), heading);
+  }
+  for (const folder of ["agency-see-ya", "agency-handoff"]) {
+    assert.ok(
+      loadSkill(folder).text.includes(".agents/core/templates/see-ya/brief.md"),
+    );
+  }
+});
+
+test("stop and see-ya name the same tools and status word", () => {
+  for (const folder of ["agency-stop", "agency-see-ya"]) {
+    const { text } = loadSkill(folder);
+    for (const word of ["TaskStop", "manage_task", "stopped ("]) {
+      assert.ok(text.includes(word), `${folder} lacks ${word}`);
+    }
+  }
+});
+
+test("a handoff brief stays off the pile", () => {
+  const { text } = loadSkill("agency-handoff");
+  assert.ok(text.includes(".agents/state/see-ya/handoff/"));
+  assert.ok(text.includes("kind: handoff"));
+});
 
 test("catalog has the supported schema", () => {
   assert.equal(catalog.schema, 1);
@@ -118,7 +336,16 @@ test("catalog names are unique", () => {
 
 for (const entry of catalog.skills) {
   test(`catalog entry ${entry.name} shape`, () => {
-    assert.deepEqual(Object.keys(entry).sort(), entryKeys);
+    const optional = Object.keys(entry).filter((key) => key === "program");
+    assert.deepEqual(
+      Object.keys(entry)
+        .filter((key) => !optional.includes(key))
+        .sort(),
+      entryKeys,
+    );
+    for (const item of entry.program ?? []) {
+      assert.match(item, /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*\/$/);
+    }
     assert.match(entry.name, /^[a-z0-9]+(-[a-z0-9]+)*$/);
     assert.match(entry.repo, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
     assert.equal(typeof entry.path, "string");

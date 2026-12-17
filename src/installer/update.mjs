@@ -4,7 +4,15 @@ import { join } from "node:path";
 import { InstallerError } from "./confine.mjs";
 import { requireEngine } from "./engine.mjs";
 import { openSession, writeLock } from "./apply.mjs";
-import { effectiveKit } from "./manifest.mjs";
+import { effectiveKit, permissionsSetting } from "./manifest.mjs";
+import {
+  PERMISSIONS_QUESTION,
+  PERMISSIONS_UNANSWERED_NOTE,
+  analyzeWorkspace,
+  permissionLines,
+  permissionNotes,
+  setPermissions,
+} from "./permissions.mjs";
 import {
   NETWORK_CODES,
   PINNED_INTERACTIVE_NOTE,
@@ -50,7 +58,7 @@ async function offerSkills(session, { kit, trusted, io, fetcher, steps }) {
     io.print(sourceLine(entry));
     const accepted = await io.confirm(
       `Install ${entry.name} (${entry.license})?`,
-      { explicit: entry.pinned },
+      { explicit: entry.pinned, kind: "skill-offer" },
     );
     if (!accepted) continue;
     steps.add(1);
@@ -119,6 +127,40 @@ async function updateWorkspaceSkills(path, context) {
   return outcome;
 }
 
+async function askPermissions(path, context) {
+  const { engineDir, homedir, now, io, yes, interactive, platform } = context;
+  const session = openSession({
+    workspace: path,
+    engineDir,
+    homedir,
+    now,
+    options: { claudeVersion: context.claudeVersion },
+  });
+  const kit = effectiveKit(session.ws, session.payloadRoot);
+  if (permissionsSetting(kit) !== null) return;
+  if (!interactive) {
+    io.print(PERMISSIONS_UNANSWERED_NOTE);
+    return;
+  }
+  const analysis = analyzeWorkspace({
+    workspace: session.ws,
+    payloadRoot: session.payloadRoot,
+    platform,
+  });
+  let allow = yes;
+  if (!yes) {
+    io.print(`Permissions in ${path}`);
+    for (const line of permissionLines(analysis, "pending")) io.print(line);
+    allow = await io.ask(PERMISSIONS_QUESTION);
+  }
+  const mode = allow ? "on" : "off";
+  setPermissions(session, mode, { platform });
+  io.report(session.report);
+  if (allow) {
+    for (const line of permissionNotes(kit, analysis)) io.print(line);
+  }
+}
+
 function unsyncedNote(upgrade, workspace) {
   const listed = upgrade.workspaces.find((item) => item.path === workspace);
   if (listed !== undefined) {
@@ -155,9 +197,11 @@ export async function runUpdate({
   workspace = null,
   all = false,
   yes = false,
+  platform,
   interactive = true,
   fetcher,
   io,
+  claudeVersion = null,
 }) {
   const upgrade = await runUpgrade({
     engineHome,
@@ -166,17 +210,18 @@ export async function runUpdate({
     now,
     steps,
     noteDefaults: (path) => !all && path !== workspace,
+    claudeVersion,
   });
   io.upgraded(upgrade);
   const engineDir = requireEngine({ engineHome: upgrade.engine, homedir });
   let asked = 0;
   let pinnedDeclined = 0;
-  const confirm = async (question, { explicit = false } = {}) => {
+  const confirm = async (question, { explicit = false, kind } = {}) => {
     if (yes && !explicit) return true;
     if (!interactive && explicit) pinnedDeclined += 1;
     else asked += 1;
     if (!interactive) return false;
-    return io.confirm(question);
+    return io.confirm(question, { explicit, kind });
   };
   const context = {
     engineDir,
@@ -186,9 +231,20 @@ export async function runUpdate({
     steps,
     io: { ...io, confirm },
   };
+  const permissionsContext = {
+    engineDir,
+    homedir,
+    now,
+    yes,
+    interactive,
+    platform,
+    claudeVersion,
+    io: { print: io.print, report: io.report, ask: io.confirm },
+  };
   const failures = [];
   let offline = false;
   for (const path of skillTargets({ upgrade, workspace, all, io })) {
+    await askPermissions(path, permissionsContext);
     if (all) io.print(`Skills in ${path}`);
     const outcome = await updateWorkspaceSkills(path, context);
     failures.push(...outcome.failures);

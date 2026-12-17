@@ -6,7 +6,11 @@ import { isWellTypedPrior } from "./prior-policy.mjs";
 import { validateCommit, validateRepo } from "./skills.mjs";
 import { defaultKitPath } from "../../payload/core/lib/compiler/kit.mjs";
 import { blockFiles } from "../../payload/core/lib/compiler/managed-block.mjs";
-import { mcpEntries } from "../../payload/core/lib/compiler/settings/claude.mjs";
+import {
+  claudeAllowPath,
+  claudeSettingsRel,
+  mcpEntries,
+} from "../../payload/core/lib/compiler/settings/claude.mjs";
 import { allTargets } from "../../payload/core/lib/compiler/targets/index.mjs";
 import { INPUT_KIT, OVERLAY_DIRS } from "../../payload/core/lib/safe-path.mjs";
 
@@ -164,6 +168,48 @@ function assertKeys(entry) {
   }
 }
 
+const MAX_RULES = 512;
+const MAX_RULE_LENGTH = 512;
+const RULE_WRAPPERS = ["Bash(", "PowerShell("];
+
+function hasControlCharacter(text) {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 32 || code === 127) return true;
+  }
+  return false;
+}
+
+function isOwnableRule(rule) {
+  if (typeof rule !== "string" || rule === "") return false;
+  if (rule.length > MAX_RULE_LENGTH || hasControlCharacter(rule)) return false;
+  if (rule === "WebSearch") return true;
+  return (
+    rule.endsWith(")") &&
+    RULE_WRAPPERS.some(
+      (head) => rule.startsWith(head) && rule.length > head.length + 1,
+    )
+  );
+}
+
+function assertRuleMap(entry, field) {
+  const map = entry[field];
+  if (map === undefined || map === null) return;
+  const valid = typeof map === "object" && !Array.isArray(map);
+  if (!valid) throw invalid(`${field} must be an object on ${entry.path}`);
+  for (const [path, list] of Object.entries(map)) {
+    if (entry.path !== claudeSettingsRel || path !== claudeAllowPath) {
+      throw invalid(`${entry.path} ${field} lists a path the kit cannot own`);
+    }
+    const ok =
+      Array.isArray(list) &&
+      list.length <= MAX_RULES &&
+      list.every(isOwnableRule) &&
+      new Set(list).size === list.length;
+    if (!ok) throw invalid(`${field} of ${path} on ${entry.path} is not valid`);
+  }
+}
+
 function assertBackup(entry) {
   const { backup, path } = entry;
   if (backup === null || backup === undefined) return;
@@ -197,6 +243,8 @@ function assertEntry(entry) {
   }
   assertBackup(entry);
   assertKeys(entry);
+  assertRuleMap(entry, "items");
+  assertRuleMap(entry, "declined");
 }
 
 function assertHashes(owned) {
@@ -232,6 +280,17 @@ function assertThirdParty(owned) {
   }
   assertSource(owned);
   assertHashes(owned);
+  assertProgramMark(owned);
+}
+
+function assertProgramMark(owned) {
+  const mark = owned.program;
+  if (mark === undefined) return;
+  if (mark !== "installed" && mark !== "withheld") {
+    throw invalid(
+      `thirdParty ${owned.name} program is not installed or withheld`,
+    );
+  }
 }
 
 function assertSource(owned) {
@@ -255,8 +314,25 @@ function assertInputs(inputs) {
   }
 }
 
+function assertSettings(settings) {
+  if (settings === undefined) return;
+  const valid =
+    settings !== null &&
+    typeof settings === "object" &&
+    !Array.isArray(settings);
+  if (!valid) throw invalid("settings is not an object");
+  for (const [path, value] of Object.entries(settings)) {
+    const known =
+      path === "permissions.defaults" && (value === "on" || value === "off");
+    if (!known) {
+      throw invalid(`settings holds an entry the kit never writes: ${path}`);
+    }
+  }
+}
+
 export function assertValidLock(lock) {
   assertInputs(lock.inputs);
+  assertSettings(lock.settings);
   for (const entry of lock.entries) assertEntry(entry);
   for (const owned of lock.thirdParty) assertThirdParty(owned);
 }

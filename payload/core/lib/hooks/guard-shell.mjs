@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, posix, resolve } from "node:path";
 import { cmdScripts } from "./guard-cmd.mjs";
 import {
   ENCODED,
@@ -29,8 +29,24 @@ import {
 } from "./paths.mjs";
 import { MAX_COMMAND_LENGTH, extractHeredocs } from "./heredoc.mjs";
 import {
+  LEAVES,
+  MAX_STATES,
+  departure,
+  forkReason,
+  keepStates,
+  mergeStates,
+  partitionStates,
+  shadowedLeaves,
+  startsList,
+  unwound,
+} from "./folder-fork.mjs";
+import { namesKitItem } from "./kit-names.mjs";
+import { planStructure } from "./keywords.mjs";
+import {
   Undecidable,
+  joinedReadings,
   redirectTargets,
+  separatorsOf,
   splitPlain,
   splitReadings,
   stripReadings,
@@ -69,20 +85,40 @@ const INIT_VALUE_FLAGS = new Set([
   "--object-format",
   "--ref-format",
 ]);
+const KIT_CLI_TAIL = "/.agents/core/bin/agency.mjs";
+const KIT_CLI_NAME = "agency.mjs";
+const KIT_CLI_PARTS = KIT_CLI_TAIL.slice(1).split("/");
+const UPWARD_PARTS = new Set(["", ".", ".."]);
+const KIT_CLI_ASK =
+  "Guard: this runs an agency.mjs that is not the workspace's own kit copy. Confirm it by hand.";
 const MAX_DEPTH = 3;
 const TOO_DEEP =
   "Guard: shells nested this deeply cannot be checked safely. Confirm it by hand.";
 const MAX_RAW_COMMAND_LENGTH = 262144;
 const MAX_SEGMENTS = 500;
 const MAX_TOKENS = 500;
-const MAX_STATES = 8;
 const DEADLINE_MS = 1500;
 const PATH_TOO_LONG =
   "Guard: a path in this command is too long to check safely. Confirm it by hand.";
 const FOLDERS_FORKED =
   "Guard: this command moves between folders in more ways than the guard can follow. Confirm it by hand.";
+const MAX_CALLS = 3;
+const SHADOWED_MOVE =
+  "Guard: a shell function here is named like a folder command (cd, pushd, popd), so the guard cannot follow where the folder goes. Confirm it by hand.";
+const SHADOWED_LEAVE =
+  "Guard: a shell function here is named like a command that ends the shell (exit, return), so the guard cannot tell where the line stops. Confirm it by hand.";
+const POSITIONAL = /\$(?:\{([0-9@*])\}|([0-9@*]))/g;
+const UNFOLLOWED_POSITIONAL = /\$\{[0-9@*][^}]/;
+const WHOLE_LIST = new Set(["$@", "$*", "${@}", "${*}"]);
+const JOINED_LIST = new Set(["$*", "${*}"]);
+const CDPATH_FREE = /^(?:[/\\]|[A-Za-z]:|\.{1,2}(?:[/\\]|$))/;
+const LOST_FOLDER =
+  "Guard: this command changes a kit file or folder by a relative path, and the guard cannot tell which folder it runs in. Confirm it by hand.";
+const REARRANGED_ARGUMENTS =
+  "Guard: a shell function here shifts or reshapes its arguments before running them, so the guard cannot tell what it runs. Confirm it by hand.";
 const FLOOR_PHASES = { main: 1, plain: 2 };
 const FULL_PHASES = { main: 2.2, plain: 2.4 };
+const KEYWORD_PHASES = { main: 2.4, plain: 2.6 };
 
 class TooComplex extends Error {}
 
@@ -185,15 +221,222 @@ function strictest(items, check) {
   return asked;
 }
 
-function cdDestinations(stripped, cwd, native, forkRedirected) {
-  if (stripped.tokens[0] !== "cd") return [cwd];
-  const target = stripped.tokens
-    .slice(1)
-    .find((token) => token !== "--" && !token.startsWith("-"));
-  if (!target) return [cwd];
-  const moved = resolve(cwd, native(target));
-  if (!stripped.redirected) return [moved];
-  return forkRedirected ? [cwd, moved] : [cwd];
+const DIR_MOVES = new Set(["cd", "pushd", "popd"]);
+const STACK_MOVES = new Set(["pushd", "popd"]);
+const MAX_DIRS = 16;
+const PREVIOUS_FOLDER = new Set(["-", "$OLDPWD", "${OLDPWD}"]);
+const NEGATED = /^[(\s]*!(?:[\s(]|$)/;
+const OLDPWD_READS = /\$\{OLDPWD\}|\$OLDPWD/g;
+const VARIABLE_SETTERS = new Set([
+  "export",
+  "declare",
+  "typeset",
+  "readonly",
+  "local",
+  "read",
+  "printf",
+  "unset",
+  "eval",
+  "mapfile",
+  "readarray",
+  "getopts",
+  "let",
+  "env",
+]);
+
+function unresolvedFolder(token) {
+  return /^~|[$`*?[]/.test(token);
+}
+
+function mayResetPreviousFolder(segment) {
+  if (segment.replaceAll(OLDPWD_READS, "").includes("OLDPWD")) return true;
+  return tokenizeFloor(segment)[0].some((token) => VARIABLE_SETTERS.has(token));
+}
+
+function movedState(lead, args, state, native, options) {
+  const { cdpath, tracked, previous } = options;
+  const here = tracked && state.known ? state.cwd : null;
+  const unknown = {
+    cwd: state.cwd,
+    known: false,
+    dirs: state.dirs,
+    old: null,
+  };
+  const operands = args.filter((token) => token !== "--");
+  if (lead === "popd") {
+    if (operands.length > 0 || state.dirs.length === 0) return unknown;
+    return {
+      cwd: state.dirs[state.dirs.length - 1],
+      known: state.known,
+      dirs: state.dirs.slice(0, -1),
+      old: here,
+    };
+  }
+  const target =
+    lead === "cd"
+      ? operands.find((token) => !token.startsWith("-") || token === "-")
+      : operands[0];
+  const odd = lead === "pushd" && /^[-+]/.test(target ?? "-");
+  if (target === undefined || odd) return unknown;
+  const dirs = lead === "pushd" ? [...state.dirs, state.cwd] : state.dirs;
+  if (lead === "cd" && PREVIOUS_FOLDER.has(target)) {
+    if (!tracked || !previous || state.old == null) return unknown;
+    return { cwd: state.old, known: true, dirs, old: here };
+  }
+  if (target === "-") return unknown;
+  const searched = cdpath && !CDPATH_FREE.test(native(target));
+  if (dirs.length > MAX_DIRS || searched || unresolvedFolder(native(target))) {
+    return { cwd: state.cwd, known: false, dirs, old: null };
+  }
+  return {
+    cwd: resolve(state.cwd, native(target)),
+    known: state.known,
+    dirs,
+    old: here,
+  };
+}
+
+const ANCHORED = /^(?:[/~]|[a-z]:|\$home|\$\{home\})/;
+
+function endsWithParts(parts, tail) {
+  if (parts.length < tail.length) return false;
+  const offset = parts.length - tail.length;
+  return tail.every((part, index) => parts[offset + index] === part);
+}
+
+function couldBeKitCli(normal) {
+  const parts = normal.split("/");
+  while (parts.length > 1 && UPWARD_PARTS.has(parts[0])) parts.shift();
+  if (parts.length <= KIT_CLI_PARTS.length) {
+    return endsWithParts(KIT_CLI_PARTS, parts);
+  }
+  return endsWithParts(parts, KIT_CLI_PARTS);
+}
+
+function folderOf(state) {
+  return {
+    cwd: state.cwd,
+    known: state.known,
+    dirs: state.dirs,
+    old: state.old ?? null,
+    phantom: state.phantom === true,
+    forkedBy: state.forkedBy,
+  };
+}
+
+function stateKey(state) {
+  return [
+    state.cwd,
+    state.known,
+    state.dirs.join("\u0001"),
+    state.stack.join("\u0000"),
+    state.status ?? null,
+    state.parked === true,
+  ].join("\u0000");
+}
+
+function folderKey(folder) {
+  return [folder.cwd, folder.known, folder.dirs.join("\u0001")].join("\u0000");
+}
+
+function withHere(destinations, state) {
+  const here = folderOf(state);
+  const key = folderKey(here);
+  if (destinations.some((folder) => folderKey(folder) === key)) {
+    return destinations;
+  }
+  return [here, ...destinations];
+}
+
+function cdDestinations(stripped, state, native, options) {
+  const { forkRedirected, tracked, cdpath, after, previous, negated } = options;
+  const here = folderOf(state);
+  if (stripped.moves) return [{ ...here, known: false, old: null }];
+  const lead = stripped.tokens[0];
+  const follows = tracked ? DIR_MOVES.has(lead) : lead === "cd";
+  if (!follows) return [here];
+  const moved = movedState(lead, stripped.tokens.slice(1), state, native, {
+    cdpath: tracked && cdpath,
+    tracked,
+    previous,
+  });
+  if (STACK_MOVES.has(lead)) {
+    return stripped.redirected && !forkRedirected
+      ? [here]
+      : withHere([moved], state);
+  }
+  if (!stripped.redirected) {
+    if (after === undefined) return [moved];
+    const conditional = !negated && (after === "&&" || after === "||");
+    return [
+      { ...moved, status: conditional ? "ok" : null },
+      {
+        ...here,
+        status: conditional ? "failed" : null,
+        phantom: true,
+        failed: true,
+        forkedBy: stripped.tokens.join(" ").slice(0, 80),
+      },
+    ];
+  }
+  return forkRedirected ? [here, moved] : [here];
+}
+
+function unconditional(destination) {
+  if (destination.failed !== true) return destination;
+  return {
+    cwd: destination.cwd,
+    known: destination.known,
+    dirs: destination.dirs,
+    old: destination.old,
+  };
+}
+
+function substituteArguments(tokens, args, joined = false) {
+  const out = [];
+  for (const token of tokens) {
+    if (joined && JOINED_LIST.has(token)) {
+      out.push(args.join(" "));
+      continue;
+    }
+    if (WHOLE_LIST.has(token)) {
+      out.push(...args);
+      continue;
+    }
+    const replaced = token.replace(POSITIONAL, (_, braced, bare) => {
+      const key = braced ?? bare;
+      if (key === "@" || key === "*") return args.join(" ");
+      return args[Number(key) - 1] ?? "";
+    });
+    if (replaced !== "" || token === "") out.push(replaced);
+  }
+  return out;
+}
+
+function touchesArguments(tokens) {
+  return tokens.some((token) => /\$(?:[0-9@*]|\{[0-9@*])/.test(token));
+}
+
+function withArguments(lists, args) {
+  const found = new Map(
+    lists.map((tokens) => [JSON.stringify(tokens), tokens]),
+  );
+  for (const tokens of lists) {
+    for (const joined of [false, true]) {
+      const replaced = substituteArguments(tokens, args, joined);
+      found.set(JSON.stringify(replaced), replaced);
+    }
+  }
+  return [...found.values()];
+}
+
+function rearrangesArguments(lists, scope) {
+  if (lists.some((tokens) => tokens.includes("shift"))) scope.shifted = true;
+  return lists.some(
+    (tokens) =>
+      tokens.some((token) => UNFOLLOWED_POSITIONAL.test(token)) ||
+      (scope.shifted === true && touchesArguments(tokens)),
+  );
 }
 
 export function createShellChecker(
@@ -207,7 +450,20 @@ export function createShellChecker(
   let limits = null;
   let plainSplit = false;
   let floor = false;
+  let keywords = false;
   let heads = new Map();
+  let disabledLeaves = new Set();
+  let inPhantom = false;
+
+  function withPhantom(flag, run) {
+    const outer = inPhantom;
+    inPhantom = flag;
+    try {
+      return run();
+    } finally {
+      inPhantom = outer;
+    }
+  }
 
   function cachedHead(cwd) {
     if (heads.has(cwd)) return heads.get(cwd);
@@ -382,7 +638,7 @@ export function createShellChecker(
     return [];
   }
 
-  function checkWrites(name, args, targets, cwd) {
+  function checkWrites(name, args, targets, cwd, known) {
     const sources = strictest(kitFolderSources(name, args), (source) =>
       blocking(kitFolderReason(absolute(cwd, wildcardBase(source)))),
     );
@@ -402,7 +658,13 @@ export function createShellChecker(
     const written = strictest(paths, (path) =>
       blocking(readOnlyReason(absolute(cwd, path))),
     );
-    return written?.action === "block" ? written : (sources ?? written);
+    if (written?.action === "block") return written;
+    const lost =
+      keywords &&
+      !known &&
+      !inPhantom &&
+      paths.some((path) => namesKitItem(native(path)));
+    return sources ?? written ?? (lost ? result("ask", LOST_FOLDER) : null);
   }
 
   function checkNestedPowerShell(name, args, cwd, depth) {
@@ -426,8 +688,29 @@ export function createShellChecker(
     return shellName(tokens[0]);
   }
 
-  function runChecks(name, tokens, args, cwd, depth) {
+  function checkKitCli(name, args, cwd, known = true) {
+    if (floor || inPhantom || name !== "node") return null;
+    const own = absolute(ctx.workspace, KIT_CLI_TAIL.slice(1));
+    for (const arg of args) {
+      const normal = posix.normalize(arg.replaceAll("\\", "/")).toLowerCase();
+      if (posix.basename(normal) !== KIT_CLI_NAME) continue;
+      if (!known && !ANCHORED.test(normal)) {
+        if (couldBeKitCli(normal)) return result("ask", KIT_CLI_ASK);
+        continue;
+      }
+      const resolved = absolute(cwd, arg);
+      const named =
+        normal.endsWith(KIT_CLI_TAIL.slice(1)) ||
+        resolved.replaceAll("\\", "/").toLowerCase().endsWith(KIT_CLI_TAIL);
+      if (named && resolved !== own) return result("ask", KIT_CLI_ASK);
+    }
+    return null;
+  }
+
+  function runChecks(name, tokens, args, cwd, depth, known) {
     if (name === "rm") return checkRemove(args, cwd);
+    const kitCli = checkKitCli(name, args, cwd, known);
+    if (kitCli) return kitCli;
     if (name === "git") return checkGit(tokens, cwd);
     const nested = checkNestedPowerShell(name, args, cwd, depth);
     if (nested) return nested;
@@ -454,16 +737,16 @@ export function createShellChecker(
     ];
     if (scripts.length === 0) return null;
     if (depth >= MAX_DEPTH) return result("ask", TOO_DEEP);
-    return strictest(scripts, (script) => check(script, cwd, depth + 1));
+    return strictest(scripts, (script) => check(script, cwd, depth + 1, known));
   }
 
-  function checkWrapped({ nested, asks, cwd }, depth) {
+  function checkWrapped({ nested, asks, cwd, known }, depth, scope) {
     let asked = asks.length > 0 ? result("ask", asks[0]) : null;
     for (const line of nested) {
       const verdict =
         depth >= MAX_DEPTH
           ? result("ask", TOO_DEEP)
-          : askOnConfirm(() => check(line, cwd, depth + 1));
+          : askOnConfirm(() => check(line, cwd, depth + 1, known, scope));
       if (verdict?.action === "block") return verdict;
       asked ??= verdict;
     }
@@ -476,24 +759,36 @@ export function createShellChecker(
     return floor && plain !== name ? [name, plain] : [name];
   }
 
-  function checkSegment(stripped, depth) {
-    const { tokens, cwd } = stripped;
+  function checkSegment(stripped, depth, scope) {
+    const { tokens, cwd, known } = stripped;
     const args = tokens.slice(1);
     const targets = [...redirectTargets(tokens), ...stripped.writes];
     let asked = null;
     for (const name of segmentNames(tokens.length === 0 ? "" : tokens[0])) {
-      const written = checkWrites(name, args, targets, cwd);
+      const written = checkWrites(name, args, targets, cwd, known);
       if (written?.action === "block") return written;
-      const ran = askOnConfirm(() => runChecks(name, tokens, args, cwd, depth));
+      const ran = askOnConfirm(() =>
+        runChecks(name, tokens, args, cwd, depth, known),
+      );
       if (ran?.action === "block") return ran;
       asked ??= written ?? ran;
     }
-    const wrapped = checkWrapped(stripped, depth);
+    const wrapped = checkWrapped(stripped, depth, scope);
     if (wrapped?.action === "block") return wrapped;
     return asked ?? wrapped;
   }
 
-  function check(command, startCwd, depth = 0) {
+  function check(command, startCwd, depth = 0, known = true, outer = null) {
+    const readings = joinedReadings(command);
+    if (readings.length === 1) {
+      return checkOne(command, startCwd, depth, known, outer);
+    }
+    return strictest(readings, (text) =>
+      checkOne(text, startCwd, depth, known, outer),
+    );
+  }
+
+  function checkOne(command, startCwd, depth, known, outer) {
     if (DROP.test(command)) {
       return result(
         "block",
@@ -501,22 +796,29 @@ export function createShellChecker(
       );
     }
     if (plainSplit) {
-      return checkSegments(splitPlain(command), startCwd, depth, false);
+      return checkSegments(
+        splitPlain(command),
+        startCwd,
+        depth,
+        false,
+        known,
+        outer,
+      );
     }
-    if (depth > 0) return checkText(command, startCwd, depth);
+    if (depth > 0) return checkText(command, startCwd, depth, known, outer);
     const variants = extractHeredocs(command, tick);
     if (variants === null) throw new TooComplex();
     return strictest(variants, (variant) =>
-      checkText(variant, startCwd, depth),
+      checkText(variant, startCwd, depth, known, outer),
     );
   }
 
-  function checkText(prepared, startCwd, depth) {
+  function checkText(prepared, startCwd, depth, known, outer) {
     if (depth === 0 && prepared.length > MAX_COMMAND_LENGTH) {
       throw new TooComplex();
     }
     const checkReading = (segments) =>
-      checkSegments(segments, startCwd, depth, true);
+      checkSegments(segments, startCwd, depth, true, known, outer);
     let found;
     try {
       found = splitReadings(prepared);
@@ -529,69 +831,277 @@ export function createShellChecker(
     return strictest(found, checkReading);
   }
 
-  function checkSegments(segments, startCwd, depth, forkRedirected) {
-    let states = [{ cwd: startCwd, stack: [] }];
-    let asked = null;
+  function checkSegments(
+    segments,
+    startCwd,
+    depth,
+    forkRedirected,
+    known,
+    outer,
+  ) {
+    const start = [
+      {
+        cwd: startCwd,
+        stack: [],
+        known,
+        dirs: [],
+        old: null,
+        status: null,
+        phantom: inPhantom,
+      },
+    ];
+    const scope =
+      outer === null
+        ? { funcs: new Map(), calls: 0 }
+        : { funcs: outer.funcs, calls: outer.calls };
+    return runSegments(segments, start, depth, forkRedirected, scope).verdict;
+  }
+
+  function defineFunction(definition, states, depth, forkRedirected, scope) {
+    const inner = {
+      funcs: scope.funcs,
+      calls: scope.calls + 1,
+      inFunction: true,
+    };
+    if (inner.calls > MAX_CALLS) return result("ask", TOO_DEEP);
+    const dry = runSegments(
+      definition.body,
+      states,
+      depth,
+      forkRedirected,
+      inner,
+    );
+    scope.funcs.set(definition.name, definition);
+    if (dry.verdict?.action === "block") return dry.verdict;
+    if (DIR_MOVES.has(definition.name)) return result("ask", SHADOWED_MOVE);
+    if (LEAVES.has(definition.name)) return result("ask", SHADOWED_LEAVE);
+    return dry.verdict;
+  }
+
+  function callFunction(definition, state, depth, forkRedirected, scope, args) {
+    if (scope.calls >= MAX_CALLS) {
+      return {
+        verdict: result("ask", TOO_DEEP),
+        destinations: [{ ...folderOf(state), known: false }],
+      };
+    }
+    const inner = {
+      funcs: scope.funcs,
+      calls: scope.calls + 1,
+      args,
+      inFunction: true,
+    };
+    const ran = runSegments(
+      definition.body,
+      [{ ...state, stack: [] }],
+      depth,
+      forkRedirected,
+      inner,
+    );
+    return {
+      verdict: ran.verdict,
+      destinations: definition.subshell
+        ? [folderOf(state)]
+        : ran.states.map(folderOf),
+    };
+  }
+
+  function runSegments(segments, startStates, depth, forkRedirected, scope) {
+    let states = startStates;
+    let listStart = startStates;
     limits.segments += segments.length;
     if (limits.segments > MAX_SEGMENTS) throw new TooComplex();
-    for (const segment of segments) {
+    const plan =
+      floor || !keywords
+        ? null
+        : planStructure(
+            segments,
+            (text) => tokenizeFloor(text, platform)[0],
+            scope.funcs,
+          );
+    let asked = plan?.asks.length > 0 ? result("ask", plan.asks[0]) : null;
+    const cdpath =
+      Boolean(ctx.env?.CDPATH) ||
+      segments.some((segment) => segment.includes("CDPATH"));
+    const separators = keywords ? separatorsOf(segments) : undefined;
+    const previous = !segments.some(mayResetPreviousFolder);
+    for (let at = 0; at < segments.length; at += 1) {
       tick();
+      if (plan?.skip[at]) {
+        const definition = plan.defs.get(at);
+        if (definition === undefined) continue;
+        const defined = defineFunction(
+          definition,
+          states,
+          depth,
+          forkRedirected,
+          scope,
+        );
+        if (defined?.action === "block") return { verdict: defined, states };
+        asked ??= defined;
+        continue;
+      }
+      if (plan?.blind[at]) {
+        states = states.map((state) => ({ ...state, known: false, old: null }));
+      }
+      const before =
+        separators === undefined || at === 0 ? "" : (separators[at - 1] ?? "");
+      const arrived = states;
+      if (startsList(before)) listStart = arrived;
+      const parted = partitionStates(states, before);
+      const segment = segments[at];
       const opens = /^\(+/.exec(segment)?.[0].length ?? 0;
       const closes = trailingParens(segment);
+      const held = parted.held.map((state) => unwound(state, opens, closes));
+      states = parted.live;
       const next = new Map();
       const floorNext = new Map();
       const floorLists = tokenizeFloor(segment, platform);
-      const lists = floor ? floorLists : tokenizeReadings(segment, platform);
+      const baseLists = floor
+        ? floorLists
+        : tokenizeReadings(segment, platform);
+      const lists =
+        scope.args === undefined
+          ? baseLists
+          : withArguments(baseLists, scope.args);
+      if (scope.args !== undefined && !floor) {
+        const rearranged = rearrangesArguments(baseLists, scope);
+        if (rearranged) asked ??= result("ask", REARRANGED_ARGUMENTS);
+      }
+      const names = new Set(scope.funcs.keys());
       const candidates = states.flatMap((state) =>
-        lists.flatMap((tokens, at) =>
-          stripReadings(tokens, state.cwd, moveTo, { floor }).map(
-            (stripped) => ({
-              state,
-              stripped,
-              floorOnly: at < floorLists.length && stripped.floor,
-            }),
-          ),
+        lists.flatMap((tokens, index) =>
+          stripReadings(tokens, state.cwd, moveTo, {
+            floor,
+            keywords,
+            names,
+            open: opens + state.stack.length,
+          }).map((stripped) => ({
+            state,
+            stripped,
+            raw: tokens,
+            floorOnly: index < floorLists.length && stripped.floor,
+          })),
         ),
       );
       let widest = 0;
       const verdict = strictest(
         candidates,
-        ({ state, stripped, floorOnly }) => {
+        ({ state, stripped, raw, floorOnly }) => {
           const stack = [...state.stack];
-          for (let n = 0; n < opens; n += 1) stack.push(state.cwd);
+          const pushes = opens + (stripped.opens ?? 0);
+          const pops = closes + (stripped.closed ?? 0);
+          for (let n = 0; n < pushes; n += 1) stack.push(state.cwd);
           widest = Math.max(widest, stripped.tokens.length);
           if (limits.tokens + widest > MAX_TOKENS) throw new TooComplex();
-          const found = askOnConfirm(() => checkSegment(stripped, depth));
-          if (found?.action === "block") return found;
-          const destinations = cdDestinations(
-            stripped,
-            state.cwd,
-            native,
-            forkRedirected,
+          let found = withPhantom(state.phantom === true, () =>
+            askOnConfirm(() =>
+              checkSegment({ ...stripped, known: state.known }, depth, scope),
+            ),
           );
+          if (found?.action === "block") return forked(found, state);
+          const definition = floor
+            ? undefined
+            : scope.funcs.get(stripped.tokens[0]);
+          let destinations;
+          if (definition === undefined) {
+            destinations = cdDestinations(stripped, state, native, {
+              forkRedirected,
+              tracked: keywords,
+              cdpath,
+              previous,
+              negated: NEGATED.test(segment),
+              after: separators?.[at],
+            });
+          } else {
+            const called = callFunction(
+              definition,
+              state,
+              depth,
+              forkRedirected,
+              scope,
+              stripped.tokens.slice(1),
+            );
+            if (called.verdict?.action === "block") {
+              return forked(called.verdict, state);
+            }
+            found ??= called.verdict;
+            destinations = called.destinations;
+          }
+          if (plan?.fork[at]) {
+            destinations = withHere(destinations.map(unconditional), state);
+          }
+          for (const word of shadowedLeaves(stripped.tokens)) {
+            disabledLeaves.add(word);
+          }
+          const leaving = departure({
+            before,
+            status: state.status,
+            disabled: disabledLeaves,
+            tokens: raw,
+            after: separators?.[at],
+            nested: pushes > 0,
+            inFunction: scope.inFunction === true,
+          });
+          const parks = leaving === "return" && state.stack.length === 0;
+          if (leaving === "exit" || (leaving === "return" && !parks)) {
+            destinations = [];
+          }
           for (const destination of destinations) {
             const frames = [...stack];
-            let cwd = destination;
-            for (let n = 0; n < closes; n += 1) cwd = frames.pop() ?? cwd;
-            const key = `${cwd}\u0000${frames.join("\u0000")}`;
-            next.set(key, { cwd, stack: frames });
-            if (floorOnly) floorNext.set(key, { cwd, stack: frames });
+            let cwd = destination.cwd;
+            for (let n = 0; n < pops; n += 1) cwd = frames.pop() ?? cwd;
+            const status = destination.status ?? null;
+            const phantom =
+              state.phantom === true || destination.phantom === true;
+            const entry = {
+              cwd,
+              stack: frames,
+              known: destination.known,
+              dirs: destination.dirs,
+              old: pops > 0 ? null : (destination.old ?? null),
+              status,
+              phantom,
+              forkedBy: destination.forkedBy ?? state.forkedBy,
+              parked: parks,
+            };
+            const key = stateKey(entry);
+            const prior = next.get(key);
+            if (prior !== undefined) {
+              if (prior.old !== entry.old) entry.old = null;
+              entry.phantom = prior.phantom && entry.phantom;
+            }
+            next.set(key, entry);
+            if (floorOnly) floorNext.set(key, entry);
           }
           return found;
         },
       );
-      if (verdict?.action === "block") return verdict;
+      if (verdict?.action === "block") return { verdict, states };
       asked ??= verdict;
       limits.tokens += widest;
-      if (next.size > MAX_STATES) {
-        if (floorNext.size > MAX_STATES) throw new TooComplex();
+      if (next.size + held.length > MAX_STATES) {
+        if (floorNext.size + held.length > MAX_STATES) throw new TooComplex();
         asked ??= result("ask", FOLDERS_FORKED);
-        states = [...floorNext.values()];
+        states = [...floorNext.values(), ...held];
       } else {
-        states = [...next.values()];
+        states = [...next.values(), ...held];
       }
+      if (separators?.[at] === "&") {
+        states = mergeStates(states, listStart, stateKey);
+        if (states.length > MAX_STATES) {
+          asked ??= result("ask", FOLDERS_FORKED);
+          states = keepStates(states);
+        }
+      }
+      if (states.length === 0) states = arrived;
     }
-    return asked;
+    return { verdict: asked, states };
+  }
+
+  function forked(found, state) {
+    if (state.phantom !== true || state.forkedBy === undefined) return found;
+    return result("block", forkReason(found.message, state.forkedBy));
   }
 
   function checkPlainSplit(command, startCwd, dialect, deadline) {
@@ -618,9 +1128,12 @@ export function createShellChecker(
     removalDenied,
     kitFolderReason,
     checkGit,
+    checkKitCli,
     tick,
     settle: askOnConfirm,
+    withPhantom,
     floor: () => floor,
+    keywords: () => keywords,
     bash: check,
     count(segments) {
       limits.segments += segments.length;
@@ -668,19 +1181,29 @@ export function createShellChecker(
     }
   }
 
+  const PASSES = [
+    { floor: true, keywords: false, phases: FLOOR_PHASES },
+    { floor: false, keywords: false, phases: FULL_PHASES },
+    { floor: false, keywords: true, phases: KEYWORD_PHASES },
+  ];
+
   return (command, startCwd, dialect = "bash") => {
     const started = Date.now();
     heads = new Map();
-    floor = true;
-    let base;
+    disabledLeaves = new Set();
+    let verdict = null;
     try {
-      base = judge(command, startCwd, dialect, started, FLOOR_PHASES);
+      for (const pass of PASSES) {
+        floor = pass.floor;
+        keywords = pass.keywords;
+        const found = judge(command, startCwd, dialect, started, pass.phases);
+        if (found?.action === "block") return found;
+        verdict = found ?? verdict;
+      }
     } finally {
       floor = false;
+      keywords = false;
     }
-    if (base?.action === "block") return base;
-    const full = judge(command, startCwd, dialect, started, FULL_PHASES);
-    if (full?.action === "block") return full;
-    return full ?? base;
+    return verdict;
   };
 }

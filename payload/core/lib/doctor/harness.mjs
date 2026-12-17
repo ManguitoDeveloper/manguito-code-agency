@@ -16,7 +16,11 @@ import {
 } from "../compiler/settings/connectors.mjs";
 import { parseJsonObject } from "../json-object.mjs";
 import { overlayNames } from "../safe-path.mjs";
-import { checkClaudeVersion, detectClaudeVersion } from "./claude-version.mjs";
+import {
+  checkClaudeVersion,
+  checkGuardTimeout,
+  detectClaudeVersion,
+} from "./claude-version.mjs";
 
 const ANTIGRAVITY_HOOKS_REL = ".agents/hooks.json";
 const OVERLAY_ROLES_REL = ".agents/overlay/roles";
@@ -146,7 +150,9 @@ export function checkClaude(add, ctx) {
   if (ctx.kit.harnesses?.claude?.enabled !== true) return;
   const settings = readJsonObject(join(ctx.ws, claudeSettingsRel));
   checkClaudeHooks(add, settings);
-  checkClaudeVersion(add, (ctx.claudeVersion ?? detectClaudeVersion)());
+  const version = (ctx.claudeVersion ?? detectClaudeVersion)();
+  checkClaudeVersion(add, version);
+  checkGuardTimeout(add, version, settings);
   checkAutoMemory(add, settings, ctx.kit);
   checkConnectors(add, ctx, settings);
   checkUserConnectors(add, ctx.homedir);

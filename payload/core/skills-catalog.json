@@ -58,6 +58,7 @@
       "license": "Apache-2.0",
       "stacks": ["ui", "web-ui"],
       "commit": "e6337ac1b950fffdc5df80c4fe818a2a7b28ae29",
+      "program": ["scripts/"],
       "autoInstall": true,
       "default": false
     },

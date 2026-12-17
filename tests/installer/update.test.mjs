@@ -5,6 +5,16 @@ import { join } from "node:path";
 import { escapeRegExp } from "../helpers/platform.mjs";
 import { InstallerError } from "../../src/installer/confine.mjs";
 import { currentVersion } from "../../src/installer/engine.mjs";
+import { PERMISSIONS_QUESTION } from "../../src/installer/permissions.mjs";
+import {
+  ALLOW,
+  SETTINGS,
+  permissionAnswer,
+  permissionAsks,
+  unanswer,
+  unanswerAt,
+} from "../helpers/allow-rules.mjs";
+import { scriptedPrompt } from "../helpers/scripted-prompt.mjs";
 import {
   DIAGRAM,
   SHA_B,
@@ -624,5 +634,261 @@ describe("--all", () => {
     });
     assert.equal(result.code, 0, result.err);
     assert.equal(result.out.match(/Note: skill checks skipped/g).length, 1);
+  });
+});
+
+describe("the permissions question", () => {
+  const ANSWERS = [
+    [true, "on", true],
+    [false, "off", false],
+  ];
+
+  for (const [reply, stored, hasRules] of ANSWERS) {
+    test(`update asks once while unanswered and stores ${stored}`, async () => {
+      unanswer(world);
+      const first = permissionAnswer(reply);
+      const result = await world.mca(["update"], {
+        fetcher: fetcherFor(),
+        ...first,
+      });
+      assert.equal(result.code, 0, result.err);
+      assert.equal(permissionAsks(first), 1);
+      assert.equal(world.json(".agents/kit.json").permissions.defaults, stored);
+      const allow = world.json(SETTINGS).permissions?.allow ?? [];
+      assert.equal(allow.includes("WebSearch"), hasRules);
+      assert.equal(
+        world.entry(SETTINGS).items?.[ALLOW] !== undefined,
+        hasRules,
+      );
+      const second = permissionAnswer(!reply);
+      await world.mca(["update"], { fetcher: fetcherFor(), ...second });
+      assert.equal(permissionAsks(second), 0);
+      assert.equal(world.json(".agents/kit.json").permissions.defaults, stored);
+    });
+  }
+
+  test("update never asks when the answer is already stored", async () => {
+    const recorded = permissionAnswer(true);
+    await world.mca(["update"], { fetcher: fetcherFor(), ...recorded });
+    assert.equal(permissionAsks(recorded), 0);
+  });
+
+  test("update --yes answers on without asking", async () => {
+    unanswer(world);
+    const recorded = permissionAnswer(false);
+    const result = await world.mca(["update", "--yes"], {
+      fetcher: fetcherFor(),
+      ...recorded,
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.equal(permissionAsks(recorded), 0);
+    assert.equal(world.json(".agents/kit.json").permissions.defaults, "on");
+    assert.ok(world.json(SETTINGS).permissions.allow.includes("WebSearch"));
+  });
+
+  for (const argv of [["update"], ["update", "--yes"]]) {
+    test(`a shell that is not interactive leaves the answer unset and says how to set it: ${argv.join(" ")}`, async () => {
+      unanswer(world);
+      const result = await world.mca(argv, {
+        fetcher: fetcherFor(),
+        interactive: false,
+      });
+      assert.equal(result.code, 0, result.err);
+      assert.match(result.out, /permissions are not answered/);
+      assert.match(result.out, /run mca permissions on in your own terminal/);
+      assert.equal(world.json(".agents/kit.json").permissions, undefined);
+    });
+  }
+
+  test("the question names the workspace and lists the rules it would add", async () => {
+    unanswer(world);
+    const recorded = permissionAnswer(true);
+    const result = await world.mca(["update"], {
+      fetcher: fetcherFor(),
+      ...recorded,
+    });
+    assert.match(result.out, /Permissions in .*\/ws/);
+    assert.match(result.out, /Permissions: not set yet; these \d+ rules/);
+    assert.match(
+      result.out,
+      /kit: node \.agents\/core\/bin\/agency\.mjs doctor/,
+    );
+  });
+});
+
+describe("accept all", () => {
+  const catalogFiler = () => fakeFetcher({ files: catalogFiles() });
+
+  const installedAt = (sha) =>
+    world.lock().thirdParty.filter((item) => item.commit === sha).length;
+
+  const asksOf = (prompt, verb) =>
+    prompt.questions.filter((question) => question.startsWith(verb));
+
+  async function outdatedSkills() {
+    writeExpoApp(world.box);
+    await world.mca(["update", "--yes"], { fetcher: catalogFiler() });
+    const owned = world.lock().thirdParty;
+    const heads = Object.fromEntries(owned.map((item) => [item.repo, SHA_B]));
+    return {
+      owned,
+      fetcher: fakeFetcher({ files: catalogFiles("v2"), heads }),
+    };
+  }
+
+  async function offerCount() {
+    writeExpoApp(world.box);
+    const probe = scriptedPrompt([]);
+    await world.mca(["update"], { fetcher: catalogFiler(), ...probe.extra });
+    return probe.questions.length;
+  }
+
+  const ROWS = [
+    ["a on the first", ["a"], () => 1, (total) => total, true],
+    ["all on the first", ["all"], () => 1, (total) => total, true],
+    ["upper case", ["ALL"], () => 1, (total) => total, true],
+    ["y then a", ["y", "a"], () => 2, (total) => total, true],
+    ["n then a", ["n", "a"], () => 2, (total) => total - 1, true],
+    ["unknown then a", ["x", "a"], () => 2, (total) => total - 1, true],
+    ["nothing typed", [], (total) => total, () => 0, false],
+    ["y, n, x", ["y", "n", "x"], (total) => total, () => 1, false],
+  ];
+
+  for (const [label, replies, expectAsks, expectDone, all] of ROWS) {
+    test(`skill updates, ${label}`, async () => {
+      const { owned, fetcher } = await outdatedSkills();
+      const prompt = scriptedPrompt(replies);
+      const result = await world.mca(["update"], { fetcher, ...prompt.extra });
+      assert.equal(result.code, 0, result.err);
+      const updates = asksOf(prompt, "Update ");
+      assert.equal(updates.length, expectAsks(owned.length));
+      assert.ok(updates.every((question) => question.endsWith("[y/N/a]")));
+      assert.equal(installedAt(SHA_B), expectDone(owned.length));
+      const auto = result.out
+        .split("\n")
+        .filter((line) => line.endsWith("? yes (all)"));
+      const expected = all ? owned.length - expectAsks(owned.length) : 0;
+      assert.equal(auto.length, expected);
+    });
+
+    test(`skill offers, ${label}`, async () => {
+      const total = await offerCount();
+      const prompt = scriptedPrompt(replies);
+      const result = await world.mca(["update"], {
+        fetcher: catalogFiler(),
+        ...prompt.extra,
+      });
+      assert.equal(result.code, 0, result.err);
+      assert.equal(prompt.questions.length, expectAsks(total));
+      assert.ok(
+        prompt.questions.every((question) => question.endsWith("[y/N/a]")),
+      );
+      assert.equal(world.lock().thirdParty.length, expectDone(total));
+    });
+  }
+
+  const diagramHeads = { [DIAGRAM.repo]: SHA_B };
+  const diagramFetcher = () =>
+    fakeFetcher({ files: catalogFiles("v2"), heads: diagramHeads });
+  const lockAt = (root) =>
+    JSON.parse(readFileSync(join(root, ".agents", "kit.lock.json"), "utf8"));
+
+  test("an a on updates leaves the offers of the other kind asked", async () => {
+    await world.mca(["skills", "add", "gestures", "--yes"], {
+      fetcher: catalogFiler(),
+    });
+    await world.mca(["skills", "add", "animate-expo", "--yes"], {
+      fetcher: catalogFiler(),
+    });
+    const fetcher = fakeFetcher({
+      files: catalogFiles("v2"),
+      heads: { "emilkowalski/skills": SHA_B },
+    });
+    const prompt = scriptedPrompt(["a", "n"]);
+    const result = await world.mca(["update"], { fetcher, ...prompt.extra });
+    assert.equal(result.code, 0, result.err);
+    assert.equal(prompt.questions.length, 2);
+    assert.ok(prompt.questions[0].startsWith("Update "));
+    assert.equal(prompt.questions[1], `${QUESTION} [y/N/a]`);
+    assert.equal(installedAt(SHA_B), 2);
+    assert.equal(world.exists(SKILL_FILE), false);
+  });
+
+  test("an a reaches the next workspace of --all but never the permissions question", async () => {
+    const second = world.addWorkspace("ws2");
+    await world.mca([...quiet, "--workspace", second]);
+    await world.mca(["update", "--all", "--yes"], {
+      fetcher: catalogFiler(),
+    });
+    unanswerAt(second);
+    const prompt = scriptedPrompt(["a", "a"]);
+    const result = await world.mca(["update", "--all"], {
+      fetcher: diagramFetcher(),
+      ...prompt.extra,
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.deepEqual(prompt.questions, [
+      "Update diagram-design? [y/N/a]",
+      `${PERMISSIONS_QUESTION} [y/N]`,
+    ]);
+    assert.ok(result.out.includes("Update diagram-design? yes (all)"));
+    assert.equal(installedAt(SHA_B), 1);
+    const owned = lockAt(second).thirdParty;
+    assert.equal(
+      owned.find((item) => item.name === "diagram-design").commit,
+      SHA_B,
+    );
+    assert.equal(
+      JSON.parse(readFileSync(join(second, ".agents", "kit.json"), "utf8"))
+        .permissions.defaults,
+      "off",
+    );
+  });
+
+  test("an a never answers a sealed pin, which stays y/N", async () => {
+    const sealed = makeWorld();
+    try {
+      const { name, repo, path, license } = catalogEntry("diagram-design");
+      writeExpoApp(sealed.box);
+      sealed.box.write(
+        "ws/.agents/kit.json",
+        JSON.stringify({
+          skills: {
+            thirdParty: {
+              entries: [
+                { name, repo, path, license, commit: SHA_B, autoInstall: true },
+              ],
+            },
+          },
+        }),
+      );
+      const init = await sealed.mca([...quiet, "--trust-kit-json"]);
+      assert.equal(init.code, 0, init.err);
+      const prompt = scriptedPrompt(["a", "a"]);
+      const result = await sealed.mca(["update"], {
+        fetcher: catalogFiler(),
+        ...prompt.extra,
+      });
+      assert.equal(result.code, 0, result.err);
+      assert.equal(prompt.questions.at(-1), `${QUESTION} [y/N]`);
+      assert.equal(prompt.questions.length, 2);
+      assert.equal(sealed.exists(SKILL_FILE), false);
+      assert.ok(!result.out.includes(`${QUESTION} yes (all)`));
+    } finally {
+      sealed.cleanup();
+    }
+  });
+
+  test("a shell that is not interactive answers every kinded question no and says so", async () => {
+    const prompt = scriptedPrompt(["a"]);
+    const result = await world.mca(["update"], {
+      fetcher: catalogFiler(),
+      ...prompt.extra,
+      interactive: false,
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.deepEqual(prompt.questions, []);
+    assert.match(result.out, /not interactive/);
+    assert.equal(world.exists(SKILL_FILE), false);
   });
 });

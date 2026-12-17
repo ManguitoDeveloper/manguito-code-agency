@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { ASSIGNMENT, parseWrapper } from "./wrappers.mjs";
+import { ASSIGNMENT, parseWrapper, wrapperTable } from "./wrappers.mjs";
 
 const SHELL_ESCAPABLE = /[\s'"$`&;|()<>*?\\]/;
 const FD_PREFIX = String.raw`(?:\d*|\{[A-Za-z_][A-Za-z0-9_]*\})`;
@@ -14,6 +14,50 @@ const MAX_UNKNOWN_VALUES = 4;
 const MAX_WRAPPER_STEPS = 256;
 const TOO_MANY_WRAPPERS =
   "Guard: this command stacks too many wrappers to read. Confirm it by hand.";
+const KEYWORD_SHAPE =
+  "Guard: this command uses a shell keyword form the guard cannot follow. Confirm it by hand.";
+const OPENING_WORDS = new Set([
+  "{",
+  "!",
+  "if",
+  "then",
+  "elif",
+  "else",
+  "do",
+  "while",
+  "until",
+]);
+const CLOSING_WORDS = new Set(["}", "fi", "done", "esac"]);
+const PAREN_WORDS = new Set([...OPENING_WORDS, "time", "coproc"]);
+const MAX_COPROC_SPLITS = 8;
+const HEADER_WORDS = new Set(["if", "elif", "while", "until"]);
+const LOOP_WORDS = new Set(["for", "select"]);
+const MOVING_WORDS = new Set(["cd", "pushd", "popd"]);
+const MAX_BRACE_READINGS = 4;
+const MAX_EXPANSIONS = 64;
+const NO_NAMES = new Set();
+const COMMENT_LEADERS = /[\s;&|()]/;
+const SEPARATOR_LISTS = new WeakMap();
+
+export { CLOSING_WORDS, OPENING_WORDS };
+
+export function separatorsOf(segments) {
+  return SEPARATOR_LISTS.get(segments);
+}
+
+export function withSeparators(segments, separators) {
+  SEPARATOR_LISTS.set(segments, separators);
+  return segments;
+}
+
+function startsWord(previous) {
+  return previous === undefined || COMMENT_LEADERS.test(previous);
+}
+
+function commentEnd(command, at) {
+  const end = command.indexOf("\n", at);
+  return end === -1 ? command.length : end;
+}
 
 export class Undecidable extends Error {
   constructor(readings = []) {
@@ -49,15 +93,22 @@ function endsCaseClause(command, at) {
   return command[at] === ";" && /^[;&|]/.test(command[at + 1] ?? "");
 }
 
-function scanSegments(command, { splitAmpersand, splitCombined, nested }) {
+function scanSegments(
+  command,
+  { splitAmpersand, splitCombined, nested, comments = false },
+) {
   const segments = [];
+  const after = [];
   const frames = [];
   let current = "";
   let quote = null;
   let redirectAt = -1;
   let sawFrame = false;
-  const flush = () => {
-    if (current.trim()) segments.push(current.trim());
+  const flush = (separator = "") => {
+    if (current.trim()) {
+      segments.push(current.trim());
+      after.push(separator);
+    }
     current = "";
   };
   for (let i = 0; i < command.length; i += 1) {
@@ -77,6 +128,15 @@ function scanSegments(command, { splitAmpersand, splitCombined, nested }) {
       } else if (ch === '"') {
         quote = null;
       }
+    } else if (
+      comments &&
+      ch === "#" &&
+      frames.length === 0 &&
+      startsWord(command[i - 1])
+    ) {
+      const end = commentEnd(command, i);
+      current += command.slice(i, end);
+      i = end - 1;
     } else if (ch === "\\" && i + 1 < command.length) {
       current += ch + command[i + 1];
       i += 1;
@@ -101,7 +161,7 @@ function scanSegments(command, { splitAmpersand, splitCombined, nested }) {
       (ch === "&" && command[i + 1] === "&") ||
       (ch === "|" && command[i + 1] === "|")
     ) {
-      flush();
+      flush(ch + ch);
       i += 1;
     } else if (ch === "|" && afterWrite) {
       current += ch;
@@ -110,7 +170,7 @@ function scanSegments(command, { splitAmpersand, splitCombined, nested }) {
       command[i + 1] === "&" &&
       (splitAmpersand || nested || command[i + 2] !== "&")
     ) {
-      flush();
+      flush("|");
       i += 1;
     } else if (ch === "&" && afterRedirect) {
       current += ch;
@@ -119,14 +179,14 @@ function scanSegments(command, { splitAmpersand, splitCombined, nested }) {
     } else if (ch === "&" && command[i + 1] === ">" && !splitCombined) {
       current += ch;
     } else if (SEPARATORS.has(ch)) {
-      flush();
+      flush(ch);
     } else {
       current += ch;
     }
   }
   if (frames.length > 0) throw new Undecidable();
   flush();
-  return segments;
+  return withSeparators(segments, after);
 }
 
 const AMPERSAND_READINGS = [
@@ -154,16 +214,27 @@ export function splitPlain(command) {
 
 function unique(lists) {
   const byKey = new Map();
-  for (const segments of lists) byKey.set(JSON.stringify(segments), segments);
+  for (const segments of lists) {
+    byKey.set(JSON.stringify([segments, separatorsOf(segments)]), segments);
+  }
   return [...byKey.values()];
 }
 
+function readingModes(command) {
+  const base = [...PLAIN_READINGS, ...NESTED_READINGS];
+  if (!command.includes("#")) return base;
+  return [...base, ...base.map((reading) => ({ ...reading, comments: true }))];
+}
+
 export function splitReadings(command) {
-  const plain = PLAIN_READINGS.map((reading) => scanSegments(command, reading));
+  const modes = readingModes(command);
+  const plain = modes
+    .filter((reading) => !reading.nested)
+    .map((reading) => scanSegments(command, reading));
   try {
-    const nested = NESTED_READINGS.map((reading) =>
-      scanSegments(command, reading),
-    );
+    const nested = modes
+      .filter((reading) => reading.nested)
+      .map((reading) => scanSegments(command, reading));
     return unique([...plain, ...nested]);
   } catch (error) {
     if (error instanceof Undecidable) throw new Undecidable(unique(plain));
@@ -292,14 +363,18 @@ export function tokenizeReadings(segment, platform = process.platform) {
   return unique([...base, ...framed]);
 }
 
-function moveLeadingRedirects(tokens) {
+function leadingRedirectEnd(tokens) {
   let index = 0;
   while (index < tokens.length) {
     const operator = REDIRECT_OPERATOR.exec(tokens[index]);
     if (operator === null) break;
     index += operator[0].length === tokens[index].length ? 2 : 1;
   }
-  const end = Math.min(index, tokens.length);
+  return Math.min(index, tokens.length);
+}
+
+function moveLeadingRedirects(tokens) {
+  const end = leadingRedirectEnd(tokens);
   return {
     tokens: [...tokens.slice(end), ...tokens.slice(0, end)],
     moved: end > 0,
@@ -369,29 +444,306 @@ function skipAssignments(tokens) {
   return tokens.slice(index);
 }
 
-function unwrapFrom(start, resolveDir) {
+function onlyRedirects(tokens) {
+  return leadingRedirectEnd(tokens) === tokens.length;
+}
+
+function afterPattern(tokens) {
+  const at = tokens.findIndex((token) => token.includes(")"));
+  if (at === -1) return null;
+  const tail = tokens[at].slice(tokens[at].indexOf(")") + 1);
+  return tail === "" ? tokens.slice(at + 1) : [tail, ...tokens.slice(at + 1)];
+}
+
+function reading(rest, asks = []) {
+  return { rest, asks };
+}
+
+function braceReadings(rest) {
+  const found = [];
+  for (let at = 0; at < rest.length; at += 1) {
+    if (rest[at] === "{") {
+      found.push(reading(rest.slice(at + 1), [KEYWORD_SHAPE]));
+      if (found.length === MAX_BRACE_READINGS) break;
+    }
+  }
+  return found;
+}
+
+function caseReadings(rest) {
+  if (rest.length < 2 || rest[1] !== "in") {
+    return [reading(rest.slice(1), [KEYWORD_SHAPE])];
+  }
+  return [reading(afterPattern(rest.slice(2)) ?? [])];
+}
+
+function splitAtParen(tokens, at) {
+  const paren = tokens[at].indexOf("(");
+  if (paren <= 0) return tokens;
+  return [
+    ...tokens.slice(0, at),
+    tokens[at].slice(0, paren),
+    tokens[at].slice(paren),
+    ...tokens.slice(at + 1),
+  ];
+}
+
+function parenOffsets(word) {
+  const offsets = [];
+  let at = word.indexOf("(", 1);
+  while (at > 0) {
+    offsets.push(at);
+    at = word.indexOf("(", at + 1);
+  }
+  return offsets;
+}
+
+function coprocReadings(rest) {
+  const readings = [reading(rest)];
+  if (rest.length === 0) return readings;
+  const offsets = parenOffsets(rest[0]);
+  for (const at of offsets.slice(0, MAX_COPROC_SPLITS)) {
+    const split = [rest[0].slice(0, at), rest[0].slice(at), ...rest.slice(1)];
+    readings.push(reading(split), reading(split.slice(1)));
+  }
+  if (offsets.length > MAX_COPROC_SPLITS) {
+    readings.push(reading(rest.slice(1), [KEYWORD_SHAPE]));
+  }
+  if (!rest[0].startsWith("(")) readings.push(reading(rest.slice(1)));
+  return readings;
+}
+
+function functionReadings(rest) {
+  return [
+    reading(rest.slice(1), [KEYWORD_SHAPE]),
+    reading(rest.slice(2), [KEYWORD_SHAPE]),
+  ];
+}
+
+export function splitKeywordParen(tokens) {
+  const paren = tokens.length === 0 ? -1 : tokens[0].indexOf("(");
+  const glued = paren > 0 && PAREN_WORDS.has(tokens[0].slice(0, paren));
+  return glued ? splitAtParen(tokens, 0) : tokens;
+}
+
+export function readKeyword(body) {
+  const word = body[0];
+  const rest = body.slice(1);
+  if (OPENING_WORDS.has(word)) {
+    const braces = HEADER_WORDS.has(word) ? braceReadings(rest) : [];
+    return [reading(rest), ...braces];
+  }
+  if (CLOSING_WORDS.has(word)) {
+    const plain = rest.filter((token) => token !== "&");
+    return [reading(rest, onlyRedirects(plain) ? [] : [KEYWORD_SHAPE])];
+  }
+  if (LOOP_WORDS.has(word)) {
+    const asks = rest.length === 0 ? [KEYWORD_SHAPE] : [];
+    return [reading([], asks), ...braceReadings(rest)];
+  }
+  if (word === "case") return caseReadings(rest);
+  if (word === "in") return [reading(afterPattern(rest) ?? [])];
+  if (word === "coproc") return coprocReadings(rest);
+  if (word === "function") return functionReadings(rest);
+  if (rest.length > 0 && rest[0].startsWith("()")) {
+    return [reading(rest.slice(1), [KEYWORD_SHAPE])];
+  }
+  if (word.includes(")")) return [reading(afterPattern(body))];
+  return null;
+}
+
+export function lineMoves(line, names = NO_NAMES) {
+  return splitSegments(line).some((segment) =>
+    tokenize(segment).some(
+      (token) => MOVING_WORDS.has(token) || names.has(token),
+    ),
+  );
+}
+
+function changesFolder(parsed, names) {
+  return (
+    parsed.eval &&
+    (parsed.opaque || parsed.nested.some((line) => lineMoves(line, names)))
+  );
+}
+
+function leadingParens(token) {
+  let count = 0;
+  while (token[count] === "(") count += 1;
+  return count;
+}
+
+function dropClosers(tokens, open) {
+  const kept = [];
+  let left = open;
+  let inner = 0;
+  let closed = 0;
+  for (const token of tokens) {
+    if (left === 0) {
+      kept.push(token);
+      continue;
+    }
+    let piece = "";
+    for (const ch of token) {
+      if (ch === "(") {
+        inner += 1;
+        piece += ch;
+      } else if (ch === ")" && inner > 0) {
+        inner -= 1;
+        piece += ch;
+      } else if (ch === ")" && left > 0) {
+        left -= 1;
+        closed += 1;
+        if (piece !== "") kept.push(piece);
+        piece = "";
+      } else {
+        piece += ch;
+      }
+    }
+    if (piece !== "") kept.push(piece);
+  }
+  return { tokens: kept, closed };
+}
+
+function enterSubshell(tokens, open) {
+  let rest = tokens;
+  let opens = 0;
+  while (rest.length > 0 && rest[0].startsWith("(")) {
+    const count = leadingParens(rest[0]);
+    opens += count;
+    const tail = rest[0].slice(count);
+    rest = tail === "" ? rest.slice(1) : [tail, ...rest.slice(1)];
+  }
+  const inside = dropClosers(rest, open + opens);
+  return { tokens: inside.tokens, opens, closed: inside.closed };
+}
+
+function subshellFields(item) {
+  const opens = item.opens ?? 0;
+  const closed = item.closed ?? 0;
+  return opens > 0 || closed > 0 ? { opens, closed } : {};
+}
+
+function joinContinuations(command, { comments = false } = {}) {
+  if (!command.includes("\\")) return command;
+  let joined = "";
+  let quote = null;
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i];
+    if (quote === "'") {
+      joined += ch;
+      if (ch === "'") quote = null;
+    } else if (
+      comments &&
+      quote === null &&
+      ch === "#" &&
+      (startsWord(joined.at(-1)) || startsWord(command[i - 1]))
+    ) {
+      const end = commentEnd(command, i);
+      joined += command.slice(i, end);
+      i = end - 1;
+    } else if (ch === "\\") {
+      const next = command[i + 1];
+      const crlf = next === "\r" && command[i + 2] === "\n";
+      if (next === "\n") {
+        i += 1;
+      } else if (crlf) {
+        i += 2;
+      } else if (next === undefined) {
+        joined += ch;
+      } else {
+        joined += ch + next;
+        i += 1;
+      }
+    } else if (quote === '"') {
+      joined += ch;
+      if (ch === '"') quote = null;
+    } else {
+      joined += ch;
+      if (ch === "'" || ch === '"') quote = ch;
+    }
+  }
+  return joined;
+}
+
+export function joinedReadings(command) {
+  const found = new Set([command, joinContinuations(command)]);
+  if (command.includes("#")) {
+    found.add(joinContinuations(command, { comments: true }));
+  }
+  return [...found];
+}
+
+function unwrapFrom(start, resolveDir, keywords, names) {
+  const table = wrapperTable(keywords);
   const done = [];
   const pending = [start];
+  let expanded = 0;
   while (pending.length > 0) {
     const current = pending.pop();
-    const body = skipAssignments(current.tokens);
+    const assigned = skipAssignments(current.tokens);
+    const body = keywords ? splitKeywordParen(assigned) : assigned;
     const moved = moveLeadingRedirects(body);
     if (moved.moved && !REDIRECT_OPERATOR.test(moved.tokens[0] ?? "")) {
       pending.push({ ...current, tokens: moved.tokens, redirected: true });
       continue;
     }
+    if (keywords && body.length > 0 && body[0].startsWith("(")) {
+      const entered = enterSubshell(body, 0);
+      pending.push({
+        ...current,
+        tokens: entered.tokens,
+        opens: (current.opens ?? 0) + entered.opens,
+        closed: (current.closed ?? 0) + entered.closed,
+        steps: current.steps + 1,
+      });
+      continue;
+    }
     const parsed =
-      body.length === 0 ? null : parseWrapper(body, current.cwd, resolveDir);
-    if (parsed === null || current.steps >= MAX_WRAPPER_STEPS) {
+      body.length === 0
+        ? null
+        : parseWrapper(body, current.cwd, resolveDir, 0, table);
+    const keyword =
+      !keywords || body.length === 0 || parsed !== null
+        ? null
+        : readKeyword(body);
+    const stackable = parsed !== null || keyword !== null;
+    if (!stackable || current.steps >= MAX_WRAPPER_STEPS) {
       done.push({
         tokens: body,
         cwd: current.cwd,
         redirected: current.redirected,
         nested: current.nested,
         writes: current.writes,
-        asks:
-          parsed === null ? current.asks : [...current.asks, TOO_MANY_WRAPPERS],
+        moves: current.moves,
+        asks: stackable ? [...current.asks, TOO_MANY_WRAPPERS] : current.asks,
+        ...subshellFields(current),
       });
+      continue;
+    }
+    if (keyword !== null) {
+      expanded += keyword.length - 1;
+      if (expanded > MAX_EXPANSIONS) {
+        done.push({
+          tokens: [],
+          cwd: current.cwd,
+          redirected: current.redirected,
+          nested: current.nested,
+          writes: current.writes,
+          moves: current.moves,
+          asks: [...current.asks, TOO_MANY_WRAPPERS],
+          ...subshellFields(current),
+        });
+        continue;
+      }
+      for (const read of keyword) {
+        pending.push({
+          ...current,
+          tokens: read.rest,
+          asks: [...current.asks, ...read.asks],
+          steps: current.steps + 1,
+        });
+      }
       continue;
     }
     const values = current.forks > 0 && parsed.unknown ? MAX_UNKNOWN_VALUES : 0;
@@ -399,16 +751,18 @@ function unwrapFrom(start, resolveDir) {
       const reading =
         extra === 0
           ? parsed
-          : parseWrapper(body, current.cwd, resolveDir, extra);
+          : parseWrapper(body, current.cwd, resolveDir, extra, table);
       pending.push({
         tokens: reading.rest,
         cwd: reading.cwd,
         redirected: current.redirected,
         nested: [...current.nested, ...reading.nested],
         writes: [...current.writes, ...reading.writes],
+        moves: current.moves || changesFolder(reading, names),
         asks: [...current.asks, ...reading.asks],
         forks: values > 0 ? 0 : current.forks,
         steps: current.steps + 1,
+        ...subshellFields(current),
       });
     }
   }
@@ -419,35 +773,43 @@ export function stripReadings(
   tokens,
   cwd,
   resolveDir = plainResolve,
-  { floor = false } = {},
+  { floor = false, keywords = true, names = NO_NAMES, open = 0 } = {},
 ) {
   const base = {
     ...stripPrefixes(tokens, cwd),
     nested: [],
     writes: [],
+    moves: false,
     asks: [],
   };
   const readings = [{ ...base, floor: true }];
   if (floor) return readings;
-  const wrapped = unwrapFrom(
-    {
-      tokens,
-      cwd,
-      redirected: false,
-      nested: [],
-      writes: [],
-      asks: [],
-      forks: 1,
-      steps: 0,
-    },
-    resolveDir,
-  );
+  const first = {
+    tokens,
+    cwd,
+    redirected: false,
+    nested: [],
+    writes: [],
+    moves: false,
+    asks: [],
+    forks: 1,
+    steps: 0,
+  };
+  const starts = [first];
+  if (keywords && open > 0) {
+    const entered = dropClosers(tokens, open);
+    if (entered.closed > 0) {
+      starts.push({ ...first, tokens: entered.tokens, closed: entered.closed });
+    }
+  }
   const known = new Set([JSON.stringify(base)]);
-  for (const reading of wrapped) {
-    const key = JSON.stringify(reading);
-    if (!known.has(key)) {
-      known.add(key);
-      readings.push({ ...reading, floor: false });
+  for (const begin of starts) {
+    for (const reading of unwrapFrom(begin, resolveDir, keywords, names)) {
+      const key = JSON.stringify(reading);
+      if (!known.has(key)) {
+        known.add(key);
+        readings.push({ ...reading, floor: false });
+      }
     }
   }
   return readings;

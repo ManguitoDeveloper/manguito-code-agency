@@ -26,6 +26,21 @@ const GATE_PATHS = [
   /^tools(\.|$)/,
 ];
 
+const GIT_TOGGLES = [
+  "branchPerTask",
+  "commitOnlyWhenAsked",
+  "manualTestGate",
+  "conventionalCommits",
+  "noAiAttribution",
+].map((name) => `rules.git.${name}`);
+
+const GIT_GATE_PATHS = [
+  /^rules(\.git)?$/,
+  /^rules\.git\.directBranchRepos$/,
+  /^rules\.git\.askPhrases(\.|$)/,
+  /^rules\.git\.commitRules(\.|$)/,
+];
+
 const ENABLE_FLAGS = [/^gates\.[^.]+\.enabled$/, /^harnesses\.[^.]+\.enabled$/];
 
 function isPlainObject(value) {
@@ -149,6 +164,11 @@ function skillItems(list, catalog) {
 }
 
 function tagLeaf(path, value) {
+  if (path === "permissions.defaults") {
+    return value === "on" ? "gate" : "setting";
+  }
+  if (GIT_GATE_PATHS.some((pattern) => pattern.test(path))) return "gate";
+  if (GIT_TOGGLES.includes(path)) return value === true ? "setting" : "gate";
   if (path === "gates.notify.command") {
     return value === "" ? "setting" : "command";
   }
@@ -159,7 +179,7 @@ function tagLeaf(path, value) {
   return "setting";
 }
 
-function kitItems(own, defaults, catalog) {
+function kitItems(own, defaults, catalog, rulesHeld) {
   const lists = {
     connectors: (value) => connectorItems(value, defaults),
     "skills.thirdParty.entries": (value) => skillItems(value, catalog),
@@ -176,6 +196,8 @@ function kitItems(own, defaults, catalog) {
       );
     }
     if (isDeepStrictEqual(value, base)) return [];
+    if (rulesHeld && key === "permissions.defaults" && value === "on")
+      return [];
     return [{ tag: tagLeaf(key, value), text: `${key} = ${show(value)}` }];
   };
   return walk(own, defaults, []);
@@ -189,13 +211,20 @@ export function unsealedInputs(workspace, sealed) {
   };
 }
 
-export function reviewFolder({ workspace, own, defaults, catalog, sealed }) {
+export function reviewFolder({
+  workspace,
+  own,
+  defaults,
+  catalog,
+  sealed,
+  rulesHeld = false,
+}) {
   const { inputs, unsealed } = unsealedInputs(workspace, sealed);
   const open = (rel) => unsealed.includes(rel);
   const items = [];
   if (open(INPUT_KIT) && own !== null) {
     items.push(
-      ...kitItems(own, defaults, catalog).map((item) => ({
+      ...kitItems(own, defaults, catalog, rulesHeld).map((item) => ({
         ...item,
         input: INPUT_KIT,
       })),

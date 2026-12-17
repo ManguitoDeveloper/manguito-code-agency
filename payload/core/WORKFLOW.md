@@ -8,13 +8,14 @@ The full loop behind the short rule in `AGENTS.md`. The user gives requirements;
 - Real ambiguity gets one short question before planning. Otherwise take a default and say so.
 - Pasted screenshots and mockups are saved to `.agents/state/references/<topic>/` first; briefs carry their exact paths, because agents cannot see chat images.
 - Look things up with `explorer`.
+- Markdown that describes plans or finished work (mirrors, checklist and findings batches, testing guides, README or install notes) goes to `doc-writer`; security notes and contract docs stay with the builder of the code, because they must match it exactly.
 
 ## 2. Plan
 
 - Anything beyond a trivial edit gets a plan: `planner` writes `.agents/state/plans/<topic>.md` from `templates/plan.md`.
 - The plan's step table: `Step | Owner | Lane | Needs | Touches | Est.`, plus a critical-path line.
 - The planner assigns add-on roles only to steps that need them, and marks steps that need security, motion or a checker pass.
-- The human mirror (`templates/human-plan/`) is written right after the plan when `rules.workflow.humanPlanMirror` is on.
+- The human mirror (`templates/human-plan/`) is written by `doc-writer` right after the plan when `rules.workflow.humanPlanMirror` is on.
 - When the plan (and mirror) is ready, the lead asks for approval at once in the harness question tool: one tab per open question, then a `Plan` tab. See `agency-plan`. Any decision walk-through also uses tabs of up to 4, never one question per message.
 - Only the owner's own Approve counts; a skipped or timed-out question is Not yet. No product code before approval.
 - Findings from later reviews are folded back into the plan, and the mirror is updated.
@@ -41,7 +42,7 @@ Design passes (improve how a screen, component or theme looks) run through the `
 ## 5. Owner test and hand-off
 
 - TESTING.md lists the steps; the checker's screenshots are attached to them.
-- After the owner approves and asks, commit per `git.md`. Update CHECKLIST.md and the plan's status in the same turn.
+- After the owner approves and asks, commit per `git.md`. Update CHECKLIST.md and the plan's status in the same turn. Row status words: todo, running, done, waiting, failed, skipped, replaced, stopped, cancelled.
 
 ## 6. Finding kinds
 

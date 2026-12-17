@@ -253,6 +253,10 @@ export function catalogFiles(note = "v1") {
           `---\nname: ${entry.name}\ndescription: d\n---\n${note}\n`,
         ],
         ["notes/extra.md", `extra ${note}\n`],
+        ...(entry.program ?? []).flatMap((prefix) => [
+          [`${prefix}launch`, `#!/bin/sh\necho ${note}\n`, true],
+          [`${prefix}lib/util.mjs`, `export const note = "${note}";\n`],
+        ]),
       ],
     ]),
   );

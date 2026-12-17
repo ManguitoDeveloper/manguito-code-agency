@@ -25,9 +25,16 @@ import {
   createManifest,
   effectiveKit,
   emptyLock,
+  permissionsSetting,
   readLock,
 } from "./manifest.mjs";
-import { detectStacks, pendingOffers } from "./skills.mjs";
+import {
+  detectStacks,
+  loadCatalog,
+  pendingOffers,
+  programIsAllowed,
+} from "./skills.mjs";
+import { permissionsHealth } from "./permissions.mjs";
 import { skillRoot } from "./lock-guard.mjs";
 import { findChildRepos } from "./detect.mjs";
 import { trustedEngineDirs } from "../../payload/core/lib/workspace-trust.mjs";
@@ -39,7 +46,11 @@ import {
   hasFailure,
   runWorkspaceChecks,
 } from "../../payload/core/lib/doctor/index.mjs";
-import { detectClaudeVersion } from "../../payload/core/lib/doctor/claude-version.mjs";
+import {
+  MIN_ON_FAILURE_VERSION,
+  detectClaudeVersion,
+  supportsOnFailure,
+} from "../../payload/core/lib/doctor/claude-version.mjs";
 import { canonicalPath } from "../../payload/core/lib/canonical-path.mjs";
 import { loadRoles } from "../../payload/core/lib/compiler/roles.mjs";
 
@@ -236,6 +247,57 @@ function checkSkillOffers(add, { ws, root, lock }) {
   });
 }
 
+function programPresent(ws, name, program) {
+  return program.some(
+    (prefix) =>
+      lstatSync(join(ws, skillRoot(name), ...prefix.split("/")), {
+        throwIfNoEntry: false,
+      }) !== undefined,
+  );
+}
+
+function checkSkillPrograms(add, { ws, root, lock }) {
+  let catalog;
+  try {
+    catalog = loadCatalog(root, effectiveKit(ws, root));
+  } catch (error) {
+    if (!error.code) throw error;
+    return;
+  }
+  const allowed = programIsAllowed(ws);
+  for (const owned of lock.thirdParty) {
+    const program = catalog.find((e) => e.name === owned.name)?.program ?? [];
+    if (program.length === 0) continue;
+    const present = programPresent(ws, owned.name, program);
+    const id = `${owned.name}-program`;
+    if (allowed && !present) {
+      add(
+        id,
+        "warn",
+        `${owned.name}: consent is allowed but its program is not installed; run mca update`,
+      );
+    } else if (!allowed && present) {
+      add(
+        id,
+        "warn",
+        `${owned.name}: its program is installed but consent is not allowed; run mca update to remove it`,
+      );
+    } else if (allowed) {
+      add(
+        id,
+        "ok",
+        `${owned.name}: consent is allowed and its program is installed`,
+      );
+    } else {
+      add(
+        id,
+        "ok",
+        `${owned.name}: consent is not allowed and its program is withheld`,
+      );
+    }
+  }
+}
+
 function reportOffers(add, { id, offers, okMessage, warn }) {
   if (offers.length === 0) {
     add(id, "ok", okMessage);
@@ -298,6 +360,7 @@ export function runDoctor({
       `not supported in v1: ${detection.unsupported.join(", ")}`,
     );
   }
+  const claudeVersion = root ? detectClaudeVersion(pathOptions) : null;
   if (root) {
     checks.push(
       ...runWorkspaceChecks({
@@ -306,7 +369,7 @@ export function runDoctor({
         lock,
         homedir,
         currentVersion: engine.id,
-        claudeVersion: () => detectClaudeVersion(pathOptions),
+        claudeVersion: () => claudeVersion,
       }),
     );
   }
@@ -319,6 +382,30 @@ export function runDoctor({
       );
   }
   if (root) checkSkillOffers(add, { ws, root, lock });
+  if (root) checkSkillPrograms(add, { ws, root, lock });
+  if (root) {
+    for (const item of permissionsHealth({
+      ws,
+      root,
+      lock,
+      platform: pathOptions.platform,
+    })) {
+      add("permissions", item.status, item.message);
+    }
+    const kit = effectiveKit(ws, root);
+    if (
+      permissionsSetting(kit) === "on" &&
+      kit.harnesses?.claude?.enabled === true &&
+      claudeVersion !== null &&
+      !supportsOnFailure(claudeVersion)
+    ) {
+      add(
+        "permissions",
+        "warn",
+        `Claude Code ${claudeVersion} is older than ${MIN_ON_FAILURE_VERSION}; if the guard times out, an allowed command runs unchecked; update Claude Code`,
+      );
+    }
+  }
   return { ok: !hasFailure(checks), checks };
 }
 

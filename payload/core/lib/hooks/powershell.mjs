@@ -37,10 +37,10 @@ function scan(text) {
     words.push({ text, quoted: token.quoted, dynamic });
     token = null;
   };
-  const endSegment = (nextLead, nextPiped = false) => {
+  const endSegment = (nextLead, nextPiped = false, after = "") => {
     endToken();
     if (words.length > 0) {
-      segments.push({ words, lead, call, opens, piped });
+      segments.push({ words, lead, call, opens, piped, after });
     }
     words = [];
     lead = nextLead;
@@ -69,7 +69,7 @@ function scan(text) {
       endToken();
       i += 1;
     } else if (ch === "\r" || ch === "\n") {
-      endSegment(null);
+      endSegment(null, false, "\n");
       i += 1;
     } else if (ch === "#" && token === null) {
       i = skipLine(text, i);
@@ -79,10 +79,11 @@ function scan(text) {
       i = readEscape(text, i, startToken());
     } else if (ch === ";" || ch === "|") {
       const pipe = ch === "|" && next !== "|";
-      endSegment(null, pipe);
-      i += ch === "|" && next === "|" ? 2 : 1;
+      const both = ch === "|" && next === "|";
+      endSegment(null, pipe, both ? "||" : ch);
+      i += both ? 2 : 1;
     } else if (ch === "&" && next === "&") {
-      endSegment(null);
+      endSegment(null, false, "&&");
       i += 2;
     } else if (ch === "&" && token !== null && token.text.endsWith(">")) {
       startToken().text += ch;
@@ -91,7 +92,7 @@ function scan(text) {
       call = true;
       i += 1;
     } else if (ch === "&") {
-      endSegment(null);
+      endSegment(null, false, "&");
       i += 1;
     } else if (ch === "(") {
       if (callsAhead()) throw new Unreadable();

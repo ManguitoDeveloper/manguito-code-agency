@@ -10,6 +10,8 @@ import {
   kitHooks,
   quiet,
 } from "../helpers/config-fixture.mjs";
+import { claudeHooks } from "../../payload/core/lib/compiler/hooks/claude.mjs";
+import { fakeClaude } from "../helpers/fake-claude.mjs";
 import { jsonText, posixOnly } from "../helpers/platform.mjs";
 
 const claudeEvents = [
@@ -54,6 +56,48 @@ test("Claude hook entries are generated exactly", async () => {
     fixtureJson("claude-hooks.json"),
   );
 });
+
+const onFailureTable = [
+  ["an older release", "2.1.294", undefined],
+  ["the minimum release", "2.1.295", "block"],
+  ["a newer release", "2.1.326", "block"],
+  ["no detected release", null, undefined],
+];
+
+for (const [name, claudeVersion, expected] of onFailureTable) {
+  test(`onFailure is written on the PreToolUse entry only for a supporting release: ${name}`, () => {
+    const hooks = claudeHooks({ claudeVersion });
+    assert.equal(hooks.PreToolUse[0].hooks[0].onFailure, expected);
+    for (const event of claudeEvents.filter((e) => e !== "PreToolUse")) {
+      assert.equal(hooks[event][0].hooks[0].onFailure, undefined);
+    }
+  });
+}
+
+test(
+  "init writes onFailure when Claude Code supports it, upgrade keeps it, and an older release drops it",
+  posixOnly("the fake claude is a shell script"),
+  async () => {
+    const supported = fakeClaude(world.box, "2.1.326 (Claude Code)");
+    await world.mca(quiet, { pathOptions: { pathEnv: supported } });
+    const entry = () =>
+      world.json(".claude/settings.json").hooks.PreToolUse[0].hooks[0];
+    assert.equal(entry().onFailure, "block");
+    await world.mca(["upgrade"], {
+      pathOptions: { pathEnv: supported },
+    });
+    assert.equal(entry().onFailure, "block");
+    await world.mca(["permissions", "on"], {
+      pathOptions: { pathEnv: supported },
+    });
+    assert.equal(entry().onFailure, "block");
+    const older = fakeClaude(world.box, "2.1.100 (Claude Code)", "older-bin");
+    await world.mca(["upgrade"], {
+      pathOptions: { pathEnv: older },
+    });
+    assert.equal(entry().onFailure, undefined);
+  },
+);
 
 test("Antigravity hooks.json is generated exactly and stays byte-stable across re-init and upgrade", async () => {
   await world.mca(quiet);

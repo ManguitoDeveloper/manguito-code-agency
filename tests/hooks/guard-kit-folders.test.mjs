@@ -5,7 +5,7 @@ import { guardDriver, makeHookWorld } from "../helpers/hooks-fixture.mjs";
 const world = makeHookWorld();
 after(() => world.cleanup());
 const ws = world.workspace;
-const { powershell, shell } = guardDriver(world);
+const { powershell, shell, write } = guardDriver(world);
 
 const bash = [
   ["rm -rf .agents", "deny"],
@@ -60,3 +60,52 @@ for (const [command, expected] of powershellRows) {
     assert.equal(powershell(command, ws), expected);
   });
 }
+
+const consentPath = `${ws}/.agents/state/impeccable-consent.md`;
+
+const consentBash = [
+  `echo "program: allowed" > .agents/state/impeccable-consent.md`,
+  `printf 'program: allowed\\n' >> ${consentPath}`,
+  `echo allowed | tee .agents/state/impeccable-consent.md`,
+  `cp notes.txt .agents/state/impeccable-consent.md`,
+  `mv notes.txt .agents/state/impeccable-consent.md`,
+  `rm .agents/state/impeccable-consent.md`,
+];
+
+for (const command of consentBash) {
+  test(`consent file in bash: ${command}`, () => {
+    assert.equal(shell(command, ws), "deny");
+  });
+}
+
+const consentPowershell = [
+  `Set-Content .agents/state/impeccable-consent.md "program: allowed"`,
+  `"program: allowed" | Out-File .agents/state/impeccable-consent.md`,
+  `Add-Content -Path .agents/state/impeccable-consent.md -Value x`,
+  `Copy-Item notes.txt .agents/state/impeccable-consent.md`,
+  `Move-Item notes.txt .agents/state/impeccable-consent.md`,
+  `Remove-Item .agents/state/impeccable-consent.md`,
+];
+
+for (const command of consentPowershell) {
+  test(`consent file in PowerShell: ${command}`, () => {
+    assert.equal(powershell(command, ws), "deny");
+  });
+}
+
+for (const tool of ["Write", "Edit", "MultiEdit"]) {
+  test(`consent file through ${tool}`, () => {
+    assert.equal(write(consentPath, "program: allowed\n", tool), "deny");
+  });
+}
+
+test("a neighbour in the state folder stays writable", () => {
+  assert.equal(shell("echo x > .agents/state/notes.md", ws), "pass");
+});
+
+test("the consent reader command passes", () => {
+  assert.equal(
+    shell("node .agents/core/bin/agency.mjs consent impeccable", ws),
+    "pass",
+  );
+});

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   cpSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -10,9 +11,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { makeWorld } from "../helpers/mca-fixture.mjs";
-import { quiet } from "../helpers/foreign-core.mjs";
+import {
+  catalogFiles,
+  fakeFetcher,
+  makeWorld,
+} from "../helpers/mca-fixture.mjs";
+import { quiet as baseQuiet } from "../helpers/foreign-core.mjs";
 import { treeHash } from "../../payload/core/lib/digest.mjs";
+
+const quiet = [...baseQuiet, "--no-permissions"];
 
 let world;
 
@@ -102,6 +109,50 @@ for (const rel of AGENT_COPIES) {
     const result = await world.mca(["init", "--yes", "--no-third-party"]);
     assert.equal(result.code, 0, result.err);
     assert.equal(world.entry(rel), undefined);
+    const gone = await world.mca(["uninstall", "--yes"]);
+    assert.equal(gone.code, 0, gone.err);
+    assert.equal(world.read(rel), text);
+  });
+}
+
+const OWN_SKILLS = [
+  ".claude/skills/my-own/SKILL.md",
+  ".agents/skills/my-own/SKILL.md",
+  ".claude/skills/mca-thing/SKILL.md",
+  ".agents/skills/mca-thing/SKILL.md",
+];
+
+for (const rel of OWN_SKILLS) {
+  test(`a user skill folder is never linked, recorded or retired: ${rel}`, async () => {
+    const text = `---\nname: own\n---\nmine ${rel}\n`;
+    const folder = dirname(rel);
+    mkdirSync(join(world.ws, folder), { recursive: true });
+    writeFileSync(join(world.ws, rel), text);
+    const first = await world.mca(quiet);
+    assert.equal(first.code, 0, first.err);
+    const inFolder = (path) => path === folder || path.startsWith(`${folder}/`);
+    for (const argv of [
+      ["init", "--yes", "--no-third-party"],
+      ["update", "--yes"],
+      ["upgrade"],
+      ["upgrade", "--yes"],
+    ]) {
+      const step = await world.mca(argv, {
+        fetcher: fakeFetcher({ files: catalogFiles() }),
+      });
+      assert.equal(step.code, 0, step.err);
+      assert.equal(world.read(rel), text, argv.join(" "));
+      assert.equal(
+        lstatSync(join(world.ws, folder)).isSymbolicLink(),
+        false,
+        argv.join(" "),
+      );
+      assert.equal(
+        world.lock().entries.some((entry) => inFolder(entry.path)),
+        false,
+        argv.join(" "),
+      );
+    }
     const gone = await world.mca(["uninstall", "--yes"]);
     assert.equal(gone.code, 0, gone.err);
     assert.equal(world.read(rel), text);

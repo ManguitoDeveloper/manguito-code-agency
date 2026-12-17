@@ -6,4 +6,4 @@ Updated: <date> | Done: <n> of <m>
 | --- | ------ | ------ | ------ |
 | 1   | <step> | <role> | todo   |
 
-Status values: todo, running, done (with proof in a few words), waiting (on what), failed (cause and fix).
+Status values: todo, running, done (proof), waiting (on what), failed (cause, fix), skipped (why, who said), replaced (by what), stopped (what it left), cancelled. Closed: done, skipped, replaced, cancelled, waiting. A stopped step stays open until resumed or cancelled.

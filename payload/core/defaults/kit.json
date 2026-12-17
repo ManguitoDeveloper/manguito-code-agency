@@ -47,7 +47,17 @@
       "commitOnlyWhenAsked": true,
       "manualTestGate": true,
       "conventionalCommits": true,
-      "noAiAttribution": true
+      "noAiAttribution": true,
+      "directBranchRepos": [],
+      "pr": {
+        "reviewers": [],
+        "labels": [],
+        "base": "",
+        "baseByRepo": {},
+        "template": ""
+      },
+      "askPhrases": { "checkpoint": [], "draft": [], "ship": [] },
+      "commitRules": {}
     },
     "memory": { "enabled": true }
   },
@@ -96,6 +106,8 @@
     },
     "notify": { "enabled": false, "command": "", "minSeconds": 120 },
     "staleChat": { "enabled": true, "idleMinutes": 60, "minTokens": 150000 },
+    "ownerAsk": { "enabled": true },
+    "commitMessage": { "enabled": true },
     "placement": { "enabled": true, "kinds": [] }
   },
   "memory": { "claudeAutoMemory": "off" },

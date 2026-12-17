@@ -4,6 +4,11 @@ import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { makeWorld } from "../helpers/mca-fixture.mjs";
 import { onWindows } from "../helpers/platform.mjs";
+import { ALLOW } from "../helpers/allow-rules.mjs";
+import {
+  mergeOwnedItems,
+  releaseOwnedItems,
+} from "../../src/installer/json-merge.mjs";
 
 let world;
 
@@ -27,7 +32,7 @@ test("settings.json: kit keys merged, everything else and key order kept", async
     "ws/.claude/settings.json",
     `${JSON.stringify(original, null, 4)}\n`,
   );
-  const result = await world.mca(quiet);
+  const result = await world.mca([...quiet, "--no-permissions"]);
   assert.equal(result.code, 0, result.err);
   const merged = world.json(".claude/settings.json");
   assert.deepEqual(Object.keys(merged), [
@@ -178,4 +183,163 @@ test("a locally edited generated file survives a plain re-init when upstream did
   assert.doesNotMatch(result.out, /Conflict/);
   assert.equal(world.exists(`.agents/.upgrade/${path}.new`), false);
   assert.match(result.out, /No file changes\./);
+});
+
+const itemRows = [
+  {
+    label: "adds the desired rules after the user's, in order",
+    current: { permissions: { allow: ["Bash(mine)"] } },
+    desired: ["WebSearch", "Bash(pnpm lint *)"],
+    previous: {},
+    allow: ["Bash(mine)", "WebSearch", "Bash(pnpm lint *)"],
+    items: ["WebSearch", "Bash(pnpm lint *)"],
+    declined: [],
+    removed: [],
+  },
+  {
+    label: "creates the list and its parent when absent",
+    current: {},
+    desired: ["WebSearch"],
+    previous: {},
+    allow: ["WebSearch"],
+    items: ["WebSearch"],
+    declined: [],
+    removed: [],
+  },
+  {
+    label: "a rule the user had first is never owned",
+    current: { permissions: { allow: ["WebSearch", "Bash(mine)"] } },
+    desired: ["WebSearch"],
+    previous: {},
+    allow: ["WebSearch", "Bash(mine)"],
+    items: [],
+    declined: [],
+    removed: [],
+  },
+  {
+    label: "a user rule stays user's after later syncs",
+    current: { permissions: { allow: ["WebSearch", "Bash(pnpm test *)"] } },
+    desired: ["WebSearch", "Bash(pnpm test *)"],
+    previous: { items: { [ALLOW]: ["Bash(pnpm test *)"] } },
+    allow: ["WebSearch", "Bash(pnpm test *)"],
+    items: ["Bash(pnpm test *)"],
+    declined: [],
+    removed: [],
+  },
+  {
+    label: "a kit rule the user deleted is declined and not re-added",
+    current: { permissions: { allow: ["Bash(mine)"] } },
+    desired: ["WebSearch"],
+    previous: { items: { [ALLOW]: ["WebSearch"] } },
+    allow: ["Bash(mine)"],
+    items: [],
+    declined: ["WebSearch"],
+    removed: [],
+  },
+  {
+    label: "a declined rule stays declined on the next sync",
+    current: { permissions: { allow: ["Bash(mine)"] } },
+    desired: ["WebSearch"],
+    previous: { declined: { [ALLOW]: ["WebSearch"] } },
+    allow: ["Bash(mine)"],
+    items: [],
+    declined: ["WebSearch"],
+    removed: [],
+  },
+  {
+    label: "a rule no longer desired is removed, user rules stay in order",
+    current: {
+      permissions: { allow: ["Bash(a)", "WebSearch", "Bash(b)", "Bash(c)"] },
+    },
+    desired: [],
+    previous: { items: { [ALLOW]: ["WebSearch", "Bash(c)"] } },
+    allow: ["Bash(a)", "Bash(b)"],
+    items: [],
+    declined: [],
+    removed: ["WebSearch", "Bash(c)"],
+  },
+  {
+    label: "a duplicate of a kit rule loses only the last copy",
+    current: { permissions: { allow: ["WebSearch", "Bash(x)", "WebSearch"] } },
+    desired: [],
+    previous: { items: { [ALLOW]: ["WebSearch"] } },
+    allow: ["WebSearch", "Bash(x)"],
+    items: [],
+    declined: [],
+    removed: ["WebSearch"],
+  },
+  {
+    label: "duplicate desired rules are added once",
+    current: { permissions: { allow: [] } },
+    desired: ["WebSearch", "WebSearch"],
+    previous: {},
+    allow: ["WebSearch"],
+    items: ["WebSearch"],
+    declined: [],
+    removed: [],
+  },
+  {
+    label: "PowerShell forms with backslashes are plain strings",
+    current: { permissions: { allow: [] } },
+    desired: ["PowerShell(node .agents\\core\\bin\\agency.mjs doctor)"],
+    previous: {},
+    allow: ["PowerShell(node .agents\\core\\bin\\agency.mjs doctor)"],
+    items: ["PowerShell(node .agents\\core\\bin\\agency.mjs doctor)"],
+    declined: [],
+    removed: [],
+  },
+  {
+    label: "a list that is not an array is left alone",
+    current: { permissions: { allow: "oops" } },
+    desired: ["WebSearch"],
+    previous: {},
+    allow: "oops",
+    items: [],
+    declined: [],
+    removed: [],
+  },
+  {
+    label: "a parent that is not an object is not replaced",
+    current: { permissions: "oops" },
+    desired: ["WebSearch"],
+    previous: {},
+    allow: undefined,
+    items: [],
+    declined: [],
+    removed: [],
+  },
+];
+
+for (const row of itemRows) {
+  test(`mergeOwnedItems: ${row.label}`, () => {
+    const before = JSON.stringify(row.current);
+    const result = mergeOwnedItems(
+      row.current,
+      ALLOW,
+      row.desired,
+      row.previous,
+    );
+    assert.equal(JSON.stringify(row.current), before);
+    assert.deepEqual(result.value.permissions?.allow, row.allow);
+    assert.deepEqual(result.items, row.items);
+    assert.deepEqual(result.declined, row.declined);
+    assert.deepEqual(result.removed, row.removed);
+  });
+}
+
+test("releaseOwnedItems removes only recorded rules and prunes an emptied list", () => {
+  const { value, removed } = releaseOwnedItems(
+    { model: "opus", permissions: { allow: ["WebSearch"] } },
+    ALLOW,
+    { items: { [ALLOW]: ["WebSearch"] } },
+  );
+  assert.deepEqual(value, { model: "opus" });
+  assert.deepEqual(removed, ["WebSearch"]);
+});
+
+test("releaseOwnedItems leaves a document without records untouched", () => {
+  const current = { permissions: { allow: ["WebSearch"] } };
+  const { value, removed } = releaseOwnedItems(current, ALLOW, {});
+  assert.deepEqual(value, current);
+  assert.deepEqual(removed, []);
 });

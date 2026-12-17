@@ -39,6 +39,7 @@ import {
 import {
   createManifest,
   effectiveKit,
+  permissionsSetting,
   readKitConfig,
   readInitLock,
   workspaceEngineHome,
@@ -69,6 +70,17 @@ import {
   uninstallWorkspace,
   unregister,
 } from "./installer/uninstall.mjs";
+import {
+  PERMISSIONS_QUESTION,
+  FOLDER_PERMISSIONS_NOTE,
+  PERMISSIONS_UNANSWERED_NOTE,
+  analyzeWorkspace,
+  permissionLines,
+  permissionNotes,
+  rulesFor,
+  setPermissions,
+  showPermissions,
+} from "./installer/permissions.mjs";
 import { runUpdate } from "./installer/update.mjs";
 import { runUpgrade } from "./installer/upgrade.mjs";
 import { createProgress } from "./output/progress.mjs";
@@ -118,6 +130,8 @@ const COMMANDS = {
     "no-third-party": flag,
     force: flag,
     "trust-kit-json": flag,
+    permissions: text,
+    "no-permissions": flag,
   },
   upgrade: {
     engine: text,
@@ -144,6 +158,7 @@ const COMMANDS = {
   status: { workspace: text, engine: text },
   doctor: { workspace: text, engine: text },
   connectors: { workspace: text, engine: text },
+  permissions: { workspace: text, engine: text, antigravity: flag },
   skills: {
     workspace: text,
     engine: text,
@@ -157,7 +172,7 @@ const USAGE = [
   "",
   "  init [--workspace <dir>] [--engine <dir>] [--yes] [--dry-run] [--copy]",
   "       [--harness claude,antigravity] [--allow-few-repos] [--no-third-party]",
-  "       [--force] [--trust-kit-json]",
+  "       [--force] [--trust-kit-json] [--permissions on|off | --no-permissions]",
   "  upgrade [--rollback [--yes]] [--engine <dir>] [--workspace <dir>]",
   "  update [--all] [--yes] [--engine <dir>] [--workspace <dir>]",
   "  uninstall [--yes] [--force] [--purge] [--remove-engine]",
@@ -165,6 +180,7 @@ const USAGE = [
   "            [--workspace <dir>]",
   "  status | doctor [--workspace <dir>] [--engine <dir>]",
   "  connectors [list | on <name> | off <name>] [--workspace <dir>] [--engine <dir>]",
+  "  permissions [show [--antigravity] | on | off] [--workspace <dir>] [--engine <dir>]",
   "  skills list | add <name|owner/repo[/path]> | update [name] | remove <name>",
   "         [--yes] [--force] [--workspace <dir>] [--engine <dir>]",
   "  <anything else> is forwarded to the engine's current core",
@@ -172,6 +188,13 @@ const USAGE = [
 
 function usageError(message) {
   return Object.assign(new Error(message), { usage: true });
+}
+
+function parseAnswer(reply, offerAll) {
+  const word = reply.trim().toLowerCase();
+  if (word === "y" || word === "yes") return true;
+  if (offerAll && (word === "a" || word === "all")) return "all";
+  return false;
 }
 
 function createIo(ctx) {
@@ -210,23 +233,34 @@ function createIo(ctx) {
     (ctx.confirm !== undefined || process.stdin.isTTY === true);
   const ask =
     ctx.confirm ??
-    (async (question) => {
+    (async (question, { offerAll }) => {
       if (!interactive) return false;
       const rl = createInterface(
         ctx.prompt ?? { input: process.stdin, output: process.stdout },
       );
+      const hint = offerAll ? "[y/N/a]" : "[y/N]";
       try {
-        return /^y(es)?$/i.test(
-          (await rl.question(`${term.printable(question)} [y/N] `)).trim(),
-        );
+        const reply = await rl.question(`${term.printable(question)} ${hint} `);
+        return parseAnswer(reply, offerAll);
       } finally {
         rl.close();
       }
     });
-  const confirm = async (question) => {
+  const acceptedKinds = new Set();
+  const confirm = async (question, { kind, explicit = false } = {}) => {
+    const offerAll = kind !== undefined && !explicit;
+    if (offerAll && acceptedKinds.has(kind)) {
+      out(`${question} yes (all)`);
+      return true;
+    }
     const resume = progress.pause();
     try {
-      return await ask(question);
+      const answer = await ask(question, { offerAll });
+      if (answer === "all" && offerAll) {
+        acceptedKinds.add(kind);
+        return true;
+      }
+      return answer === true;
     } finally {
       resume();
     }
@@ -288,8 +322,47 @@ function copyNeedsEngineEnv(plan, engine, homedir) {
   return usesCopy && resolve(engine.path) !== defaultEngineDir(homedir);
 }
 
+function permissionsFlag(opts) {
+  const named = opts.permissions;
+  if (named !== undefined && named !== "on" && named !== "off") {
+    throw usageError("--permissions takes on or off");
+  }
+  if (!opts["no-permissions"]) return named ?? null;
+  if (named === "on") {
+    throw usageError("--permissions on and --no-permissions disagree");
+  }
+  return "off";
+}
+
+async function resolvePermissions({ opts, flagged, ws, analysis, io }) {
+  if (flagged !== null) return { state: flagged, store: flagged, detail: true };
+  const current = permissionsSetting(readKitConfig(ws) ?? {});
+  if (current === "on" && !io.interactive) {
+    const dry = Boolean(opts["dry-run"]);
+    if (!dry) io.out(FOLDER_PERMISSIONS_NOTE);
+    return { state: "pending", store: null, detail: true, drop: !dry };
+  }
+  if (current !== null) return { state: current, store: null, detail: true };
+  if (opts.yes && io.interactive) {
+    return { state: "on", store: "on", detail: true };
+  }
+  if (opts.yes && !opts["dry-run"]) io.out(PERMISSIONS_UNANSWERED_NOTE);
+  if (opts["dry-run"] || !io.interactive) {
+    return { state: "pending", store: null, detail: true };
+  }
+  for (const line of permissionLines(analysis, "pending")) io.out(line);
+  const state = (await io.confirm(PERMISSIONS_QUESTION)) ? "on" : "off";
+  return { state, store: state, detail: false };
+}
+
 async function commandInit(opts, ctx, io) {
   const { env, homedir, cwd } = ctx;
+  const flagged = permissionsFlag(opts);
+  if (flagged === "on" && !io.interactive) {
+    throw usageError(
+      "--permissions on needs a person at the keyboard: run it in your own terminal",
+    );
+  }
   const packageRoot = ctx.packageRoot ?? defaultPackageRoot;
   let target = resolve(cwd, opts.workspace ?? ".");
   if (!existsSync(target) || !statSync(target).isDirectory()) {
@@ -370,6 +443,16 @@ async function commandInit(opts, ctx, io) {
       ),
     );
   }
+  const analysis = analyzeWorkspace({
+    workspace: ws,
+    payloadRoot,
+    platform: ctx.platform,
+  });
+  const permissions = {
+    analysis,
+    ...(await resolvePermissions({ opts, flagged, ws, analysis, io })),
+  };
+  const claudeVersion = detectClaudeVersion(pathOptions);
   const plan = buildPlan({
     workspace: ws,
     detection,
@@ -379,6 +462,8 @@ async function commandInit(opts, ctx, io) {
     options: { copy: opts.copy, force: Boolean(opts.force) },
     thirdParty: entries,
     harnessOverride,
+    permissions,
+    claudeVersion,
   });
   for (const line of formatPlan(plan)) io.out(line);
   if (copyNeedsEngineEnv(plan, engine, homedir)) {
@@ -394,7 +479,7 @@ async function commandInit(opts, ctx, io) {
   if (opts.yes && needsTrust) {
     throw new InstallerError(
       "KIT_JSON_UNTRUSTED",
-      "this folder brings settings or files the kit has not reviewed with you (marked above); read the plan and rerun with --yes --trust-kit-json",
+      "this folder brings settings or files the kit has not reviewed with you (marked above); the owner must read the plan and the listed settings first, then rerun with --yes --trust-kit-json",
     );
   }
   if (!opts.yes && !(await io.confirm("Apply this plan?"))) {
@@ -417,7 +502,14 @@ async function commandInit(opts, ctx, io) {
     packageRoot,
     homedir,
     now: ctx.now,
-    options: { copy: opts.copy, force: Boolean(opts.force) },
+    options: {
+      copy: opts.copy,
+      force: Boolean(opts.force),
+      allowRules: rulesFor(analysis, permissions.state),
+      permissions: permissions.store,
+      dropPermissions: permissions.drop === true,
+      claudeVersion,
+    },
     harnessOverride,
     engineExplicit: engine.explicit,
     inputs: plan.surface.inputs,
@@ -439,6 +531,10 @@ async function commandInit(opts, ctx, io) {
     : `installed version ${installed.id}`;
   io.out(`Engine ${installed.engine}: ${engineNote}`);
   printReport(io, session.report);
+  if (permissions.state === "on") {
+    const applied = effectiveKit(session.ws, session.payloadRoot);
+    for (const line of permissionNotes(applied, analysis)) io.out(line);
+  }
   warnOldClaude(io, session, pathOptions);
   noteAntigravityModels(io, session);
   io.out(runHint(installed.engine));
@@ -556,6 +652,7 @@ async function commandUpgrade(opts, ctx, io) {
     rollback: Boolean(opts.rollback),
     expect,
     steps: io.progress,
+    claudeVersion: detectClaudeVersion(ctx.pathOptions),
   });
   printUpgrade(io, result, { rollback: Boolean(opts.rollback) });
   return result.workspaces.some((w) => w.status === "error") ? 1 : 0;
@@ -582,6 +679,8 @@ async function commandUpdate(opts, ctx, io) {
     workspace: ws,
     all: Boolean(opts.all),
     yes: Boolean(opts.yes),
+    platform: ctx.platform,
+    claudeVersion: detectClaudeVersion(ctx.pathOptions),
     interactive: io.interactive,
     fetcher: ctx.fetcher ?? createGitFetcher(),
     io: {
@@ -724,7 +823,10 @@ function sessionFor(opts, ctx) {
     engineHome: engine.path,
     homedir: ctx.homedir,
     now: ctx.now,
-    options: { force: Boolean(opts.force) },
+    options: {
+      force: Boolean(opts.force),
+      claudeVersion: detectClaudeVersion(ctx.pathOptions),
+    },
   });
 }
 
@@ -747,6 +849,39 @@ function commandConnectors(opts, positionals, ctx, io) {
   return 0;
 }
 
+function commandPermissions(opts, positionals, ctx, io) {
+  const [action = "show"] = positionals;
+  const platform = ctx.platform;
+  const known = ["show", "on", "off"].includes(action);
+  if (!known || positionals.length > 1) {
+    throw usageError(
+      "Usage: mca permissions [show [--antigravity] | on | off]",
+    );
+  }
+  if (opts.antigravity && action !== "show") {
+    throw usageError("--antigravity belongs to mca permissions show");
+  }
+  if (action === "on" && !io.interactive) {
+    throw usageError("run mca permissions on in your own terminal");
+  }
+  const session = sessionFor(opts, ctx);
+  if (action === "show") {
+    const lines = showPermissions(session, {
+      antigravity: Boolean(opts.antigravity),
+      platform,
+    });
+    for (const line of lines) io.out(line);
+    return 0;
+  }
+  const analysis = setPermissions(session, action, { platform });
+  printReport(io, session.report);
+  if (action === "on") {
+    const kit = effectiveKit(session.ws, session.payloadRoot);
+    for (const line of permissionNotes(kit, analysis)) io.out(line);
+  }
+  return 0;
+}
+
 async function commandSkills(opts, positionals, ctx, io) {
   const [action, target] = positionals;
   const session = sessionFor(opts, ctx);
@@ -756,10 +891,10 @@ async function commandSkills(opts, positionals, ctx, io) {
   });
   const fetcher = ctx.fetcher ?? createGitFetcher();
   let pinnedDeclined = false;
-  const confirm = async (question, { explicit = false } = {}) => {
+  const confirm = async (question, { explicit = false, kind } = {}) => {
     if (opts.yes && !explicit) return true;
     if (explicit && !io.interactive) pinnedDeclined = true;
-    return io.confirm(question);
+    return io.confirm(question, { explicit, kind });
   };
   if (action === "list") {
     const { rows, available, offline } = await listSkills(session, {
@@ -905,7 +1040,9 @@ export async function run(argv, context = {}) {
     try {
       parsed = parseArgs({
         args: rest,
-        allowPositionals: command === "connectors" || command === "skills",
+        allowPositionals: ["connectors", "permissions", "skills"].includes(
+          command,
+        ),
         options: COMMANDS[command],
       });
     } catch (error) {
@@ -927,6 +1064,8 @@ export async function run(argv, context = {}) {
         return commandDoctor(values, ctx, io);
       case "connectors":
         return commandConnectors(values, positionals, ctx, io);
+      case "permissions":
+        return commandPermissions(values, positionals, ctx, io);
       default:
         return await commandSkills(values, positionals, ctx, io);
     }

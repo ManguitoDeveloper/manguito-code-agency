@@ -356,7 +356,9 @@ describe("a device-prefixed write reaches the writer check", () => {
     checkGit: () => null,
     tick: () => {},
     settle: (run) => run(),
+    withPhantom: (_flag, run) => run(),
     floor: () => false,
+    keywords: () => false,
     bash: () => null,
     count: () => {},
   });

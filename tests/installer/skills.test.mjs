@@ -36,7 +36,23 @@ import {
   writeExpoApp,
 } from "../helpers/mca-fixture.mjs";
 import { onWindows, posixOnly } from "../helpers/platform.mjs";
+import { scriptedPrompt } from "../helpers/scripted-prompt.mjs";
 import { skillTree } from "../helpers/skill-tree.mjs";
+import {
+  IMPECCABLE,
+  PROGRAM_FILES,
+  SKILL_DIR,
+  editProgramFile,
+  impeccableFetcher,
+  impeccableLock,
+  installImpeccable,
+  removedCopy,
+} from "../helpers/impeccable-program.mjs";
+import {
+  clearConsent,
+  writeConsent,
+} from "../../payload/core/lib/state/impeccable-consent.mjs";
+import { assertValidLock } from "../../src/installer/lock-guard.mjs";
 
 const catalog = JSON.parse(
   readFileSync(
@@ -498,6 +514,59 @@ test("skills update shows the upstream change summary, asks, then updates", asyn
   assert.equal(entry.commit, SHA_B);
   const other = world.lock().thirdParty.find((s) => s.name === "animate-expo");
   assert.equal(other.commit, "cdc447ac47ade70daa931b5134a56f9ba0b26e95");
+});
+
+const SKILLS_UPDATE_ROWS = [
+  ["a on the first", ["a"], 1, "all"],
+  ["y then a", ["y", "a"], 2, "all"],
+  ["n then a", ["n", "a"], 2, "rest"],
+  ["x then a", ["x", "a"], 2, "rest"],
+  ["nothing typed", [], null, "none"],
+];
+
+for (const [label, replies, asks, shape] of SKILLS_UPDATE_ROWS) {
+  test(`skills update with several skills, ${label}`, async () => {
+    writeExpoApp(world.box);
+    await world.mca(quiet, { fetcher: fakeFetcher({ files: catalogFiles() }) });
+    const owned = world.lock().thirdParty;
+    const heads = Object.fromEntries(owned.map((item) => [item.repo, SHA_B]));
+    const prompt = scriptedPrompt(replies);
+    const result = await world.mca(["skills", "update"], {
+      fetcher: fakeFetcher({ files: catalogFiles("v2"), heads }),
+      ...prompt.extra,
+    });
+    assert.equal(result.code, 0, result.err);
+    const expectedAsks = asks ?? owned.length;
+    assert.equal(prompt.questions.length, expectedAsks);
+    assert.ok(
+      prompt.questions.every((question) => question.endsWith("[y/N/a]")),
+    );
+    const updated = world
+      .lock()
+      .thirdParty.filter((item) => item.commit === SHA_B);
+    const expectedUpdated = {
+      all: owned.length,
+      rest: owned.length - 1,
+      none: 0,
+    }[shape];
+    assert.equal(updated.length, expectedUpdated);
+  });
+}
+
+test("skills add of an unknown source asks y/N only, so an a answer is no", async () => {
+  await world.mca(quiet, { fetcher: fakeFetcher() });
+  const fetcher = fakeFetcher({
+    heads: { "acme/skills": SHA_A },
+  });
+  const prompt = scriptedPrompt(["a"]);
+  const result = await world.mca(["skills", "add", "acme/skills/skills/tool"], {
+    fetcher,
+    ...prompt.extra,
+  });
+  assert.equal(result.code, 0, result.err);
+  assert.equal(prompt.questions.length, 1);
+  assert.ok(prompt.questions[0].endsWith("[y/N]"));
+  assert.equal(fetcher.calls.fetch.length, 0);
 });
 
 test("skills update says up to date when the head matches and fails cleanly offline", async () => {
@@ -1458,3 +1527,153 @@ test("skills remove on an unrecorded folder records the decline and silences doc
   const result = await world.mca(["update", "--yes"], { fetcher });
   assert.doesNotMatch(result.out, /Skipped \.agents\/skills\/animate/);
 });
+
+const withheldCases = [
+  ["consent missing", null],
+  ["consent refused", "refused"],
+];
+
+for (const [label, answer] of withheldCases) {
+  test(`impeccable program: ${label} installs the skill without scripts`, async () => {
+    const result = await installImpeccable(world, answer);
+    assert.equal(result.code, 0, result.err);
+    assert.equal(world.exists(`${SKILL_DIR}/SKILL.md`), true);
+    assert.equal(world.exists(`${SKILL_DIR}/scripts`), false);
+    assert.match(result.out, /program \(scripts\) is not installed/);
+    const owned = impeccableLock(world);
+    assert.equal(owned.program, "withheld");
+    assert.deepEqual(
+      owned.files.filter((file) => file.includes("/scripts/")),
+      [],
+    );
+    assert.deepEqual(
+      Object.keys(owned.hashes).filter((file) => file.includes("/scripts/")),
+      [],
+    );
+  });
+}
+
+test("impeccable program: allow then update installs the scripts with hashes", async () => {
+  await installImpeccable(world, null);
+  writeConsent(world.ws, "allowed");
+  const result = await world.mca(["update", "--yes"], {
+    fetcher: impeccableFetcher(),
+  });
+  assert.equal(result.code, 0, result.err);
+  for (const file of PROGRAM_FILES) assert.equal(world.exists(file), true);
+  const owned = impeccableLock(world);
+  assert.equal(owned.program, "installed");
+  for (const file of PROGRAM_FILES) {
+    assert.match(owned.hashes[file], /^[0-9a-f]{64}$/);
+    assert.equal(owned.files.includes(file), true);
+  }
+  if (process.platform !== "win32") {
+    assert.notEqual(statSync(join(world.ws, PROGRAM_FILES[0])).mode & 0o100, 0);
+  }
+});
+
+test("impeccable program: an allowed install writes the scripts straight away", async () => {
+  await installImpeccable(world, "allowed");
+  for (const file of PROGRAM_FILES) assert.equal(world.exists(file), true);
+  assert.equal(impeccableLock(world).program, "installed");
+});
+
+const removalCases = [
+  ["refuse", "refused"],
+  ["clear", null],
+];
+
+for (const [label, answer] of removalCases) {
+  test(`impeccable program: ${label} then update removes the scripts`, async () => {
+    await installImpeccable(world, "allowed");
+    if (answer === null) clearConsent(world.ws);
+    else writeConsent(world.ws, answer);
+    const result = await world.mca(["update", "--yes"], {
+      fetcher: impeccableFetcher(),
+    });
+    assert.equal(result.code, 0, result.err);
+    assert.equal(world.exists(`${SKILL_DIR}/scripts`), false);
+    assert.equal(world.exists(`${SKILL_DIR}/SKILL.md`), true);
+    const owned = impeccableLock(world);
+    assert.equal(owned.program, "withheld");
+    assert.deepEqual(
+      owned.files.filter((file) => file.includes("/scripts/")),
+      [],
+    );
+    assert.equal(world.exists(".agents/.removed"), false);
+  });
+}
+
+test("impeccable program: refuse then update moves an edited script aside", async () => {
+  await installImpeccable(world, "allowed");
+  editProgramFile(world);
+  writeConsent(world.ws, "refused");
+  const result = await world.mca(["update", "--yes"], {
+    fetcher: impeccableFetcher(),
+  });
+  assert.equal(result.code, 0, result.err);
+  assert.equal(world.exists(PROGRAM_FILES[0]), false);
+  assert.equal(readFileSync(removedCopy(world), "utf8"), "mine\n");
+  assert.match(result.out, /moved to \.agents\/\.removed\//);
+});
+
+test("impeccable program: a catalog program cannot be dodged by adding the skill by spec", async () => {
+  writeExpoApp(world.box);
+  await world.mca(quiet, { fetcher: fakeFetcher() });
+  const result = await world.mca(
+    ["skills", "add", `${IMPECCABLE.repo}/${IMPECCABLE.path}`, "--yes"],
+    {
+      fetcher: fakeFetcher({
+        files: catalogFiles(),
+        heads: { [IMPECCABLE.repo]: IMPECCABLE.commit },
+      }),
+    },
+  );
+  assert.equal(result.code, 0, result.err);
+  assert.equal(world.exists(`${SKILL_DIR}/SKILL.md`), true);
+  assert.equal(world.exists(`${SKILL_DIR}/scripts`), false);
+});
+
+test("impeccable program: the lock refuses a program mark that is neither installed nor withheld", async () => {
+  await installImpeccable(world, null);
+  const owned = impeccableLock(world);
+  assert.throws(
+    () =>
+      assertValidLock({
+        entries: [],
+        thirdParty: [{ ...owned, program: "yes" }],
+      }),
+    /program/,
+  );
+});
+
+test("impeccable program: a kit.json entry cannot drop the shipped program paths", () => {
+  const kit = {
+    skills: {
+      thirdParty: {
+        entries: [{ ...IMPECCABLE, program: [], commit: SHA_A }],
+      },
+    },
+  };
+  const loaded = loadCatalog(join(repoRoot, "payload"), kit, { trusted: true });
+  assert.deepEqual(
+    loaded.find((entry) => entry.name === "impeccable").program,
+    ["scripts/"],
+  );
+});
+
+const badProgramCases = [
+  ["a path without a trailing slash", ["scripts"]],
+  ["a dotdot path", ["../scripts/"]],
+  ["a bare slash", ["/"]],
+  ["a non-array", "scripts/"],
+];
+
+for (const [label, program] of badProgramCases) {
+  test(`validation rejects program with ${label}`, () => {
+    assert.throws(
+      () => validateEntry({ ...IMPECCABLE, program }),
+      /program paths/i,
+    );
+  });
+}

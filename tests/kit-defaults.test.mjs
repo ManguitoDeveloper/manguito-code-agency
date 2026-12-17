@@ -29,6 +29,20 @@ const valueCases = [
   ["reply shape on", kit.replyShape.enabled, true],
   ["stale chat idle", kit.gates.staleChat.idleMinutes, 60],
   ["stale chat tokens", kit.gates.staleChat.minTokens, 150000],
+  ["owner ask gate on", kit.gates.ownerAsk, { enabled: true }],
+  [
+    "no own ask phrases",
+    kit.rules.git.askPhrases,
+    { checkpoint: [], draft: [], ship: [] },
+  ],
+  [
+    "pull request settings are empty",
+    kit.rules.git.pr,
+    { reviewers: [], labels: [], base: "", baseByRepo: {}, template: "" },
+  ],
+  ["no direct branch repos", kit.rules.git.directBranchRepos, []],
+  ["no own commit rules", kit.rules.git.commitRules, {}],
+  ["commit message gate on", kit.gates.commitMessage, { enabled: true }],
   ["checklist gate on", kit.gates.checklist.enabled, true],
   [
     "checklist plan folder",

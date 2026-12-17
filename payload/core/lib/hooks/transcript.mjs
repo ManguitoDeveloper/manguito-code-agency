@@ -115,3 +115,34 @@ export function firstLine(text) {
   }
   return "";
 }
+
+const AGENT_TOOLS = new Set(["Agent", "Task"]);
+const QUESTION_TOOLS = new Set(["AskUserQuestion"]);
+
+function contentBlocks(entry) {
+  const content = entry.message?.content ?? entry.content;
+  return Array.isArray(content) ? content : [];
+}
+
+export function turnToolResults(entries, fromIndex) {
+  const names = new Map();
+  for (const entry of entries) {
+    if (entry.isSidechain) continue;
+    for (const block of contentBlocks(entry)) {
+      if (block?.type === "tool_use" && typeof block.id === "string") {
+        names.set(block.id, block.name);
+      }
+    }
+  }
+  const found = { agent: false, answered: false };
+  for (let i = fromIndex + 1; i < entries.length; i += 1) {
+    if (entries[i].isSidechain) continue;
+    for (const block of contentBlocks(entries[i])) {
+      if (block?.type !== "tool_result" || block.is_error === true) continue;
+      const name = names.get(block.tool_use_id);
+      if (AGENT_TOOLS.has(name)) found.agent = true;
+      if (QUESTION_TOOLS.has(name)) found.answered = true;
+    }
+  }
+  return found;
+}

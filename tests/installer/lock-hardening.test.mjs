@@ -232,3 +232,65 @@ test("an overlay role the kit generated stays a valid lock entry", async () => {
   assert.equal(world.entry(".claude/agents/my-role.md")?.mode, "created");
   assert.equal((await world.mca(["uninstall", "--yes"])).code, 0);
 });
+
+const badRuleMaps = [
+  ["items on a path the kit cannot own", SETTINGS, "items", { model: ["x"] }],
+  [
+    "items on a file other than settings",
+    ".mcp.json",
+    "items",
+    { "permissions.allow": ["WebSearch"] },
+  ],
+  [
+    "declined on a file other than settings",
+    ".mcp.json",
+    "declined",
+    { "permissions.allow": ["WebSearch"] },
+  ],
+  ["items that are not an object", SETTINGS, "items", ["WebSearch"]],
+  [
+    "a rule that is not a kit rule shape",
+    SETTINGS,
+    "items",
+    { "permissions.allow": ["rm -rf /"] },
+  ],
+  [
+    "a rule with a control character",
+    SETTINGS,
+    "declined",
+    { "permissions.allow": ["Bash(a\nb)"] },
+  ],
+  [
+    "a duplicated rule",
+    SETTINGS,
+    "items",
+    { "permissions.allow": ["WebSearch", "WebSearch"] },
+  ],
+  [
+    "a list that is not an array",
+    SETTINGS,
+    "items",
+    { "permissions.allow": "WebSearch" },
+  ],
+];
+
+for (const [label, path, field, value] of badRuleMaps) {
+  test(`a forged ${field} is refused and deletes nothing: ${label}`, async () => {
+    await world.mca(quiet);
+    forgeLock(world, (lock) => {
+      const entry = lock.entries.find((item) => item.path === path);
+      if (entry) entry[field] = value;
+      else
+        lock.entries.push({
+          path,
+          mode: "merged",
+          sha256: null,
+          [field]: value,
+        });
+    });
+    const result = await world.mca(["uninstall", "--yes"]);
+    assert.equal(result.code, 1);
+    assert.match(result.err, /LOCK_INVALID/);
+    assert.equal(existsSync(join(world.ws, SETTINGS)), true);
+  });
+}

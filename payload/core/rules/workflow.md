@@ -7,7 +7,7 @@ The main session is the lead: it plans, delegates, integrates and reports. Speci
 
 <!-- if rules.workflow.humanPlanMirror -->
 
-- The planner also writes the plain-language mirror in `.agents/state/human-plan/<topic>/`; keep it current.
+- `doc-writer` writes the plain-language mirror in `.agents/state/human-plan/<topic>/` right after the plan; keep it current.
 
 <!-- /if -->
 

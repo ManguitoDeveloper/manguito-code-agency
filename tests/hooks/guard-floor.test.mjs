@@ -86,9 +86,56 @@ describe("generator", () => {
     }
   });
 
+  test("wraps every fourth command in each keyword form", () => {
+    const commands = generateCommands({ seed: 5, count: 600 });
+    for (const { open, close } of GENERATOR_TABLES.keywordForms) {
+      assert.ok(
+        commands.some(
+          (command) => command.startsWith(open) && command.endsWith(close),
+        ),
+        open,
+      );
+    }
+  });
+
+  test("draws the folder-move, subshell and line-break shapes the guard once missed", () => {
+    const commands = generateCommands({ seed: 5, count: 600 });
+    const shapes = [
+      ["a pushd to a missing folder", "pushd nosuch; "],
+      ["a bare cd", "cd; "],
+      ["a wildcard cd", "cd x*; "],
+      ["a subexpression cd", "cd (pwd); "],
+      ["a provider cd", "cd Env:; "],
+      ["a keyword subshell", "then ("],
+      ["a backslash break", " \\\n"],
+      ["a failing cd and an or", "cd nosuch || "],
+      ["a failing cd and a new line", "cd nosuch\n"],
+      ["a folder the guard cannot place", "cd $OLDPWD; "],
+      ["a comment ending in a backslash", " # \\\n"],
+    ];
+    for (const [name, text] of shapes) {
+      assert.ok(
+        commands.some((command) => command.includes(text)),
+        name,
+      );
+    }
+  });
+
+  test("runnable forms leave out the prefixes only PowerShell understands", () => {
+    const commands = generateCommands({ seed: 5, count: 600, runnable: true });
+    for (const prefix of GENERATOR_TABLES.guardOnlyPrefixes) {
+      assert.ok(commands.every((command) => !command.includes(prefix)));
+    }
+  });
+
   test("runnable forms never use a long or compound prefix", () => {
     const commands = generateCommands({ seed: 5, count: 600, runnable: true });
     assert.ok(commands.every((command) => !command.includes("q".repeat(100))));
+  });
+
+  test("runnable forms leave out the payloads only an unknown folder makes risky", () => {
+    const commands = generateCommands({ seed: 5, count: 600, runnable: true });
+    assert.ok(commands.every((command) => !command.includes("rm -rf core")));
   });
 
   test("runnable forms never use an absolute program path", () => {

@@ -23,6 +23,10 @@ const KEY_ROWS = [
     '{"schema":1,"tools":{"claude":{"prototype":[]}}}',
   ],
   [
+    "__proto__ inside permissions",
+    '{"schema":1,"permissions":{"__proto__":{"defaults":"on"}}}',
+  ],
+  [
     "__proto__ inside a list entry",
     '{"schema":1,"connectors":[{"name":"a","__proto__":{}}]}',
   ],

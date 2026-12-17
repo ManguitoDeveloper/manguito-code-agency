@@ -17,7 +17,7 @@ import { posixOnly } from "../helpers/platform.mjs";
 
 let world;
 
-const quiet = ["init", "--yes", "--no-third-party"];
+const quiet = ["init", "--yes", "--no-third-party", "--no-permissions"];
 const SETTINGS = ".claude/settings.json";
 const MCP = ".mcp.json";
 const LOCK = ".agents/kit.lock.json";

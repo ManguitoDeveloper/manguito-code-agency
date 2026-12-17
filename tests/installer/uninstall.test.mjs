@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { onWindows } from "../helpers/platform.mjs";
-import { fixtureText } from "../helpers/config-fixture.mjs";
+import { editJson, fixtureText } from "../helpers/config-fixture.mjs";
+import { SETTINGS, syncRules } from "../helpers/allow-rules.mjs";
 import { listWorkspaces } from "../../src/installer/engine.mjs";
 import {
   KEPT,
@@ -190,7 +191,7 @@ test("a lost lock does not make uninstall restore the managed block", async () =
   const before = world.read("AGENTS.md");
   await world.mca(quiet);
   rmSync(join(world.ws, ".agents", "kit.lock.json"));
-  await world.mca(quiet);
+  await world.mca([...quiet, "--trust-kit-json"]);
   assert.match(world.read("AGENTS.md"), /agency:begin/);
   await world.mca(["uninstall", "--yes"]);
   assert.equal(world.read("AGENTS.md"), before);
@@ -238,4 +239,49 @@ test("MCA-56: --engine and --engine-dir may not name different folders", async (
   );
   assert.equal(result.code, 2, result.err);
   assert.match(result.err, /different folders/);
+});
+
+const ownedRules = ["WebSearch", "Bash(pnpm lint *)"];
+
+const userSettings = [
+  ["no settings file", null],
+  [
+    "user rules only",
+    '{\n  "permissions": {\n    "allow": [\n      "Bash(mine)"\n    ]\n  }\n}\n',
+  ],
+  [
+    "a user rule equal to a kit rule",
+    '{\n  "permissions": {\n    "allow": [\n      "WebSearch"\n    ]\n  }\n}\n',
+  ],
+];
+
+for (const [label, original] of userSettings) {
+  test(`uninstall releases the kit's rules and restores the file byte for byte: ${label}`, async () => {
+    if (original !== null)
+      world.box.write("ws/.claude/settings.json", original);
+    const before = snapshotTree(world.ws);
+    await world.mca(quiet);
+    syncRules(world, ownedRules);
+    const result = await world.mca(["uninstall", "--yes"]);
+    assert.equal(result.code, 0, result.err);
+    const after = snapshotTree(world.ws, { skip: keptSkip });
+    const expected = new Map([...before].filter(([rel]) => !keptSkip(rel)));
+    after.delete(".agents");
+    expected.delete(".agents");
+    assert.deepEqual(after, expected);
+  });
+}
+
+test("uninstall after the user edited the file removes only the kit's rules", async () => {
+  await world.mca(quiet);
+  syncRules(world, ownedRules);
+  editJson(world, SETTINGS, (settings) => {
+    settings.permissions.allow.unshift("Bash(mine)", "WebSearch");
+    settings.model = "opus";
+  });
+  const result = await world.mca(["uninstall", "--yes"]);
+  assert.equal(result.code, 0, result.err);
+  const settings = world.json(SETTINGS);
+  assert.deepEqual(settings.permissions.allow, ["Bash(mine)", "WebSearch"]);
+  assert.equal(settings.model, "opus");
 });

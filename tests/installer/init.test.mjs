@@ -4,6 +4,7 @@ import { existsSync, lstatSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { onWindows } from "../helpers/platform.mjs";
 import { listWorkspaces } from "../../src/installer/engine.mjs";
+import { writePnpmRepo } from "../helpers/allow-rules.mjs";
 import {
   makeWorld,
   packageVersion,
@@ -275,3 +276,29 @@ for (const [harness, planned, unplanned] of parityCases) {
     for (const path of unplanned) assert.equal(mentioned(path), false, path);
   });
 }
+
+test("the plan lists the permission rules by group and each repo with its left-out scripts", async () => {
+  writePnpmRepo(
+    world,
+    "alpha",
+    { lint: "eslint .", validate: "pnpm lint && pnpm deploy" },
+    { remote: "https://github.com/acme/alpha.git" },
+  );
+  const result = await world.mca([...quiet, "--dry-run"]);
+  assert.equal(result.code, 0, result.err);
+  assert.match(
+    result.out,
+    /^Permissions: on \(\d+ rules the agent runs without asking\)$/m,
+  );
+  assert.match(
+    result.out,
+    /^ {2}kit: node \.agents\/core\/bin\/agency\.mjs doctor, /m,
+  );
+  assert.match(result.out, /^ {2}github-read: gh pr view \*, /m);
+  assert.match(
+    result.out,
+    /^ {2}alpha: pnpm, allowed lint; GitHub remote; left out validate \(contains "deploy"\)$/m,
+  );
+  assert.match(result.out, /create\s+\.claude\/settings\.json/);
+  assert.equal(world.exists(".agents"), false);
+});

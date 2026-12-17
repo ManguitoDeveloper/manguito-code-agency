@@ -21,6 +21,7 @@ export const BUILT_IN_READ_ONLY = [
   ".agents/kit.json",
   ".agents/kit.lock.json",
   ".agents/hooks.json",
+  ".agents/state/impeccable-consent.md",
   ".agents/.backup/**",
   ".agents/.removed/**",
   ".mcp.json",
@@ -34,6 +35,7 @@ const KIT_MANAGED = new Set([
   ".claude/settings.local.json",
   ".agents/kit.json",
   ".agents/hooks.json",
+  ".agents/state/impeccable-consent.md",
 ]);
 const KIT_FOLDERS = new Set([
   ".agents",
@@ -46,7 +48,7 @@ const KIT_FOLDERS = new Set([
 const AGENCY_SKILL = /^\.agents\/skills\/agency-[^/]*$/;
 const ENGINE_FILES = new Set(["engine.json", "workspaces.json"]);
 const KIT_MESSAGE =
-  "The kit manages this file. Change connectors with `mca connectors on|off`, or edit it yourself outside the agent session.";
+  "The kit manages this file. Change connectors with `mca connectors on|off`, or edit it yourself outside the agent session. The impeccable answer is the owner's: ask them to run `node .agents/core/bin/agency.mjs consent impeccable allow` (or `refuse`) in their own terminal.";
 const ENGINE_MESSAGE =
   "Change the overlay or run an upgrade instead of editing the engine copy.";
 
@@ -83,6 +85,12 @@ function engineFileReason(abs, rels) {
   return kitTerritory(rels, name) || engineShaped(dirname(abs));
 }
 
+function shownFolder(workspace, abs) {
+  const rel = relativePosix(workspace, abs);
+  if (rel === "") return "the workspace folder";
+  return rel ?? abs;
+}
+
 function kitFolderChecker(ctx) {
   const realNearest = createRealResolver();
   const realWorkspace = realNearest(ctx.workspace);
@@ -102,7 +110,7 @@ function kitFolderChecker(ctx) {
       ancestors &&
       (isInside(ctx.workspace, abs) || isInside(realWorkspace, real));
     if (!exact && !above) return null;
-    return `Guard: ${relativePosix(ctx.workspace, abs) ?? abs} is a kit folder or holds one. Removing, moving or renaming it switches the guard off until the next \`mca init\`.`;
+    return `Guard: ${shownFolder(ctx.workspace, abs)} is a kit folder or holds one. Removing, moving or renaming it switches the guard off until the next \`mca init\`.`;
   };
 }
 

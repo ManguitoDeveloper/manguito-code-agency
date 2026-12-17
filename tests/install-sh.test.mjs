@@ -75,12 +75,11 @@ test("install.sh is POSIX sh with set -eu, a pinned tag and no sudo", () => {
   assert.match(text, /npx -y "\$SPEC" update "\$@"/);
 });
 
-test("install.sh, INSTALL.md, SETUP.md, README.md and the docs pin the package version tag", () => {
+test("install.sh, INSTALL.md, README.md and the docs pin the package version tag", () => {
   const tag = `v${packageVersion}`;
   assert.match(readFileSync(script, "utf8"), new RegExp(`^TAG="${tag}"$`, "m"));
   for (const file of [
     "INSTALL.md",
-    "SETUP.md",
     "README.md",
     "docs/UPGRADING-FROM-CLAUDE-AGENTS-SETUP.md",
   ]) {
@@ -103,6 +102,45 @@ test(
     assert.ok(existsSync(join(ws, "AGENTS.md")));
     assert.ok(lstatSync(join(ws, ".agents", "core")).isSymbolicLink());
     assert.ok(existsSync(join(engine, "current", "payload", "core")));
+  },
+);
+
+const PERMISSION_ROWS = [
+  [["--yes"], undefined, false],
+  [["--yes", "--no-permissions"], "off", false],
+  [["--yes", "--permissions", "off"], "off", false],
+];
+
+for (const [flags, answer, hasRules] of PERMISSION_ROWS) {
+  test(
+    `permission flags reach init: ${flags.join(" ")}`,
+    posixOnly("install.sh runs under /bin/sh"),
+    () => {
+      const run = install([...flags, "--no-third-party"]);
+      assert.equal(run.status, 0, run.stderr);
+      const kit = JSON.parse(
+        readFileSync(join(ws, ".agents", "kit.json"), "utf8"),
+      );
+      assert.equal(kit.permissions?.defaults, answer);
+      const settings = JSON.parse(
+        readFileSync(join(ws, ".claude", "settings.json"), "utf8"),
+      );
+      assert.equal(
+        settings.permissions?.allow?.includes("WebSearch") ?? false,
+        hasRules,
+      );
+    },
+  );
+}
+
+test(
+  "permissions on is refused when the shell is not a terminal",
+  posixOnly("install.sh runs under /bin/sh"),
+  () => {
+    const run = install(["--yes", "--permissions", "on", "--no-third-party"]);
+    assert.equal(run.status, 2);
+    assert.match(run.stderr, /in your own terminal/);
+    assert.equal(existsSync(join(ws, ".agents", "kit.json")), false);
   },
 );
 

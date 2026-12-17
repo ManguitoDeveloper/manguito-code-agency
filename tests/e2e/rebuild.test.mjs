@@ -6,6 +6,7 @@ import { quiet, snapshot, withoutKept } from "../helpers/e2e-fixture.mjs";
 import { useWorlds } from "../helpers/e2e-lifecycle.mjs";
 
 const open = useWorlds();
+const plain = [...quiet, "--no-permissions"];
 
 function assertCleanUninstall(world, ws, expected) {
   const result = world.mca(["uninstall", "--yes"], { cwd: ws });
@@ -17,11 +18,11 @@ function assertCleanUninstall(world, ws, expected) {
 test("MCA-55: a moved symlink workspace is rebuilt by init and uninstalls clean", () => {
   const world = open("empty-workspace");
   const clean = withoutKept(world.snapshotWorkspace());
-  assert.equal(world.mca(quiet).code, 0);
+  assert.equal(world.mca(plain).code, 0);
   mkdirSync(join(world.box.root, "deeper"));
   const moved = join(world.box.root, "deeper", "moved");
   renameSync(world.ws, moved);
-  const again = world.mca(quiet, { cwd: moved });
+  const again = world.mca(plain, { cwd: moved });
   assert.equal(again.code, 0, again.err);
   assert.doesNotMatch(again.out, /Skipped/);
   const registry = world.readJson(join(world.engine, "workspaces.json"));
@@ -35,7 +36,7 @@ test("MCA-55: a moved symlink workspace is rebuilt by init and uninstalls clean"
 test("MCA-55: a copy-mode workspace is rebuilt after the lock key is lost", () => {
   const world = open("empty-workspace");
   const clean = withoutKept(world.snapshotWorkspace());
-  const copy = [...quiet, "--copy"];
+  const copy = [...plain, "--copy"];
   assert.equal(world.mca(copy).code, 0);
   rmSync(join(world.engine, "lock.key"));
   const again = world.mca(copy);
