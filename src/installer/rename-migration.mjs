@@ -30,7 +30,7 @@ function retireSkills(session) {
 export function retireRenamed(session) {
   if (retireSkills(session)) {
     session.report.notice(
-      `restart open agent sessions in ${session.ws}; they still call agency.mjs, which forwards to mca.mjs until 0.4.0`,
+      `restart open agent sessions in ${session.ws}; they still call agency.mjs, which forwards to mca.mjs until 0.3.0`,
     );
   }
 }

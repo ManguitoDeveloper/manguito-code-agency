@@ -4,10 +4,10 @@ Agent: read this page and follow the steps in order. Do not skip the questions t
 
 Your shell is not interactive: every question `mca` would ask is answered no. Ask the user in chat (the question tool of your harness when it has one), and pass `--yes` only after the user said yes. Outside a terminal `mca` prints plain `[i/n] Label...` lines instead of a spinner and no banner; that is normal.
 
-Everything below is pinned to release `v0.2.3`. Do not swap the tag for `main` or any other ref.
+Everything below is pinned to release `v0.2.4`. Do not swap the tag for `main` or any other ref.
 
 ```sh
-MCA="npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.3"
+MCA="npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.4"
 ```
 
 ## Other ways to install
@@ -15,11 +15,11 @@ MCA="npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.3"
 Both lines run the same installer. The first is for a person who wants an agent to do the steps on this page; the second is a shell line.
 
 ```
-Read https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.2.3/INSTALL.md and follow it to set up this workspace.
+Read https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.2.4/INSTALL.md and follow it to set up this workspace.
 ```
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.2.3/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.2.4/install.sh | sh
 ```
 
 The curl line checks Node 22+, refuses to run inside a git work tree, then runs the npx command above. Flags pass through: `... | sh -s -- --dry-run`. It needs a POSIX shell; on Windows use the npx line.
@@ -120,7 +120,7 @@ $MCA status
 $MCA doctor
 ```
 
-`status` prints the workspace, the engine, the installed version, the enabled harnesses and the links (in a terminal it opens with a banner). `doctor` prints one line per check and ends with `Doctor: no failures.` Report any `FAIL` line to the user with its message. Checks new in 0.2.0: `antigravity-models`, `antigravity-role-names`, `antigravity-tools` (Antigravity enabled only), and `default-skills` (`warn` when a default skill is not installed: run `$MCA update`). New in 0.2.1: `stack-skills` (`warn` when a skill that fits the stack is not installed: run `$MCA update`, or `$MCA skills remove <name>` to stop the offer; this works even when the skill was never installed). New in 0.2.3: `permissions` (on with the rule count, off, or a warning when the answer is missing, a rule no longer applies or is not written yet), `guard-timeout` (Claude Code 2.1.295 or newer: a guard that times out blocks the call; older: it lets the call continue, update Claude Code) and `impeccable-program` and `design-taste-frontend-program` (consent and the installed program agree, and no hook is registered without consent; otherwise run `$MCA update`). New in 0.3.0: `renamed` (`warn` when names from 0.2.x are left in the workspace, such as an `agency-*` skill or a hook line that calls `agency.mjs`: run `$MCA update`). `mca` is not on the PATH after the install. `init` ends by printing the exact command that runs the kit CLI (`node <engine>/current/bin/mca.mjs <command>`); `$MCA <command>` works too. Then confirm the agents and skills now listed by your harness.
+`status` prints the workspace, the engine, the installed version, the enabled harnesses and the links (in a terminal it opens with a banner). `doctor` prints one line per check and ends with `Doctor: no failures.` Report any `FAIL` line to the user with its message. Checks new in 0.2.0: `antigravity-models`, `antigravity-role-names`, `antigravity-tools` (Antigravity enabled only), and `default-skills` (`warn` when a default skill is not installed: run `$MCA update`). New in 0.2.1: `stack-skills` (`warn` when a skill that fits the stack is not installed: run `$MCA update`, or `$MCA skills remove <name>` to stop the offer; this works even when the skill was never installed). New in 0.2.3: `permissions` (on with the rule count, off, or a warning when the answer is missing, a rule no longer applies or is not written yet), `guard-timeout` (Claude Code 2.1.295 or newer: a guard that times out blocks the call; older: it lets the call continue, update Claude Code) and `impeccable-program` and `design-taste-frontend-program` (consent and the installed program agree, and no hook is registered without consent; otherwise run `$MCA update`). New in 0.2.4: `renamed` (`warn` when names from 0.2.x are left in the workspace, such as an `agency-*` skill or a hook line that calls `agency.mjs`: run `$MCA update`). `mca` is not on the PATH after the install. `init` ends by printing the exact command that runs the kit CLI (`node <engine>/current/bin/mca.mjs <command>`); `$MCA <command>` works too. Then confirm the agents and skills now listed by your harness.
 
 Tell the user, in plain words, what was installed. Then tell them to open the next session from the workspace folder.
 
@@ -171,7 +171,7 @@ Use the new release's tag in `MCA` when a newer one exists. `update` installs th
 - Offline or without `git`, the engine and workspaces still update and the skill checks are skipped with a note.
 - With the curl path: `sh install.sh update` (or `curl -fsSL <url of install.sh> | sh -s -- update --yes`; stdin is the pipe, so the command cannot ask and every question is answered no without `--yes`). Only a first argument of `update` switches the command, and the git-work-tree refusal applies to `init` only.
 
-Both `update` and `upgrade` end each workspace with `Note: What's new in <version>: ...` lines for the releases it just moved over. Read them to the user; the 0.3.0 lines say the CLI, the commands and the environment names are now `mca`, and that open agent sessions must be restarted.
+Both `update` and `upgrade` end each workspace with `Note: What's new in <version>: ...` lines for the releases it just moved over. Read them to the user; the 0.2.4 lines say the CLI, the commands and the environment names are now `mca`, and that open agent sessions must be restarted.
 
 `$MCA upgrade` is the offline form: it moves the engine and re-syncs workspaces without fetching skills, and prints `New default skill <name>; run mca update there` (or `New skill for your stack <name>; ...`) for a workspace that lacks one.
 
@@ -252,7 +252,7 @@ Use `--engine <dir>` (or its alias `--engine-dir <dir>`) when the engine is not 
 
 Use this only when Node 22+ cannot be installed. You get the roles, rules and skills as files; you do not get the generated agent files, merged settings or hooks.
 
-1. Download the release archive `https://github.com/ManguitoDeveloper/manguito-code-agency/archive/refs/tags/v0.2.3.tar.gz` and unpack it in a folder outside any git repo, for example next to your workspace. This is the engine.
+1. Download the release archive `https://github.com/ManguitoDeveloper/manguito-code-agency/archive/refs/tags/v0.2.4.tar.gz` and unpack it in a folder outside any git repo, for example next to your workspace. This is the engine.
 2. In the workspace, create `.agents/` and `.agents/skills/`.
 3. Link (or copy) `<engine>/payload/core` to `.agents/core`, and each folder in `<engine>/payload/skills/` to `.agents/skills/<name>`.
 4. For Claude Code, link each skill again into `.claude/skills/<name>`.

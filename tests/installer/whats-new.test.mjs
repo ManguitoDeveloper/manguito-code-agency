@@ -6,22 +6,21 @@ import {
   diagramFiles,
   fakeFetcher,
   makeWorld,
-  repoRelease,
 } from "../helpers/mca-fixture.mjs";
 
-const HEADING = "What's new in 0.3.0:";
+const HEADING = "What's new in 0.2.4:";
 
 describe("whatsNewLines", () => {
   const rows = [
+    ["0.2.3", "0.2.4", true],
     ["0.2.3", "0.3.0", true],
-    ["0.2.3", "0.4.0", true],
     ["0.2.3", "0.2.3", false],
-    ["0.3.0", "0.3.0", false],
-    ["0.3.0", "0.3.1", false],
-    ["0.3.0", "0.2.3", false],
-    ["0.2.3+abc123", "0.3.0+def456", true],
-    ["0.3.0+abc123", "0.3.0+def456", false],
-    [null, "0.3.0", false],
+    ["0.2.4", "0.2.4", false],
+    ["0.2.4", "0.3.0", false],
+    ["0.2.4", "0.2.3", false],
+    ["0.2.3+abc123", "0.2.4+def456", true],
+    ["0.2.4+abc123", "0.2.4+def456", false],
+    [null, "0.2.4", false],
     ["0.2.3", "not-a-version", false],
   ];
   for (const [from, to, shown] of rows) {
@@ -53,8 +52,18 @@ describe("upgrade and update print the release once", () => {
 
   afterEach(() => world.cleanup());
 
+  const previous = () => clonePackage(world.box, { version: "0.2.3" });
+
   const release = () =>
-    clonePackage(world.box, { lists: [repoRelease], version: "0.3.0" });
+    clonePackage(world.box, {
+      lists: [{ version: "0.2.3", dir: previous() }],
+      version: "0.2.4",
+    });
+
+  const initPrevious = () =>
+    world.mca(["init", "--yes", "--no-third-party"], {
+      packageRoot: previous(),
+    });
 
   test("a fresh init prints none", async () => {
     const result = await world.mca(["init", "--yes", "--no-third-party"]);
@@ -63,23 +72,23 @@ describe("upgrade and update print the release once", () => {
   });
 
   test("upgrade prints each line once per workspace", async () => {
-    await world.mca(["init", "--yes", "--no-third-party"]);
+    await initPrevious();
     const first = await world.mca(["upgrade"], { packageRoot: release() });
     assert.equal(first.code, 0, first.err);
     const printed = first.out.split("\n").filter((l) => l.includes(HEADING));
     assert.equal(printed.length, releaseRows()[0].lines.length);
-    assert.match(first.out, /Note: What's new in 0\.3\.0: the kit CLI/);
+    assert.match(first.out, /Note: What's new in 0\.2\.4: the kit CLI/);
     const again = await world.mca(["upgrade"], { packageRoot: release() });
     assert.doesNotMatch(again.out, /What's new/);
   });
 
   test("update prints the same lines", async () => {
-    await world.mca(["init", "--yes", "--no-third-party"]);
+    await initPrevious();
     const result = await world.mca(["update", "--yes"], {
       packageRoot: release(),
       fetcher: fakeFetcher({ files: diagramFiles() }),
     });
     assert.equal(result.code, 0, result.err);
-    assert.match(result.out, /Note: What's new in 0\.3\.0: the kit CLI/);
+    assert.match(result.out, /Note: What's new in 0\.2\.4: the kit CLI/);
   });
 });

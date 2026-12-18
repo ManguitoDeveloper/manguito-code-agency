@@ -1,6 +1,6 @@
 const RELEASES = [
   {
-    version: "0.3.0",
+    version: "0.2.4",
     lines: [
       "the kit CLI, its commands and its environment names are now mca (mca.mjs, mca-* skills and generated files, MCA_* variables); restart open agent sessions after mca upgrade",
       "skills are on their latest versions; design-taste-frontend 2.5.1 replaces the old v1 and five Emil Kowalski design skills are offered",

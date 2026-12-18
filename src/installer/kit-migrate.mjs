@@ -29,7 +29,7 @@ export const KIT_MIGRATIONS = [
     path: ["gates", "guard", "readOnlyPaths"],
     from: READ_ONLY_PATHS,
     to: READ_ONLY_PATHS.map((path) => path.replace("/agency-*/", "/mca-*/")),
-    note: "0.3.0 names the kit skill folders mca-*; the guard covers both spellings",
+    note: "0.2.4 names the kit skill folders mca-*; the guard covers both spellings",
   },
 ];
 

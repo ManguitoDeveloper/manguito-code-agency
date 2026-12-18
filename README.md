@@ -90,12 +90,12 @@ Every workspace links to the one engine, so one `upgrade` updates them all. Rule
 
 ## Quick start
 
-Open a session from the workspace folder. All lines use release `v0.2.3`.
+Open a session from the workspace folder. All lines use release `v0.2.4`.
 
 1. Run the installer in that folder. It shows the plan and asks before it applies anything. Add `--dry-run` to see the plan without writing anything.
 
    ```sh
-   npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.3 init
+   npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.4 init
    ```
 
 2. Check the install. `mca` is not on your PATH after the install: `init` ends by printing the exact command that runs the kit CLI (`node <engine>/current/bin/mca.mjs <command>`); the npx line above with the command added works too. Run it with `status` (workspace, engine, version, harnesses, links) and `doctor` (one line per health check).
@@ -106,13 +106,13 @@ Open a session from the workspace folder. All lines use release `v0.2.3`.
 Other ways to install. Paste this into an agent: it checks the folder, shows the plan, and asks before it applies anything.
 
 ```
-Read https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.2.3/INSTALL.md and follow it to set up this workspace.
+Read https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.2.4/INSTALL.md and follow it to set up this workspace.
 ```
 
 Or use `install.sh`: it checks Node 22+, refuses to run inside a git work tree, then runs the npx command above. Flags pass through: `... | sh -s -- --dry-run`.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.2.3/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ManguitoDeveloper/manguito-code-agency/v0.2.4/install.sh | sh
 ```
 
 See [INSTALL.md](INSTALL.md) for the full guide.
@@ -122,7 +122,7 @@ See [INSTALL.md](INSTALL.md) for the full guide.
 Update:
 
 ```sh
-npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.3 update
+npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.4 update
 ```
 
 `mca update` is one command: it moves the engine to this release, re-syncs the workspaces that point at it, then checks the third-party skills of the current workspace and offers any new default skill and any new skill that fits a stack found in your repos (for example the design skills for a web or app repo). Each install asks first and shows the source and license. Flags: `--all` (the skills of every registered workspace, not only this one), `--yes` (accept every question; leave it out when you want to be asked). Outside a terminal every question is answered no and the command says so; rerun with `--yes` to accept. In a terminal, a skill update or a new skill offer is asked as `[y/N/a]`: answer `a` (or `all`) to accept the rest of that kind for the run, `--all` workspaces included; the remaining ones print `<question> yes (all)`. An `a` on a skill update covers only skill updates, and an `a` on a new skill offer covers only new skill offers. An offer for a pin that comes from a sealed `kit.json` never takes `a`. Every other question (pins, permissions, the plan, an engine switch, a key rotation, uninstall) stays `[y/N]` and is asked one by one. `--yes` and the non-interactive answer are unchanged. Permissions are asked here too, once, while unanswered (see [Permissions](#permissions)). With the curl path: `curl -fsSL .../install.sh | sh -s -- update --yes`, because stdin is the pipe and the command cannot ask; without `--yes` it installs no skill. The rest is under [Update behaviour](#update-behaviour).
@@ -130,7 +130,7 @@ npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.3 update
 Uninstall:
 
 ```sh
-npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.3 uninstall
+npx -y github:ManguitoDeveloper/manguito-code-agency#v0.2.4 uninstall
 ```
 
 It removes links, generated agents, the kit's blocks and keys, the allow rules it added, and `permissions.defaults` in `kit.json` when the kit wrote it (a value you set by hand stays), and restores what it replaced. Edited files, `kit.json`, `overlay/`, `state/` and `memory/` stay. `--purge` removes `state/` and `memory/` too. `--remove-engine` removes the shared engine. The diagram-design style choice (the `.diagram-design` marker in the workspace and the profiles under `~/.diagram-design/`) stays: it is the skill's own file, not the kit's.
@@ -155,7 +155,7 @@ It removes links, generated agents, the kit's blocks and keys, the allow rules i
 | `mca update [--all] [--yes] [--force] [--allow-scripts <skill,...>]` | Upgrade the engine, re-sync workspaces, update the skills of this workspace (`--all`: every workspace) and offer new default and stack skills. Skill updates and new skill offers take `a` for the rest of the run; asks about permissions while unanswered; installs or removes impeccable's program to match the consent answer. Offline, it updates the engine and skips the skill checks. Prints the same "What's new" lines as `upgrade`                                                                                                                                    |
 | `mca uninstall`                                                      | Remove the kit from the workspace. Flags: `--yes`, `--force`, `--purge`, `--remove-engine`, `--engine`                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `mca status`                                                         | Workspace, engine, version, harnesses, links                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `mca doctor`                                                         | Health checks, one line each; `default-skills` and `stack-skills` warn when a skill is not installed, and say so when its folder exists but the kit did not install it (run `mca update`, move it aside, or `mca skills remove <name>`). New in 0.2.3: `permissions`, `guard-timeout` and `impeccable-program` (see [Permissions](#permissions) and [docs/contracts.md](docs/contracts.md) section 15). New in 0.3.0: `renamed` and `design-taste-frontend-program`                                                                                                              |
+| `mca doctor`                                                         | Health checks, one line each; `default-skills` and `stack-skills` warn when a skill is not installed, and say so when its folder exists but the kit did not install it (run `mca update`, move it aside, or `mca skills remove <name>`). New in 0.2.3: `permissions`, `guard-timeout` and `impeccable-program` (see [Permissions](#permissions) and [docs/contracts.md](docs/contracts.md) section 15). New in 0.2.4: `renamed` and `design-taste-frontend-program`                                                                                                              |
 | `mca connectors [list\|on\|off <name>]`                              | Toggle MCP connectors                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `mca skills list\|add\|update\|remove`                               | Manage third-party skills. `remove <name>` also works on a catalog skill that is not installed: it turns the offer off for the workspace. `update` takes `a` like `mca update`. Flags: `--yes`, `--force` (overwrite local edits)                                                                                                                                                                                                                                                                                                                                                |
 | `mca permissions [show [--antigravity] \| on \| off]`                | `show` (the default) lists the allow rules the kit added, the ones you removed and how many of your own there are; `--antigravity` also prints the rules for Antigravity's settings. `on` and `off` write `permissions.defaults` in `kit.json` and re-sync. See [Permissions](#permissions)                                                                                                                                                                                                                                                                                      |
